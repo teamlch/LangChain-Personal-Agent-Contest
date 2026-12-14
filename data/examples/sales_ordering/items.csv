@@ -1,0 +1,4 @@
+item,unit,supplier,unit_price,shelf_life_days,order_cycle_days,pack_size
+닭(10호),마리,한빛축산,6500,2,1,1
+치킨무,개,한빛축산,300,14,1,10
+생맥주 케그(20L),통,상암주류,98000,30,2,1
