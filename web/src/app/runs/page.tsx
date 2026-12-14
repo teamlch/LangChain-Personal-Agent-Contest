@@ -16,6 +16,7 @@ import {
   FEATURE_LABEL,
   type LiveRun,
   type RunRecord,
+  type ToolCall,
   api,
   dateTime,
   plain,
@@ -121,13 +122,110 @@ function HistoryRow({ record: r }: { record: RunRecord }) {
                 ))}
               </div>
             )}
-            <p className="mt-3 font-mono text-xs text-muted-foreground">
-              thread {r.thread_id} · 도구 호출 {r.tool_calls.map((c) => c.name).join(", ") || "없음"}
-            </p>
+            <ToolCallList calls={r.tool_calls} />
+            <p className="mt-3 font-mono text-xs text-muted-foreground">thread {r.thread_id}</p>
           </TableCell>
         </TableRow>
       )}
     </>
+  );
+}
+
+const CALL_STATUS: Record<string, { label: string; variant: "secondary" | "outline" | "destructive" }> = {
+  rejected: { label: "거절", variant: "outline" },
+  error: { label: "오류", variant: "destructive" },
+  interrupted: { label: "승인 대기", variant: "outline" },
+  running: { label: "중단", variant: "outline" },
+};
+
+/** 도구 호출명 → 사장님이 읽을 짧은 이름 */
+const TOOL_LABEL: Record<string, string> = {
+  task: "하위 에이전트에 맡김",
+  // 이벤트 탐색
+  web_search: "웹 검색",
+  search_upcoming_events: "다가오는 행사 검색",
+  check_sns_buzz: "SNS 반응 확인",
+  recheck_event: "일정 변동 재확인",
+  read_page: "웹 페이지 읽기",
+  score_event_relevance: "매출 영향 계산",
+  save_calendar_event: "캘린더에 일정 저장",
+  list_calendar_changes: "캘린더 변경 확인",
+  list_notified_events: "이미 알린 일정 확인",
+  send_owner_alert: "사장님께 알림",
+  get_sales_context: "매출 기록 조회",
+  review_event_predictions: "예측 정확도 점검",
+  // 공용 캘린더
+  get_calendar_events: "캘린더 일정 조회",
+  get_daily_demand_adjustment: "날짜별 수요 보정 조회",
+  // 매출·발주
+  load_sales_history: "매출 기록 조회",
+  load_order_history: "발주 기록 조회",
+  analyze_consumption: "재료 소진 분석",
+  recommend_order: "발주량 추천",
+  check_order_mistakes: "발주 실수 점검",
+  submit_order_draft: "발주서 전송",
+  // 근무표
+  load_staff_roster: "직원 명단 조회",
+  load_staff_requests: "근무 요청 조회",
+  load_manager_constraints: "근무 조건 조회",
+  load_current_schedule: "현재 근무표 조회",
+  estimate_staffing_needs: "필요 인원 계산",
+  generate_shift_draft: "근무표 초안 작성",
+  validate_schedule: "근무표 점검",
+  publish_schedule: "근무표 공지",
+};
+
+/** 호출이 무엇에 대한 것인지 한눈에: 입력 중 대표 값 하나 */
+const SUMMARY_KEYS = ["query", "title", "category", "keywords", "url", "supplier", "item", "event_id", "draft_id", "order_id", "target_date", "week_start", "start_date", "date_str"];
+
+function callSummary(c: ToolCall): string {
+  if (c.name === "task") return FEATURE_LABEL[String(c.args.subagent_type)] ?? String(c.args.subagent_type ?? "");
+  for (const k of SUMMARY_KEYS) {
+    const v = c.args[k];
+    if (v === undefined || v === null || v === "") continue;
+    const text = Array.isArray(v) ? v.join(", ") : String(v);
+    if (k === "url") {
+      try {
+        return new URL(text).hostname;
+      } catch {
+        return text;
+      }
+    }
+    return text;
+  }
+  return "";
+}
+
+function agentLabel(agent?: string) {
+  if (!agent || agent === "main") return null;
+  if (agent === "followup") return "실행 뒤 승인";
+  return FEATURE_LABEL[agent] ?? agent;
+}
+
+/** 도구 호출 순서: 누가 무엇을 불렀는지 한 줄씩. */
+function ToolCallList({ calls }: { calls: ToolCall[] }) {
+  if (calls.length === 0) return <p className="mt-3 text-xs text-muted-foreground">도구 호출 없음</p>;
+  return (
+    <div className="mt-4 flex flex-col gap-1">
+      <div className="text-xs font-medium text-muted-foreground">도구 호출 {calls.length}건</div>
+      <ol className="flex flex-col">
+        {calls.map((c, i) => {
+          const st = c.status ? CALL_STATUS[c.status] : undefined;
+          const who = agentLabel(c.agent);
+          const summary = callSummary(c);
+          return (
+            <li key={i} className="flex items-center gap-2 py-1 text-sm">
+              <span className="w-5 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{i + 1}</span>
+              {who && <span className="shrink-0 text-xs text-muted-foreground">└ {who}</span>}
+              <span className="shrink-0 font-medium">{TOOL_LABEL[c.name] ?? c.name}</span>
+              <span className="shrink-0 font-mono text-xs text-muted-foreground">{c.name}</span>
+              {summary && <span className="min-w-0 truncate text-muted-foreground">· {summary}</span>}
+              {st && <Badge variant={st.variant} className="shrink-0">{st.label}</Badge>}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 
@@ -236,7 +334,10 @@ function LiveRunCard({ run, onChange }: { run: LiveRun; onChange: () => void }) 
       )}
 
       {run.status === "done" && run.record && (
-        <CardContent><AgentText text={run.record.final_answer} /></CardContent>
+        <CardContent>
+          <AgentText text={run.record.final_answer} />
+          <ToolCallList calls={run.record.tool_calls} />
+        </CardContent>
       )}
     </Card>
   );

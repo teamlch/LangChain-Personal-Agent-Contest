@@ -50,13 +50,24 @@ export type DayAdjustment = { date: string; total: number; delivery: number; din
 
 export type ActionRequest = { name: string; args: Record<string, unknown>; description?: string };
 
+export type ToolCall = {
+  name: string;
+  /** main(메인 에이전트), 하위 에이전트 이름, 또는 followup(실행 뒤 승인) */
+  agent?: string;
+  args: Record<string, unknown>;
+  status?: "running" | "ok" | "error" | "rejected" | "interrupted";
+  output?: string;
+  error?: string;
+  ms?: number;
+};
+
 export type RunRecord = {
   event_id: string;
   event_type: string;
   thread_id: string;
   outcome: "acted" | "no_action" | "rejected" | "duplicate" | "error";
   final_answer: string;
-  tool_calls: { name: string; args: Record<string, unknown> }[];
+  tool_calls: ToolCall[];
   approvals: { action: ActionRequest; decision: { type: string; message?: string } }[];
   recorded_at: string;
 };

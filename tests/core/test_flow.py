@@ -69,6 +69,21 @@ def test_approval_flow(profile, order_event, answer, expected, tmp_path):
     assert any(c["name"] == "task" for c in record.tool_calls)
 
 
+@pytest.mark.parametrize(("answer", "status"), [("y", "ok"), ("n", "rejected")])
+def test_trace_includes_subagent_tool_calls(profile, order_event, answer, status):
+    """하위 에이전트의 도구 호출도 실행 기록에 남고, 승인 대기 후 재개해도 중복되지 않는다."""
+    agent = build_agent(profile, model=ScriptedModel(messages=_order_script()))
+    record = run_event(agent, order_event, auto_approve=answer)
+
+    calls = [(c["name"], c["agent"], c["status"]) for c in record.tool_calls]
+    assert calls == [
+        ("task", "main", "ok"),
+        ("submit_order_draft", "sales_ordering", status),
+    ]
+    assert record.tool_calls[0]["output"] == "서브에이전트 완료"
+    assert record.tool_calls[1]["args"]["supplier"] == "한빛축산"
+
+
 def test_no_action(profile, order_event):
     model = ScriptedModel(messages=iter([AIMessage(content="[NO_ACTION] 이미 확인한 발주")]))
     record = run_event(build_agent(profile, model=model), order_event, auto_approve="y")
@@ -115,3 +130,6 @@ def test_followup_asks_approval_after_agent_finishes(profile, order_event):
         assert run.resume([decision]) is None
         assert sent == expected_sent
         assert run.record().outcome == outcome
+        last = run.record().tool_calls[-1]
+        assert (last["name"], last["agent"]) == ("send_owner_alert", "followup")
+        assert last["status"] == ("ok" if expected_sent else "rejected")

@@ -26,6 +26,7 @@ from restaurant_agent.core.agent import NO_ACTION_MARKER
 from restaurant_agent.core.events import Event
 from restaurant_agent.core.feature import Feature, Followup, discover_features
 from restaurant_agent.core.runlog import RunRecord
+from restaurant_agent.core.trace import ToolTrace
 
 APPROVE = {"type": "approve"}
 
@@ -43,7 +44,10 @@ class EventRun:
         self._followups: list[Followup] = []
         self._followups_checked = False
         self.thread_id = f"{event.id}-{uuid.uuid4().hex[:8]}"
+        # 하위 에이전트의 도구 호출까지 남기려고 콜백을 건다 (콜백은 하위 실행으로 전파된다)
+        self.trace = ToolTrace()
         self.config = {
+            "callbacks": [self.trace],
             "configurable": {"thread_id": self.thread_id},
             "metadata": {"event_id": event.id, "event_type": event.type},
             "tags": [event.feature],
@@ -66,12 +70,21 @@ class EventRun:
         self.approvals.extend(
             {"action": r, "decision": d} for r, d in zip(self.pending, decisions, strict=True)
         )
+        if not self._followups:
+            agent = self.trace.waiting_agent()
+            for r, d in zip(self.pending, decisions, strict=True):
+                self.trace.add_decision(r["name"], r.get("args", {}), agent, d)
         self.pending = []
         if self._followups:
             followups, self._followups = self._followups, []
             for f, d in zip(followups, decisions, strict=True):
+                call = {"name": f.name, "agent": "followup", "args": f.args}
                 if d["type"] == "approve":
                     f.execute()
+                    call |= {"status": "ok", "output": "사장님 승인 후 실행"}
+                else:
+                    call |= {"status": "rejected", "output": d.get("message", "")}
+                self.trace.calls.append(call)
             return None
         return self._step(self.agent.invoke(Command(resume={"decisions": decisions}), self.config))
 
@@ -102,8 +115,8 @@ class EventRun:
         messages = (self._result or {}).get("messages", [])
         # 추론 모델(gpt-6-luna 등)은 content 가 [reasoning, text] 블록 목록이라 .text 로 본문만 꺼낸다
         final = messages[-1].text if messages else ""
-        tool_calls = [
-            {"name": c["name"], "args": c["args"]}
+        tool_calls = self.trace.calls or [
+            {"name": c["name"], "agent": "main", "args": c["args"]}
             for m in messages
             if isinstance(m, AIMessage)
             for c in m.tool_calls
