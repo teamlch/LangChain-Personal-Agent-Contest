@@ -143,6 +143,29 @@ def test_day_off_without_cover_is_unmet_with_alternatives():
     assert all("박홀" in r["staff"] for r in xmas)  # 휴무를 못 줘서 그대로 근무
 
 
+def test_owner_approved_day_off_is_kept_even_with_gap(tmp_path, monkeypatch):
+    """사장님이 이미 승인한 휴무는 공백이 생겨도 되돌리지 않고 공백 경고만 낸다."""
+    import shutil
+
+    data = tmp_path / "data"
+    shutil.copytree(D.DEFAULT_DATA_DIR, data)
+    lines = (data / "requests.jsonl").read_text(encoding="utf-8").splitlines()
+    lines = [
+        ln.replace('"status": "pending"', '"status": "pending", "owner_approved": true')
+        if '"R-005"' in ln
+        else ln
+        for ln in lines
+    ]
+    (data / "requests.jsonl").write_text("\n".join(lines), encoding="utf-8")
+    monkeypatch.setenv("SHIFT_SCHEDULER_DATA_DIR", str(data))
+    d = _draft(as_of="2026-12-18T21:00:00+09:00")
+    assert "R-005" in d["reflected_requests"]
+    xmas = [r for r in d["table"] if r["date"] == "2026-12-25"]
+    assert all("박홀" not in r["staff"] for r in xmas)
+    report = T.validate_schedule.invoke({"draft_id": d["draft_id"]})
+    assert report["ok"] and any(i["code"] == "coverage_gap" for i in report["issues"])
+
+
 def test_minor_cannot_swap_into_night_shift():
     d = _draft(as_of="2026-12-22T14:00:00+09:00")
     unmet = {u["request_id"]: u for u in d["unmet_requests"]}

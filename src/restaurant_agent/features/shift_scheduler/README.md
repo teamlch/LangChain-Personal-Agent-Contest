@@ -58,6 +58,7 @@
 6. 상한 대비 누적시간이 적은 사람 우선 (공정성)
 
 휴무 요청으로 빈 자리를 아무도 못 채우면 휴무를 반영하지 않고 `unmet_requests` 에 이유와 대안 날짜를 넣습니다.
+단, 사장님이 이미 승인한 휴무(`"owner_approved": true`)는 그대로 반영하고 인원 공백 경고만 냅니다.
 교대는 바꾼 뒤에도 모든 조건을 지키는지 확인하고, 안 되면 대타 후보를 돌려줍니다.
 
 ## 데이터
@@ -67,7 +68,7 @@
 | 파일 | 내용 |
 |------|------|
 | `staff.csv` | `staff_id,name,role,skill_level,employment,min_weekly_hours,max_weekly_hours,usual_availability,hourly_wage,is_minor`. 가능 시간 예: `월-금,일 17:00-24:00; 토 15:00-22:00` |
-| `requests.jsonl` | `day_off`(date) / `swap`(date, with_staff_id) / `availability_change`(effective_from, effective_to, new_availability). status, submitted_at |
+| `requests.jsonl` | `day_off`(date) / `swap`(date, with_staff_id) / `availability_change`(effective_from, effective_to, new_availability). status, submitted_at, (선택) owner_approved |
 | `manager_constraints.json` | `shifts`, `base_staffing`(weekday/weekend × 근무조 × 역할), `holiday_dates`, `do_not_pair`, `min_senior_per_shift`, `closing_shift_requires`, `weekly_hour_caps`, `max_consecutive_days` |
 | `demand_forecast.csv` | (선택) `date,adjustment_pct,reason` |
 | `schedules/<월요일>.json` | 이미 공지된 근무표 |

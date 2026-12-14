@@ -450,7 +450,7 @@ def generate_draft(
             and len(_slot(assignments, ds, n["shift_id"], role)) < n["need"]
             for n in needs
         )
-        if gap and removed_for.get(sid):
+        if gap and removed_for.get(sid) and not r.get("owner_approved"):
             back = [a for a in removed_for[sid] if a["date"] == ds]
             assignments.extend(back)
             alt_days = [
