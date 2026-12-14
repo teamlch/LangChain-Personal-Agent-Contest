@@ -12,6 +12,7 @@ LangChain **Deep Agents** 로 만든, 동네 식당 사장님 한 분을 위한 
 |---|------|--------|---------|
 | 1 | 매출·발주 비서 | [`features/sales_ordering`](src/restaurant_agent/features/sales_ordering) | 매출·발주 이력 분석 → 발주 추천 → 입력된 발주의 실수 확인 |
 | 2 | 이벤트 탐색 비서 | [`features/event_scout`](src/restaurant_agent/features/event_scout) | 웹 검색으로 국가대표 경기·지역 행사·SNS 화제 등 매출 영향 이벤트 탐지 및 알림 |
+| 3 | 근무표 비서 | [`features/shift_scheduler`](src/restaurant_agent/features/shift_scheduler) | 직원 요청(휴무·교대)을 반영해 주간 근무표 초안 자동 작성·검사. 직원 평가·근태·불화 판단은 사장님이 직접 입력 |
 
 ## 구조
 
@@ -19,14 +20,15 @@ LangChain **Deep Agents** 로 만든, 동네 식당 사장님 한 분을 위한 
 이벤트(JSONL 재생) ─▶ 메인 Deep Agent (오케스트레이터)
                        ├─ 개입할 이유 없음 → [NO_ACTION] + 보류 사유
                        ├─ task → sales_ordering 서브에이전트 ─ 도구들 (발주 제출은 승인 필요)
-                       └─ task → event_scout   서브에이전트 ─ 도구들 (알림 발송은 승인 필요)
+                       ├─ task → event_scout   서브에이전트 ─ 도구들 (알림 발송은 승인 필요)
+                       └─ task → shift_scheduler 서브에이전트 ─ 도구들 (근무표 공지는 승인 필요)
                      ─▶ 결과물 1개 + 근거   ─▶ runs/*.jsonl, LangSmith trace
 ```
 
 ```
 src/restaurant_agent/
 ├── cli.py                 # 실행 진입점 (replay, features)
-├── core/                  # 공통 코어 — 두 기능이 함께 씀 (변경은 별도 PR)
+├── core/                  # 공통 코어 — 모든 기능이 함께 씀 (변경은 별도 PR)
 │   ├── agent.py           #   메인 Deep Agent 조립
 │   ├── feature.py         #   Feature 인터페이스 + 자동 등록
 │   ├── profile.py         #   사장님 프로필 (개인화)
@@ -35,13 +37,14 @@ src/restaurant_agent/
 │   └── config.py
 └── features/
     ├── sales_ordering/    # 기능 1 (__init__.py 의 FEATURE, tools.py, prompts.py)
-    └── event_scout/       # 기능 2
+    ├── event_scout/       # 기능 2
+    └── shift_scheduler/   # 기능 3
 data/examples/             # 예제 데이터 (가상) — 프로필, 기능별 events.jsonl, CSV
-tests/                     # core/, sales_ordering/, event_scout/
+tests/                     # core/, 기능별 폴더
 ```
 
 기능은 `features/<이름>/__init__.py` 에서 `FEATURE` 를 노출하면 **자동 등록**됩니다.
-그래서 두 기능 브랜치가 공통 파일을 건드리지 않고 각자 개발한 뒤 병합할 수 있습니다.
+그래서 기능 브랜치들이 공통 파일을 건드리지 않고 각자 개발한 뒤 병합할 수 있습니다.
 
 ## 실행
 

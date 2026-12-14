@@ -1,0 +1,3 @@
+# 직원 요청 (가상 데이터). type: day_off / availability_change / swap
+{"request_id": "R-001", "staff_id": "S03", "type": "day_off", "date": "2026-12-26", "reason": "개인 일정", "status": "pending", "submitted_at": "2026-12-17T21:10:00+09:00"}
+{"request_id": "R-002", "staff_id": "S04", "type": "swap", "date": "2026-12-24", "with_staff_id": "S01", "status": "pending", "submitted_at": "2026-12-18T11:00:00+09:00"}

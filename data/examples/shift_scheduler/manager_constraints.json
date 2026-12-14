@@ -1,0 +1,11 @@
+{
+  "_comment": "사장님이 직접 입력하는 배치 규칙. 평가·근태·불화의 이유는 적지 않고 규칙만 적는다.",
+  "do_not_pair": [["S03", "S05"]],
+  "min_senior_per_shift": {"주방": 1},
+  "closing_shift_requires": ["senior"],
+  "weekly_hour_caps": {"S04": 20},
+  "base_staffing": {
+    "weekday": {"주방": 2, "홀": 1},
+    "weekend": {"주방": 2, "홀": 2}
+  }
+}

@@ -7,11 +7,12 @@
 | `main` | 공동 | 항상 실행 가능한 상태. 직접 push 하지 않고 PR 로만 병합 |
 | `feature/sales-ordering` | 기능 1 담당 | `src/restaurant_agent/features/sales_ordering/`, `tests/sales_ordering/`, `data/examples/sales_ordering/` |
 | `feature/event-scout` | 기능 2 담당 | `src/restaurant_agent/features/event_scout/`, `tests/event_scout/`, `data/examples/event_scout/` |
+| `feature/shift-scheduler` | 기능 3 담당 | `src/restaurant_agent/features/shift_scheduler/`, `tests/shift_scheduler/`, `data/examples/shift_scheduler/` |
 | `chore/core-<내용>` | 누구나 | `core/`, `cli.py`, `pyproject.toml` 등 공통 부분 — 작게 나눠서 빨리 병합 |
 
 **규칙: 기능 브랜치에서는 자기 기능 폴더만 수정합니다.** 공통 코어를 바꿔야 하면
 `chore/core-*` 브랜치로 따로 PR 을 올리고, 병합되면 기능 브랜치에 `main` 을 rebase/merge 합니다.
-이렇게 하면 두 기능 브랜치가 서로 충돌하지 않습니다.
+이렇게 하면 기능 브랜치끼리 서로 충돌하지 않습니다.
 
 ## 시작하기
 
@@ -20,7 +21,7 @@ git fetch origin
 ```
 
 ```bash
-git switch feature/sales-ordering   # 또는 feature/event-scout
+git switch feature/sales-ordering   # 또는 feature/event-scout, feature/shift-scheduler
 ```
 
 ```bash
@@ -43,10 +44,11 @@ uv run pytest
    `data/examples/<기능>/events.jsonl` 에 추가합니다.
 5. 테스트는 `tests/<기능>/` 에. 모델 호출 없이 도구 단위로 검증하는 것을 우선합니다.
 
-### 두 기능의 연결 (병합 후)
+### 기능 간 연결 (병합 후)
 
-- 기능 2가 찾은 이벤트의 예상 수요 증감(%) → 기능 1 `recommend_order(demand_adjustment_pct=...)`.
-- 연결은 메인 오케스트레이터가 task 로 두 서브에이전트를 차례로 부르는 방식으로 합니다.
+- 기능 2가 찾은 이벤트의 예상 수요 증감(%) → 기능 1 `recommend_order(demand_adjustment_pct=...)`,
+  기능 3 `estimate_staffing_needs(demand_adjustment_pct=...)`.
+- 연결은 메인 오케스트레이터가 task 로 서브에이전트들을 차례로 부르는 방식으로 합니다.
   필요하면 병합 후 `chore/core-*` 에서 오케스트레이터 프롬프트를 다듬습니다.
 
 ## PR 체크리스트

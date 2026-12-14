@@ -38,6 +38,7 @@ def test_features_are_discovered():
     names = [f.name for f in discover_features()]
     assert "sales_ordering" in names
     assert "event_scout" in names
+    assert "shift_scheduler" in names
 
 
 def test_approval_tools_exist_in_feature():

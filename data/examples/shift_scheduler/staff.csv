@@ -1,0 +1,6 @@
+staff_id,name,role,skill_level,employment,max_weekly_hours,usual_availability
+S01,이주방,주방,senior,정규,48,"월-토 15:00-24:00"
+S02,박홀,홀,senior,정규,48,"화-일 16:00-24:00"
+S03,최알바,홀,junior,파트,20,"금-일 18:00-24:00"
+S04,정알바,주방,junior,파트,24,"월-금 17:00-23:00"
+S05,한알바,홀,junior,파트,15,"토-일 17:00-23:00"
