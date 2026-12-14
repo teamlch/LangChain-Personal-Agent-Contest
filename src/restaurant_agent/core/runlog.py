@@ -23,6 +23,8 @@ class RunRecord:
     thread_id: str
     outcome: Outcome
     final_answer: str = ""
+    headline: str = ""
+    """알림 목록에 보이는 키워드 한 줄 (final_answer 첫 줄)."""
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     approvals: list[dict[str, Any]] = field(default_factory=list)
     recorded_at: str = field(default_factory=lambda: datetime.now().isoformat())
