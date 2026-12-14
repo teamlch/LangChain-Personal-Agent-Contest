@@ -1,0 +1,8 @@
+# 282브런치 기능 3 이벤트. 12/14 주 근무표는 12/10 공지됨(schedules/2026-12-14.json)
+{"id": "ss282-001", "type": "shift_scheduler.staff_request_submitted", "occurred_at": "2026-12-12T21:30:00+09:00", "payload": {"request_id": "R0017"}}
+{"id": "ss282-001", "type": "shift_scheduler.staff_request_submitted", "occurred_at": "2026-12-12T21:31:00+09:00", "payload": {"request_id": "R0017"}}
+{"id": "ss282-002", "type": "shift_scheduler.staff_request_submitted", "occurred_at": "2026-12-13T09:00:00+09:00", "payload": {"request_id": "LV-1217-E03"}}
+{"id": "ss282-003", "type": "shift_scheduler.weekly_schedule_due", "occurred_at": "2026-12-17T10:00:00+09:00", "payload": {"week_start": "2026-12-21"}}
+{"id": "ss282-004", "type": "shift_scheduler.staff_request_submitted", "occurred_at": "2026-12-14T21:00:00+09:00", "payload": {"request_id": "R0022"}}
+{"id": "ss282-005", "type": "shift_scheduler.weekly_schedule_due", "occurred_at": "2026-12-24T10:00:00+09:00", "payload": {"week_start": "2026-12-28"}}
+{"id": "ss282-006", "type": "shift_scheduler.weekly_schedule_due", "occurred_at": "2026-12-31T10:00:00+09:00", "payload": {"week_start": "2027-01-04"}}

@@ -1,0 +1,180 @@
+{
+  "_comment": "사장님이 직접 입력하는 배치 규칙. 평가·근태·불화의 이유는 적지 않고 규칙만 적는다.",
+  "business_days": [
+    "화",
+    "수",
+    "목",
+    "금",
+    "토",
+    "일"
+  ],
+  "closed_dates": [],
+  "weekend_days": [
+    "토",
+    "일"
+  ],
+  "holiday_dates": {
+    "2026-12-25": "성탄절",
+    "2027-01-01": "신정"
+  },
+  "shifts": [
+    {
+      "id": "open",
+      "name": "오픈조",
+      "start": "07:00",
+      "end": "10:00"
+    },
+    {
+      "id": "peak",
+      "name": "피크조",
+      "start": "10:00",
+      "end": "13:00"
+    },
+    {
+      "id": "close",
+      "name": "마감조",
+      "start": "13:00",
+      "end": "15:00",
+      "closing": true
+    }
+  ],
+  "base_staffing": {
+    "weekday": {
+      "open": {
+        "주방": 2,
+        "홀": 1
+      },
+      "peak": {
+        "주방": 3,
+        "홀": 2
+      },
+      "close": {
+        "주방": 1,
+        "홀": 1
+      }
+    },
+    "weekend": {
+      "open": {
+        "주방": 3,
+        "홀": 2
+      },
+      "peak": {
+        "주방": 3,
+        "홀": 3
+      },
+      "close": {
+        "주방": 1,
+        "홀": 1
+      }
+    }
+  },
+  "do_not_pair": [
+    [
+      "E05",
+      "E10"
+    ]
+  ],
+  "min_senior_per_shift": {
+    "주방": 1
+  },
+  "closing_shift_requires": [
+    "senior"
+  ],
+  "weekly_hour_caps": {
+    "E10": 14
+  },
+  "max_consecutive_days": 6,
+  "policy_weights": {
+    "preference": 3.0,
+    "weekend_fairness": 4.0,
+    "pairing": 4.0,
+    "consecutive_pref": 5.0,
+    "holiday_pay_creep": 6.0
+  },
+  "pair_scores": [
+    [
+      "E01",
+      "E09",
+      2
+    ],
+    [
+      "E01",
+      "E05",
+      1
+    ],
+    [
+      "E02",
+      "E07",
+      2
+    ],
+    [
+      "E02",
+      "E08",
+      1
+    ],
+    [
+      "E03",
+      "E09",
+      1
+    ],
+    [
+      "E05",
+      "E06",
+      -1
+    ],
+    [
+      "E05",
+      "E08",
+      -1
+    ],
+    [
+      "E04",
+      "E09",
+      1
+    ],
+    [
+      "E04",
+      "E02",
+      -1
+    ],
+    [
+      "E01",
+      "E10",
+      1
+    ],
+    [
+      "E06",
+      "E08",
+      1
+    ],
+    [
+      "E01",
+      "E02",
+      1
+    ],
+    [
+      "E09",
+      "E05",
+      0
+    ],
+    [
+      "E10",
+      "E05",
+      -1
+    ]
+  ],
+  "work_window": {
+    "start": "07:00",
+    "end": "16:00"
+  },
+  "on_call": {
+    "홀": {
+      "label": "홀 일용직(단기 인력)",
+      "hourly_wage": 10320
+    },
+    "주방": {
+      "label": "주방 대타 E10 또는 일용직",
+      "hourly_wage": 12000
+    }
+  }
+}
