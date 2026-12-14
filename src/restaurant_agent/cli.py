@@ -59,8 +59,8 @@ def run_event(agent, event: Event, auto_approve: str | None) -> RunRecord:
         result = agent.invoke(Command(resume={"decisions": decisions}), config)
 
     messages = result["messages"]
-    final = messages[-1].content if messages else ""
-    final = final if isinstance(final, str) else str(final)
+    # 추론 모델(gpt-6-luna 등)은 content 가 [reasoning, text] 블록 목록이라 .text 로 본문만 꺼낸다
+    final = messages[-1].text if messages else ""
     tool_calls = [
         {"name": c["name"], "args": c["args"]}
         for m in messages

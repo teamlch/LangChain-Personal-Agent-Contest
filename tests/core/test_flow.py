@@ -75,3 +75,15 @@ def test_no_action(profile, order_event):
 
     assert record.outcome == "no_action"
     assert record.approvals == []
+
+
+def test_final_answer_from_content_blocks(profile, order_event):
+    """추론 모델처럼 content 가 블록 목록이어도 본문 텍스트만 기록한다."""
+    blocks = [
+        {"type": "reasoning", "id": "r1", "summary": []},
+        {"type": "text", "text": "[NO_ACTION] 중복"},
+    ]
+    model = ScriptedModel(messages=iter([AIMessage(content=blocks)]))
+    record = run_event(build_agent(profile, model=model), order_event, auto_approve="y")
+    assert record.final_answer == "[NO_ACTION] 중복"
+    assert record.outcome == "no_action"
