@@ -34,6 +34,14 @@
 - RustXNG(SearXNG 호환 Rust 엔진)도 검토했다: Google 엔진이 확인되지 않고, 네이버 엔진은 약관 검토 전이라 기본으로 꺼져 있어
   채택하지 않았다. 대신 웹 페이지 본문 추출(/scrape)·MCP 서버 기능이 있어 기사 본문을 읽어야 할 때 후보로 남긴다.
 
+## 본문 읽기 (`reader.py`)
+검색 API 요약에는 날짜·시각이 빠지는 경우가 많아, 유망한 결과만 본문을 읽어 확인한다.
+브라우저를 통째로 주지 않은 이유: 검색 결과 화면은 자동화 브라우저를 막고(CAPTCHA), 느리고 토큰이 많이 들며,
+심사 때 재현이 어렵다. 대신 URL 하나 → 본문 텍스트(trafilatura)만 돌려준다.
+- http/https 만, 내부망 주소 거부(리다이렉트 단계마다 확인), robots.txt 준수, 크기·시간 제한
+- 네이버 블로그는 본문이 보이는 모바일 주소로 바꿔 읽는다
+- 본문이 거의 없으면 `needs_browser=True` → 그런 페이지가 많으면 그때 Playwright 도입 검토
+
 ## 이벤트
 | type | 언제 | 기대 행동 |
 |------|------|-----------|
@@ -46,6 +54,7 @@
 | `search_upcoming_events` | 읽기: 카테고리별 이벤트 후보 (날짜·시각 단서 포함) |
 | `check_sns_buzz` | 읽기: 하이프 지표 |
 | `recheck_event` | 읽기: 저장된 일정의 연기·취소 확인 |
+| `read_page` | 읽기: 기사·블로그 본문에서 날짜·시각·장소 확인 (브라우저 대신) |
 | `score_event_relevance` | 분석: 점수·예상 수요 증감·근거 |
 | `save_calendar_event` | 쓰기(내부): 공용 캘린더 기록, 변동 추적 |
 | `list_calendar_changes`, `list_notified_events`, `get_calendar_events`, `get_daily_demand_adjustment` | 읽기 |
