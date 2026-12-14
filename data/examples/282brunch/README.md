@@ -42,7 +42,7 @@ SHIFT_SCHEDULER_DATA_DIR=data/examples/282brunch/agent/shift_scheduler \
 |---|---|
 | `weekly_inputs/<주 시작일>/` | 주별 근무표 입력 스냅샷 (11/16 ~ 1/4, 8주) |
 | `agent/sales_ordering/` | 이벤트 18건 `events.jsonl`, 사장님 프로필 2종, 저장소 형식 `repo_format/sales.csv`·`orders.csv` |
-| `agent/shift_scheduler/` | 저장소 형식 직원·요청·제약·수요, 게시된 근무표 `schedules/`, 이벤트 7건, 기대행동 정답 `expected_outcomes.csv` |
+| `agent/shift_scheduler/` | 저장소 형식 직원(겸직 포함)·요청·제약(운영 방침 가중치·궁합·호출 단가)·수요, 직원 선호·최근 만족도 `staff_preferences.csv`, 지난달 주말·오픈·마감 횟수 `fairness_history.csv`, 게시된 근무표 `schedules/`, 이벤트 7건, 기대행동 정답 `expected_outcomes.csv` |
 | `docs/` | 데이터 인수인계서, 레시피북, 직원 데이터 인수인계서 (PDF) |
 | `quickstart.py` · `quickstart_staff.py` | 매출·직원 데이터 훑어보기 |
 | `evaluate_schedule.py` | 근무표 채점: `python evaluate_schedule.py weekly_inputs/2026-12-14 내근무표.csv` |

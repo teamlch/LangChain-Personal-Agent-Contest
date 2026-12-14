@@ -83,5 +83,98 @@
   "weekly_hour_caps": {
     "E10": 14
   },
-  "max_consecutive_days": 6
+  "max_consecutive_days": 6,
+  "policy_weights": {
+    "preference": 3.0,
+    "weekend_fairness": 4.0,
+    "pairing": 4.0,
+    "consecutive_pref": 5.0,
+    "holiday_pay_creep": 6.0
+  },
+  "pair_scores": [
+    [
+      "E01",
+      "E09",
+      2
+    ],
+    [
+      "E01",
+      "E05",
+      1
+    ],
+    [
+      "E02",
+      "E07",
+      2
+    ],
+    [
+      "E02",
+      "E08",
+      1
+    ],
+    [
+      "E03",
+      "E09",
+      1
+    ],
+    [
+      "E05",
+      "E06",
+      -1
+    ],
+    [
+      "E05",
+      "E08",
+      -1
+    ],
+    [
+      "E04",
+      "E09",
+      1
+    ],
+    [
+      "E04",
+      "E02",
+      -1
+    ],
+    [
+      "E01",
+      "E10",
+      1
+    ],
+    [
+      "E06",
+      "E08",
+      1
+    ],
+    [
+      "E01",
+      "E02",
+      1
+    ],
+    [
+      "E09",
+      "E05",
+      0
+    ],
+    [
+      "E10",
+      "E05",
+      -1
+    ]
+  ],
+  "work_window": {
+    "start": "07:00",
+    "end": "16:00"
+  },
+  "on_call": {
+    "홀": {
+      "label": "홀 일용직(단기 인력)",
+      "hourly_wage": 10320
+    },
+    "주방": {
+      "label": "주방 대타 E10 또는 일용직",
+      "hourly_wage": 12000
+    }
+  }
 }
