@@ -8,16 +8,13 @@ dependencies = [
     "deepagents>=0.7",
     "langchain>=1.0",
     "langchain-anthropic>=1.0",
+    "langchain-openai>=1.0",
     "langgraph>=1.0",
     "langsmith>=0.4",
+    "httpx>=0.27",
     "pydantic>=2.7",
     "python-dotenv>=1.0",
 ]
-
-[project.optional-dependencies]
-openai = ["langchain-openai>=1.0"]
-# 기능 2(event_scout) 담당자가 실제 검색 API를 붙일 때 사용
-search = ["tavily-python>=0.5"]
 
 [project.scripts]
 restaurant-agent = "restaurant_agent.cli:main"

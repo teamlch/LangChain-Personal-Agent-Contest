@@ -57,8 +57,11 @@ uv sync
 ```
 
 ```bash
-cp .env.example .env   # API 키 입력
+cp .env.example .env
 ```
+
+프로젝트 루트의 `.env` 에 키를 넣습니다 (git 에 올라가지 않음). 기본 모델은 `AGENT_MODEL=openai:gpt-6-luna` 이고,
+이 값만 바꾸면 다른 모델로 교체됩니다 (예: `anthropic:claude-sonnet-5-5`).
 
 ```bash
 uv run restaurant-agent features

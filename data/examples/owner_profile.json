@@ -8,7 +8,9 @@
     "max_waste_pct": 5,
     "alert_hours": "10:00-14:00",
     "order_cutoff": "전날 21:00",
-    "risk_tolerance": "보수적"
+    "risk_tolerance": "보수적",
+    "business_hours": "16:00-24:00",
+    "scan_days_ahead": 7
   },
   "signature_menu": ["후라이드", "양념치킨", "치즈볼", "생맥주"]
 }

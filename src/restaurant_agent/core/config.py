@@ -22,7 +22,7 @@ class Settings:
     def load(cls) -> Settings:
         load_dotenv(PROJECT_ROOT / ".env")
         return cls(
-            model=os.getenv("AGENT_MODEL", "anthropic:claude-sonnet-5-5"),
+            model=os.getenv("AGENT_MODEL", "openai:gpt-6-luna"),
             profile_path=PROJECT_ROOT
             / os.getenv("OWNER_PROFILE_PATH", "data/examples/owner_profile.json"),
             runs_dir=PROJECT_ROOT / "runs",
