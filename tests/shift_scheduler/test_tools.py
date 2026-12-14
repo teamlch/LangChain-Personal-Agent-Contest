@@ -272,3 +272,98 @@ def test_publish_updates_request_status_and_blocks_on_errors(state_dir):
     }
     D.save_draft(bad)
     assert T.publish_schedule.invoke({"draft_id": "D-bad"})["status"] == "blocked"
+
+
+# ---- 계약시간 보충 · 겸직 · 호출 제안 · 운영 방침 -------------------------------------
+
+
+def _copy_data(tmp_path, monkeypatch):
+    import shutil
+
+    data = tmp_path / "data"
+    shutil.copytree(D.DEFAULT_DATA_DIR, data)
+    monkeypatch.setenv("SHIFT_SCHEDULER_DATA_DIR", str(data))
+    return data
+
+
+def test_contract_top_up_fills_min_hours_with_partial_cells():
+    d = E.generate_draft("2026-12-21", keep_existing=False)
+    v = E.validate(d)
+    s01 = next(t for t in d["contract_top_up"] if t["staff_id"] == "S01")
+    assert s01["met"] and s01["before_hours"] < 40 <= v["weekly_hours"]["S01"]
+    assert v["weekly_hours"]["S01"] - 40 < 0.5  # 30분 단위로 잘라 계약시간에 맞춤
+    partial = [a for a in d["assignments"] if a.get("start") or a.get("end")]
+    assert partial and all(a["purpose"] == "계약시간 보충" for a in partial)
+    # 부분 칸은 필요 인원으로 세지 않는다
+    ctx = E.Context("2026-12-21")
+    for a in partial:
+        assert a not in E._slot(ctx, d["assignments"], a["date"], a["shift_id"], a["role"])
+    assert v["ok"]
+
+
+def test_top_up_explains_why_min_not_met():
+    d = E.generate_draft("2026-12-21", keep_existing=False)
+    s03 = next(t for t in d["contract_top_up"] if t["staff_id"] == "S03")
+    assert not s03["met"] and "휴무" in s03["reason"]
+
+
+def test_published_schedule_is_not_topped_up():
+    d = E.generate_draft("2026-12-21", keep_existing=True, as_of="2026-12-17T21:10:00+09:00")
+    assert d["contract_top_up"] == []
+
+
+def test_cross_role_fills_gap_and_is_info_not_error(tmp_path, monkeypatch):
+    data = _copy_data(tmp_path, monkeypatch)
+    text = (data / "staff.csv").read_text(encoding="utf-8").strip().splitlines()
+    text[0] += ",secondary_roles"
+    text[1:] = [ln + (",홀" if ln.startswith("S09,") else ",") for ln in text[1:]]
+    (data / "staff.csv").write_text("\n".join(text) + "\n", encoding="utf-8")
+    d = E.generate_draft("2026-12-21", keep_existing=False)
+    assert any("S09" in x and "홀 겸직" in x for x in d["cross_role"])
+    v = E.validate(d)
+    codes = {i["code"] for i in v["issues"]}
+    assert "cross_role" in codes and "role_mismatch" not in codes
+
+
+def test_call_suggestions_for_remaining_gaps():
+    d = E.generate_draft("2026-12-21", keep_existing=False)
+    xmas = [c for c in d["call_suggestions"] if c["date"] == "2026-12-25"]
+    assert xmas and all(c["gap"] >= 1 and c["estimated_cost_krw"] > 0 for c in xmas)
+    assert any("일용직" in c["call"] for c in xmas)
+    v = E.validate(d)
+    assert len(v["call_suggestions"]) == sum(1 for i in v["issues"] if i["code"] == "coverage_gap")
+
+
+def test_policy_score_uses_preferences_satisfaction_fairness_pairing(tmp_path, monkeypatch):
+    """선호 '불가'·낮은 만족도·최근 주말 근무 많음·궁합 점수가 운영 방침 점수에 반영된다."""
+    data = _copy_data(tmp_path, monkeypatch)
+    ctx0 = E.Context("2026-12-21")
+    sat = "2026-12-26"
+    base, _ = E.soft_cost(ctx0, [], "S05", sat, "close", "홀")
+    assert base == 0  # 선호 데이터가 없으면 0
+
+    (data / "staff_preferences.csv").write_text(
+        "staff_id,open_shift,close_shift,weekend,avoid_roles,max_consecutive_pref,"
+        "recent_satisfaction\nS05,가능,가능,불가,,,4\nS03,가능,가능,불가,,,2.5\n",
+        encoding="utf-8",
+    )
+    (data / "fairness_history.csv").write_text(
+        "staff_id,weekend_shifts,open_shifts,close_shifts\nS05,8,0,0\nS03,0,0,0\n",
+        encoding="utf-8",
+    )
+    ctx = E.Context("2026-12-21")
+    s05, why = E.soft_cost(ctx, [], "S05", sat, "close", "홀")
+    assert s05 > 0 and "주말 기피" in why
+    # 만족도가 낮은 S03 은 같은 '불가'라도 더 무겁게, 하지만 주말 근무 횟수가 적어 공정성 점수는 낮다
+    s03, _ = E.soft_cost(ctx, [], "S03", sat, "close", "홀")
+    weekday_s03, _ = E.soft_cost(ctx, [], "S03", "2026-12-23", "close", "홀")
+    assert s03 > weekday_s03
+
+    constraints = json.loads((data / "manager_constraints.json").read_text(encoding="utf-8"))
+    constraints["pair_scores"] = [["S02", "S05", 2]]
+    (data / "manager_constraints.json").write_text(json.dumps(constraints), encoding="utf-8")
+    ctx = E.Context("2026-12-21")
+    with_buddy = [{"date": sat, "shift_id": "close", "staff_id": "S02", "role": "홀"}]
+    alone, _ = E.soft_cost(ctx, [], "S05", sat, "close", "홀")
+    together, _ = E.soft_cost(ctx, with_buddy, "S05", sat, "close", "홀")
+    assert together < alone

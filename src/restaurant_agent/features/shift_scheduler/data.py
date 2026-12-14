@@ -5,6 +5,8 @@
   requests.jsonl             직원 요청 (day_off / availability_change / swap)
   manager_constraints.json   사장님이 입력한 배치 규칙 + 근무조 + 기본 필요 인원
   demand_forecast.csv        (선택) 날짜별 예상 수요 증감(%)
+  staff_preferences.csv      (선택) 직원 선호(오픈·마감·주말, 기피 포지션, 선호 연속근무일)와 최근 만족도
+  fairness_history.csv       (선택) 최근 4주 주말·오픈·마감 근무 횟수 (공정성 배분용)
   schedules/<월요일>.json     이미 공지된 근무표
 
 상태 폴더(기본 runs/shift_scheduler, 환경 변수 SHIFT_SCHEDULER_STATE_DIR):
@@ -130,6 +132,7 @@ class Staff:
     min_weekly_hours: float = 0.0
     hourly_wage: int = 0
     is_minor: bool = False
+    secondary_roles: list[str] = field(default_factory=list)
     availability: dict[int, list[tuple[int, int]]] = field(default_factory=dict)
 
     @property
@@ -147,11 +150,19 @@ class Staff:
             "min_weekly_hours": self.min_weekly_hours,
             "usual_availability": self.usual_availability,
             "is_minor": self.is_minor,
+            "secondary_roles": self.secondary_roles,
         }
+
+    def can_work(self, role: str) -> bool:
+        return role == self.role or role in self.secondary_roles
 
 
 def _truthy(value: str | None) -> bool:
     return str(value or "").strip().lower() in ("1", "true", "y", "yes", "예")
+
+
+def _split(value: str | None) -> list[str]:
+    return [x.strip() for x in re.split(r"[;,·/]", value or "") if x.strip()]
 
 
 def load_staff() -> list[Staff]:
@@ -169,6 +180,7 @@ def load_staff() -> list[Staff]:
             min_weekly_hours=float(r.get("min_weekly_hours") or 0),
             hourly_wage=int(float(r.get("hourly_wage") or 0)),
             is_minor=_truthy(r.get("is_minor")),
+            secondary_roles=_split(r.get("secondary_roles")),
         )
         s.availability = parse_availability(s.usual_availability)
         staff.append(s)
@@ -191,6 +203,44 @@ def load_forecast() -> dict[date, dict[str, Any]]:
         }
         for r in csv.DictReader(path.open(encoding="utf-8-sig"))
     }
+
+
+def _optional_csv(name: str) -> list[dict[str, str]]:
+    path = data_dir() / name
+    if not path.exists():
+        return []
+    return list(csv.DictReader(path.open(encoding="utf-8-sig")))
+
+
+def _num(value: str | None) -> float | None:
+    try:
+        return float(value) if value not in (None, "") else None
+    except ValueError:
+        return None
+
+
+def load_preferences() -> dict[str, dict[str, Any]]:
+    """직원 선호. open/close/weekend 는 '선호' | '가능' | '불가'(가능 시간 안이라도 되도록 피함)."""
+    out = {}
+    for r in _optional_csv("staff_preferences.csv"):
+        out[r["staff_id"]] = {
+            "open": (r.get("open_shift") or "가능").strip(),
+            "close": (r.get("close_shift") or "가능").strip(),
+            "weekend": (r.get("weekend") or "가능").strip(),
+            "avoid_roles": _split(r.get("avoid_roles")),
+            "max_consecutive_pref": _num(r.get("max_consecutive_pref")),
+            "satisfaction": _num(r.get("recent_satisfaction")),
+        }
+    return out
+
+
+def load_fairness() -> dict[str, dict[str, float]]:
+    out = {}
+    for r in _optional_csv("fairness_history.csv"):
+        out[r["staff_id"]] = {
+            k: _num(r.get(k)) or 0.0 for k in ("weekend_shifts", "open_shifts", "close_shifts")
+        }
+    return out
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
