@@ -76,6 +76,19 @@ uv run restaurant-agent features
 uv run restaurant-agent replay data/examples/*/events.jsonl
 ```
 
+282브런치(기본 프로필) 한 주를 재생하고 정답지로 채점하려면 (`.env` 의 `SHIFT_SCHEDULER_DATA_DIR` 가 282 폴더여야 함):
+
+```bash
+uv run restaurant-agent replay data/examples/282brunch/agent/*/events.jsonl --auto-approve y
+```
+
+```bash
+uv run python scripts/score_runs.py runs/
+```
+
+일부러 틀린 발주·휴무 겹침·품절 같은 실패 사례 모음은 [data/examples/282brunch/eval/](data/examples/282brunch/eval/README.md),
+비개발자용 단계별 실행 순서는 [docs/run_checklist.md](docs/run_checklist.md).
+
 승인 요청이 나오면 터미널에서 `y/N` 으로 답합니다. 데모/테스트에서는 `--auto-approve y` 또는 `n`.
 결과는 `runs/YYYYMMDD.jsonl` 에 이벤트당 한 줄(acted / no_action / rejected / duplicate)로 남고,
 실행 기록의 `tool_calls` 에는 메인·하위 에이전트가 부른 모든 도구가 순서대로 (누가, 입력, 결과 요약, 승인·거절) 남고, 화면의 실행 기록에서 펼쳐 볼 수 있습니다. LangSmith 없이도 근거를 따라갈 수 있습니다.
