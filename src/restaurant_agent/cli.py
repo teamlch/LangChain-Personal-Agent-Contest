@@ -124,6 +124,21 @@ def cmd_serve(args: argparse.Namespace) -> None:
     )
 
 
+def cmd_search(args: argparse.Namespace) -> None:
+    """이벤트 탐색의 검색 사용량 확인, 하루 캐시를 스냅샷(심사·데모 재현용)으로 저장."""
+    import json
+
+    from restaurant_agent.core.config import Settings
+    from restaurant_agent.features.event_scout.search import cache, usage
+
+    Settings.load()  # .env (AGENT_TODAY 등)
+    day = args.day or usage.today()
+    if args.action == "usage":
+        print(json.dumps(usage.summary(day), ensure_ascii=False, indent=2))
+    else:
+        print(f"스냅샷 저장: {cache.save_snapshot(day)}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="restaurant-agent")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -162,6 +177,11 @@ def main() -> None:
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--reload", action="store_true", help="코드 수정 시 자동 재시작 (개발용)")
     p.set_defaults(func=cmd_serve)
+
+    p = sub.add_parser("search", help="이벤트 탐색 검색: 사용량 보기 / 스냅샷 저장")
+    p.add_argument("action", choices=["usage", "snapshot"])
+    p.add_argument("day", nargs="?", help="YYYY-MM-DD (기본: 오늘 또는 AGENT_TODAY)")
+    p.set_defaults(func=cmd_search)
 
     args = parser.parse_args()
     args.func(args)

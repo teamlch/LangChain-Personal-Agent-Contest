@@ -79,12 +79,38 @@ class MultiSearch:
         limit: int = 10,
         engines: Sequence[str] | None = None,
     ) -> SearchResponse:
+        return self.search_many([query], vertical=vertical, limit=limit, engines=engines)
+
+    def search_many(
+        self,
+        queries: Sequence[str],
+        vertical: Vertical = "web",
+        limit: int = 10,
+        engines: Sequence[str] | None = None,
+    ) -> SearchResponse:
+        """검색어 여러 개를 한꺼번에. 묶음 검색을 지원하는 제공자(OpenAI)는 요청 한 번으로,
+        나머지(네이버 등 무료 API)는 검색어마다 부른다. 같은 날 같은 검색은 캐시에서."""
+        from restaurant_agent.features.event_scout.search import cache, usage
+
+        queries = [q for q in queries if q.strip()]
+        label = queries[0] if len(queries) == 1 else " | ".join(queries)
+        key = cache.make_key(vertical, queries, limit) + (f"|{sorted(engines)}" if engines else "")
+        if (hit := cache.get(key)) is not None:
+            stored, source = hit
+            usage.record("+".join(stored.get("providers_used", [])) or "-", queries, source=source)
+            return SearchResponse.model_validate({**stored, "query": label})
+
         providers = self.available(engines)
         errors: dict[str, str] = {}
         batches: list[list[SearchResult]] = []
 
         def run(p: SearchProvider) -> list[SearchResult]:
-            return p.search(query, vertical=vertical, limit=limit)
+            if len(queries) > 1 and hasattr(p, "search_batch"):
+                return p.search_batch(list(queries), vertical=vertical, limit=limit * len(queries))
+            out: list[list[SearchResult]] = [
+                p.search(q, vertical=vertical, limit=limit) for q in queries
+            ]
+            return merge_results(out, limit=limit * len(queries)) if len(out) > 1 else out[0]
 
         with ThreadPoolExecutor(max_workers=max(1, len(providers))) as pool:
             futures = {p.name: pool.submit(run, p) for p in providers}
@@ -94,12 +120,16 @@ class MultiSearch:
                 except Exception as exc:  # 제공자 하나의 장애가 전체를 막지 않게
                     errors[name] = f"{type(exc).__name__}: {exc}"[:300]
 
-        return SearchResponse(
-            query=query,
-            results=merge_results(batches, limit=limit * 2),
+        response = SearchResponse(
+            query=label,
+            results=merge_results(batches, limit=limit * 2 * len(queries)),
             providers_used=[p.name for p in providers],
             errors=errors,
         )
+        # 실패만 있고 결과가 없으면 캐시하지 않음 (다음 실행에서 다시 시도)
+        if providers and (response.results or not errors):
+            cache.put(key, response.model_dump(mode="json"))
+        return response
 
 
 def merge_results(batches: Sequence[Sequence[SearchResult]], limit: int) -> list[SearchResult]:

@@ -9,3 +9,8 @@ os.environ["STORE_LOCATION_PATH"] = os.path.join(tempfile.mkdtemp(), "store_loca
 os.environ.pop("STORE_REGION", None)
 # 기능 1 의 매출 데이터가 바뀌어도 테스트가 흔들리지 않게 기본은 '매출 데이터 없음'. 필요한 테스트만 지정
 os.environ["SALES_DATA_PATH"] = os.path.join(tempfile.mkdtemp(), "no_sales.csv")
+# 검색 캐시·사용량 기록·스냅샷이 실제 데이터 폴더를 건드리거나 테스트 결과에 섞이지 않게
+os.environ["SEARCH_CACHE"] = "off"  # 테스트끼리 결과가 섞이지 않게. 캐시 테스트만 켠다
+os.environ["SEARCH_CACHE_DIR"] = tempfile.mkdtemp()
+os.environ["SEARCH_SNAPSHOT_DIR"] = tempfile.mkdtemp()
+os.environ["SEARCH_USAGE_LOG"] = os.path.join(tempfile.mkdtemp(), "search_usage.jsonl")

@@ -195,12 +195,12 @@ def search_category(
     queries = plan_queries(profile, category, start, end)
     batches, errors, used = [], {}, set()
     verticals = ("news", "blog") if category == "hype" else ("web", "news")
-    for q in queries:
-        for vertical in verticals:
-            resp = search.search(q, vertical=vertical, limit=per_query, engines=engines)
-            batches.append(resp.results)
-            used.update(resp.providers_used)
-            errors.update({f"{k}({vertical})": v for k, v in resp.errors.items()})
+    # 분류(web/news)마다 한 번: 묶음 검색을 지원하는 제공자(OpenAI)는 카테고리당 요청 1번
+    for vertical in verticals:
+        resp = search.search_many(queries, vertical=vertical, limit=per_query, engines=engines)
+        batches.append(resp.results)
+        used.update(resp.providers_used)
+        errors.update({f"{k}({vertical})": v for k, v in resp.errors.items()})
     from restaurant_agent.features.event_scout.search import merge_results
 
     merged = merge_results(batches, limit=per_query * len(queries) * 2)
