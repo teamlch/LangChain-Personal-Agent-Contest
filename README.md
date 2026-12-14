@@ -27,20 +27,24 @@ LangChain **Deep Agents** 로 만든, 동네 식당 사장님 한 분을 위한 
 
 ```
 src/restaurant_agent/
-├── cli.py                 # 실행 진입점 (replay, features)
+├── cli.py                 # 실행 진입점 (replay, features, calendar, store, serve)
 ├── core/                  # 공통 코어 — 모든 기능이 함께 씀 (변경은 별도 PR)
 │   ├── agent.py           #   메인 Deep Agent 조립
 │   ├── feature.py         #   Feature 인터페이스 + 자동 등록
 │   ├── profile.py         #   사장님 프로필 (개인화)
+│   ├── location.py        #   매장 위치 (가상 매장), 주변 경기장·공연장
+│   ├── runner.py          #   이벤트 1건 실행 + 승인 대기/재개 (CLI·웹 공용)
 │   ├── events.py          #   이벤트 모델, JSONL 재생, 중복 제거
 │   ├── runlog.py          #   실행 기록 (제출용)
 │   ├── calendar.py        #   공용 캘린더 (이벤트·수요 영향·변동 이력, ICS 내보내기)
 │   ├── calendar_tools.py  #   모든 기능이 쓰는 캘린더 읽기 도구
 │   └── config.py
+├── web/api.py             # 사장님 화면용 API (FastAPI)
 └── features/
     ├── sales_ordering/    # 기능 1 (__init__.py 의 FEATURE, tools.py, prompts.py)
     ├── event_scout/       # 기능 2
     └── shift_scheduler/   # 기능 3
+web/                       # 사장님 화면 (Next.js + shadcn, 흑백) — web/README.md
 data/examples/             # 예제 데이터 (가상) — 프로필, 기능별 events.jsonl, CSV
 tests/                     # core/, 기능별 폴더
 ```
@@ -74,6 +78,20 @@ uv run restaurant-agent replay data/examples/*/events.jsonl
 승인 요청이 나오면 터미널에서 `y/N` 으로 답합니다. 데모/테스트에서는 `--auto-approve y` 또는 `n`.
 결과는 `runs/YYYYMMDD.jsonl` 에 이벤트당 한 줄(acted / no_action / rejected / duplicate)로 남고,
 `LANGSMITH_TRACING=true` 이면 LangSmith 에도 trace 가 남습니다.
+
+### 사장님 화면 (웹)
+
+Node 20+ 가 필요합니다. API 와 화면을 각각 띄웁니다. 자세한 건 [web/README.md](web/README.md).
+
+```bash
+uv run restaurant-agent serve
+```
+
+```bash
+cd web && npm install && npm run dev
+```
+
+http://localhost:3000 에서 대시보드·캘린더·승인·매장 위치 설정을 볼 수 있습니다.
 
 테스트 (API 키 불필요):
 

@@ -1,0 +1,231 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+
+// ---- 타입 (src/restaurant_agent/web/api.py 와 맞춘다) ----------------------------
+
+export type StoreLocation = {
+  address: string;
+  city: string;
+  district: string;
+  neighborhood: string;
+  nearby_venues: string[];
+};
+
+export type Store = {
+  owner_name: string;
+  restaurant_name: string;
+  cuisine: string;
+  goal: string;
+  signature_menu: string[];
+  preferences: Record<string, unknown>;
+  location: StoreLocation;
+  location_overridden_by_env: boolean;
+};
+
+export type CalendarEvent = {
+  id: string;
+  title: string;
+  category: string;
+  kind: string;
+  start: string;
+  end: string | null;
+  all_day: boolean;
+  location: string;
+  status: "scheduled" | "tentative" | "changed" | "cancelled";
+  demand_impact_pct: number;
+  delivery_impact_pct: number;
+  dine_in_impact_pct: number;
+  peak_hours: string;
+  confidence: number;
+  relevance_score: number;
+  reasons: string[];
+  prep_notes: string[];
+  sources: string[];
+  notified_at: string | null;
+};
+
+export type DayAdjustment = { date: string; total: number; delivery: number; dine_in: number };
+
+export type ActionRequest = { name: string; args: Record<string, unknown>; description?: string };
+
+export type RunRecord = {
+  event_id: string;
+  event_type: string;
+  thread_id: string;
+  outcome: "acted" | "no_action" | "rejected" | "duplicate" | "error";
+  final_answer: string;
+  tool_calls: { name: string; args: Record<string, unknown> }[];
+  approvals: { action: ActionRequest; decision: { type: string; message?: string } }[];
+  recorded_at: string;
+};
+
+export type AgentEvent = {
+  id: string;
+  type: string;
+  occurred_at: string;
+  payload: Record<string, unknown>;
+  source: string;
+};
+
+export type LiveRun = {
+  id: string;
+  event: AgentEvent;
+  status: "running" | "waiting_approval" | "done" | "error";
+  started_at: string;
+  pending: ActionRequest[];
+  record: RunRecord | null;
+  error: string;
+};
+
+export type Feature = {
+  name: string;
+  description: string;
+  tools: string[];
+  approval_required: string[];
+  example_events: AgentEvent[];
+};
+
+export type Alert = Record<string, unknown> & {
+  title?: string;
+  body?: string;
+  sent_at?: string;
+  event_ids?: string[];
+};
+
+// ---- 호출 --------------------------------------------------------------------
+
+export class ApiError extends Error {}
+
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...init,
+      headers: { "content-type": "application/json", ...init?.headers },
+      cache: "no-store",
+    });
+  } catch {
+    throw new ApiError("API 서버에 연결할 수 없습니다. `uv run restaurant-agent serve` 를 실행하세요.");
+  }
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const body = await res.json();
+      detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail ?? body);
+    } catch {
+      if (res.status >= 500) detail = "API 서버에 연결할 수 없습니다. `uv run restaurant-agent serve` 를 실행하세요.";
+    }
+    throw new ApiError(detail);
+  }
+  return res.json() as Promise<T>;
+}
+
+/** GET 을 불러오고, intervalMs 를 주면 그 주기로 다시 불러온다. reload() 로 바로 다시 불러온다. */
+export function useApi<T>(path: string | null, intervalMs?: number) {
+  const [state, setState] = useState<{ path: string | null; data: T | null; error: string | null }>({
+    path: null,
+    data: null,
+    error: null,
+  });
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    if (!path) return;
+    let cancelled = false;
+    const load = () =>
+      api<T>(path).then(
+        (data) => !cancelled && setState({ path, data, error: null }),
+        (e) =>
+          !cancelled &&
+          setState((s) => ({ path, data: s.path === path ? s.data : null, error: e instanceof Error ? e.message : String(e) })),
+      );
+    void load();
+    const timer = intervalMs ? setInterval(load, intervalMs) : undefined;
+    return () => {
+      cancelled = true;
+      if (timer) clearInterval(timer);
+    };
+  }, [path, intervalMs, tick]);
+
+  const reload = useCallback(() => setTick((t) => t + 1), []);
+  const current = state.path === path;
+  // 경로가 바뀌어도 새 결과가 올 때까지 이전 데이터를 보여 준다 (깜빡임 방지)
+  return { data: state.data, error: current ? state.error : null, loading: !current, reload };
+}
+
+// ---- 표시 도우미 -----------------------------------------------------------------
+
+export function pct(n: number | null | undefined): string {
+  if (!n) return "0%";
+  return `${n > 0 ? "+" : "−"}${Math.abs(Math.round(n))}%`;
+}
+
+const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+
+export function dayLabel(iso: string): string {
+  const d = new Date(iso.length === 10 ? `${iso}T00:00:00` : iso);
+  return `${d.getMonth() + 1}/${d.getDate()} (${WEEKDAYS[d.getDay()]})`;
+}
+
+export function timeLabel(e: Pick<CalendarEvent, "start" | "all_day">): string {
+  const d = new Date(e.start);
+  if (e.all_day || (d.getHours() === 0 && d.getMinutes() === 0)) return "종일";
+  return d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+export function dateTime(iso: string): string {
+  const d = new Date(iso);
+  return `${dayLabel(iso)} ${d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false })}`;
+}
+
+export const STATUS_LABEL: Record<CalendarEvent["status"], string> = {
+  scheduled: "확정",
+  tentative: "잠정",
+  changed: "변경됨",
+  cancelled: "취소",
+};
+
+export const KIND_LABEL: Record<string, string> = {
+  national_team_match: "국가대표 경기",
+  pro_sports_postseason: "프로 결승",
+  pro_sports_game: "프로 경기",
+  esports_final: "e스포츠 결승",
+  game_festival: "게임 페스티벌",
+  kpop_concert: "K-POP 콘서트",
+  concert: "콘서트",
+  musical_classical: "공연",
+  exhibition_program: "전시·체험",
+  local_festival: "지역 행사",
+  public_holiday: "공휴일",
+  weather_rain_snow: "비·눈",
+  road_closure: "도로 통제",
+  menu_hype: "화제",
+  other: "기타",
+};
+
+export const OUTCOME_LABEL: Record<RunRecord["outcome"], string> = {
+  acted: "실행",
+  no_action: "개입 안 함",
+  rejected: "승인 거절",
+  duplicate: "중복",
+  error: "오류",
+};
+
+export const FEATURE_LABEL: Record<string, string> = {
+  sales_ordering: "매출·발주",
+  event_scout: "이벤트 탐색",
+  shift_scheduler: "근무표",
+};
+
+/** 매장 정보가 바뀌었을 때 다른 화면(사이드바 등)이 다시 불러오도록 알린다. */
+export const STORE_UPDATED = "store-updated";
+
+/** 목록 미리보기용: 마크다운 기호를 빼고 한 줄로. */
+export function plain(text: string): string {
+  return text
+    .replace(/\*\*|__|`/g, "")
+    .replace(/^\s*(#+|[-*]\s(\[[ x]\]\s)?|\d+\.\s)/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
