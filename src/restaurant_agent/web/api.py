@@ -23,7 +23,7 @@ from restaurant_agent.core.calendar import CalendarStore
 from restaurant_agent.core.config import PROJECT_ROOT, Settings
 from restaurant_agent.core.events import Event, load_events
 from restaurant_agent.core.feature import discover_features
-from restaurant_agent.core.profile import OwnerProfile
+from restaurant_agent.core.profile import OwnerProfile, clear_local_location, save_local_location
 from restaurant_agent.core.runlog import RunRecord, write_record
 from restaurant_agent.core.runner import APPROVE, EventRun, reject
 
@@ -60,8 +60,6 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
 
 @app.get("/api/store")
 def get_store() -> dict[str, Any]:
-    import os
-
     p = _profile()
     return {
         "owner_name": p.owner_name,
@@ -71,7 +69,7 @@ def get_store() -> dict[str, Any]:
         "signature_menu": p.signature_menu,
         "preferences": p.preferences,
         "location": p.location().to_dict(),
-        "location_overridden_by_env": bool(os.getenv("STORE_REGION", "").strip()),
+        "location_source": p.location_source,
     }
 
 
@@ -82,12 +80,20 @@ class LocationIn(BaseModel):
 
 @app.put("/api/store/location")
 def set_location(body: LocationIn) -> dict[str, Any]:
-    path = _settings().profile_path
-    p = OwnerProfile.model_validate(json.loads(path.read_text(encoding="utf-8")))
-    loc = p.set_location(body.address.strip(), [v.strip() for v in body.venues if v.strip()])
-    p.save(path)
+    """공용 프로필 파일은 그대로 두고 로컬 위치 파일(data/private/)에 저장한다."""
+    save_local_location(body.address.strip(), [v.strip() for v in body.venues if v.strip()])
     _AGENT_CACHE.clear()  # 프롬프트에 위치가 들어가므로 다시 만든다
-    return {"location": loc.to_dict()}
+    p = _profile()
+    return {"location": p.location().to_dict(), "location_source": p.location_source}
+
+
+@app.delete("/api/store/location")
+def reset_location() -> dict[str, Any]:
+    """로컬 위치를 지우고 프로필의 위치로 되돌린다."""
+    clear_local_location()
+    _AGENT_CACHE.clear()
+    p = _profile()
+    return {"location": p.location().to_dict(), "location_source": p.location_source}
 
 
 # ---- 캘린더 ---------------------------------------------------------------------

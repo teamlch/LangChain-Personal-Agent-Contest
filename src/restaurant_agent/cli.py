@@ -9,7 +9,6 @@ restaurant-agent calendar export runs/calendar.ics
 from __future__ import annotations
 
 import argparse
-import os
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -19,7 +18,12 @@ from restaurant_agent.core.calendar import CalendarStore
 from restaurant_agent.core.config import Settings
 from restaurant_agent.core.events import Event, dedupe, load_events
 from restaurant_agent.core.feature import discover_features
-from restaurant_agent.core.profile import OwnerProfile
+from restaurant_agent.core.profile import (
+    OwnerProfile,
+    clear_local_location,
+    local_location_path,
+    save_local_location,
+)
 from restaurant_agent.core.runlog import RunRecord, write_record
 from restaurant_agent.core.runner import APPROVE, EventRun, reject
 
@@ -90,15 +94,21 @@ def cmd_store(args: argparse.Namespace) -> None:
     if args.action == "set-location":
         if not args.address:
             raise SystemExit('주소가 필요합니다: store set-location "서울 마포구 상암동"')
-        profile.set_location(args.address, args.venue)
-        profile.save(path)
-        print(f"저장: {path}")
+        print(f"저장: {save_local_location(args.address, args.venue)}")
+        profile = OwnerProfile.load(path)
+    elif args.action == "reset-location":
+        print("로컬 위치를 지웠습니다." if clear_local_location() else "로컬 위치가 없습니다.")
+        profile = OwnerProfile.load(path)
     loc = profile.location()
     print(f"매장: {profile.restaurant_name} ({profile.cuisine})")
     print(f"위치: {loc.address}  →  시 {loc.city} / 구 {loc.district} / 동 {loc.neighborhood}")
     print(f"주변 행사장: {', '.join(loc.nearby_venues) or '(없음)'}")
-    if os.getenv("STORE_REGION"):
-        print("(.env 의 STORE_REGION 이 프로필 위치를 덮어쓰는 중)")
+    source = {
+        "env": ".env 의 STORE_REGION",
+        "local": f"로컬 위치 파일 ({local_location_path()})",
+        "profile": f"프로필 ({path})",
+    }
+    print(f"위치 출처: {source[profile.location_source]}")
 
 
 def cmd_serve(args: argparse.Namespace) -> None:
@@ -134,7 +144,7 @@ def main() -> None:
     p.set_defaults(func=cmd_calendar)
 
     p = sub.add_parser("store", help="매장 위치 보기/바꾸기 (가상 매장 시연용)")
-    p.add_argument("action", choices=["show", "set-location"])
+    p.add_argument("action", choices=["show", "set-location", "reset-location"])
     p.add_argument("address", nargs="?", help='set-location: "시 구 동" (예: 부산 연제구 거제동)')
     p.add_argument("--venue", action="append", help="주변 행사장 직접 추가 (여러 번 가능)")
     p.add_argument("--profile", help="프로필 JSON 경로 (기본: OWNER_PROFILE_PATH)")

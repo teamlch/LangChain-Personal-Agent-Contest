@@ -15,6 +15,12 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { STORE_UPDATED, type Store, type StoreLocation, api, useApi } from "@/lib/api";
 
+const SOURCE_LABEL: Record<Store["location_source"], string> = {
+  env: ".env 의 STORE_REGION",
+  local: "이 PC 에서 바꾼 위치",
+  profile: "공용 프로필 (기본)",
+};
+
 const PRESETS = ["서울 마포구 상암동", "서울 송파구 잠실동", "서울 구로구 고척동", "경기 고양시 일산서구 대화동", "부산 연제구 거제동"];
 
 export default function StorePage() {
@@ -23,6 +29,21 @@ export default function StorePage() {
   const address = draft ?? store?.location.address ?? "";
   const [venues, setVenues] = useState("");
   const [saving, setSaving] = useState(false);
+
+  async function reset() {
+    setSaving(true);
+    try {
+      await api("/api/store/location", { method: "DELETE" });
+      toast("프로필의 기본 위치로 되돌렸습니다");
+      setAddress(null);
+      reload();
+      window.dispatchEvent(new Event(STORE_UPDATED));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function save(next = address) {
     setSaving(true);
@@ -48,7 +69,7 @@ export default function StorePage() {
       <PageHeader title="매장 설정" description="데모 매장은 가상입니다. 위치를 바꾸면 주변 행사장과 이벤트 탐색 범위가 함께 바뀝니다." />
       <PageBody>
         <ApiErrorAlert error={error} />
-        {store?.location_overridden_by_env && (
+        {store?.location_source === "env" && (
           <Alert>
             <MapPin />
             <AlertTitle>.env 의 STORE_REGION 이 위치를 덮어쓰고 있습니다</AlertTitle>
@@ -79,10 +100,16 @@ export default function StorePage() {
                 ))}
               </div>
             </CardContent>
-            <CardFooter>
+            <CardFooter className="gap-2">
               <Button onClick={() => save()} disabled={saving || address.trim().length < 2}>
                 {saving && <Loader2 className="animate-spin" />} 저장
               </Button>
+              {store?.location_source === "local" && (
+                <Button variant="outline" onClick={reset} disabled={saving}>
+                  기본 위치로
+                </Button>
+              )}
+              <span className="ml-auto text-xs text-muted-foreground">내 PC 에만 저장 (data/private/, git 제외)</span>
             </CardFooter>
           </Card>
 
@@ -102,6 +129,8 @@ export default function StorePage() {
                   <dd>
                     {store.location.city} / {store.location.district || "—"} / {store.location.neighborhood || "—"}
                   </dd>
+                  <dt className="text-muted-foreground">출처</dt>
+                  <dd>{SOURCE_LABEL[store.location_source]}</dd>
                   <dt className="text-muted-foreground">주변 행사장</dt>
                   <dd className="flex flex-wrap gap-1.5">
                     {store.location.nearby_venues.length === 0 && <span className="text-muted-foreground">없음 (현장 효과는 같은 동네 행사만)</span>}

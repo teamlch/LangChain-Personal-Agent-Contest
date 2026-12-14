@@ -22,6 +22,7 @@ def client(tmp_path, monkeypatch):
     shutil.copy(EXAMPLES / "owner_profile.json", profile)
     shutil.copy(EXAMPLES / "calendar_events.json", tmp_path / "cal.json")
     monkeypatch.delenv("STORE_REGION", raising=False)
+    monkeypatch.setenv("STORE_LOCATION_PATH", str(tmp_path / "loc.json"))
     real = api.Settings.load()
     settings = dataclasses.replace(
         real, profile_path=profile, runs_dir=tmp_path / "runs", calendar_path=tmp_path / "cal.json"
@@ -37,10 +38,19 @@ def test_store_and_move_location(client, tmp_path):
     assert store["location"]["district"] == "마포구"
     assert "서울월드컵경기장" in store["location"]["nearby_venues"]
 
+    before = (tmp_path / "profile.json").read_text(encoding="utf-8")
     moved = client.put("/api/store/location", json={"address": "서울 송파구 잠실동"}).json()
-    assert "KSPO DOME" in moved["location"]["nearby_venues"]
-    saved = json.loads((tmp_path / "profile.json").read_text(encoding="utf-8"))
-    assert saved["region"] == "서울 송파구 잠실동"
+    assert "KSPO DOME" in moved["location"]["nearby_venues"] and moved["location_source"] == "local"
+    assert client.get("/api/store").json()["location"]["district"] == "송파구"
+    # 공용 프로필 파일은 그대로, 위치는 로컬 파일에
+    assert (tmp_path / "profile.json").read_text(encoding="utf-8") == before
+    assert (
+        json.loads((tmp_path / "loc.json").read_text(encoding="utf-8"))["address"]
+        == "서울 송파구 잠실동"
+    )
+
+    reset = client.delete("/api/store/location").json()
+    assert reset["location"]["district"] == "마포구" and reset["location_source"] == "profile"
 
 
 def test_calendar_and_adjustment(client):

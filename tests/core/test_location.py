@@ -1,7 +1,7 @@
 import json
 
 from restaurant_agent.core.location import find_venue, parse_address, resolve_location
-from restaurant_agent.core.profile import OwnerProfile
+from restaurant_agent.core.profile import OwnerProfile, clear_local_location, save_local_location
 
 
 def test_parse_address_variants():
@@ -61,5 +61,27 @@ def test_set_location_saves_and_resets_manual_venues(tmp_path):
 def test_env_override_moves_virtual_store(tmp_path, monkeypatch):
     monkeypatch.setenv("STORE_REGION", "서울 구로구 고척동")
     p = OwnerProfile.load(_write(tmp_path))
-    assert p.region == "서울 구로구 고척동"
+    assert p.region == "서울 구로구 고척동" and p.location_source == "env"
     assert p.location().nearby_venues == ("고척스카이돔",)
+
+
+def test_local_location_file_does_not_touch_profile(tmp_path, monkeypatch):
+    monkeypatch.setenv("STORE_LOCATION_PATH", str(tmp_path / "private" / "loc.json"))
+    path = _write(tmp_path)
+    before = path.read_text(encoding="utf-8")
+
+    save_local_location("서울 송파구 잠실동", ["롯데월드"])
+    p = OwnerProfile.load(path)
+    assert p.location_source == "local"
+    assert p.location().nearby_venues[0] == "롯데월드" and "KSPO DOME" in p.location().nearby_venues
+    assert path.read_text(encoding="utf-8") == before  # 공용 프로필은 그대로
+    assert "location_source" not in p.model_dump()
+
+    # .env 가 로컬 파일보다 우선
+    monkeypatch.setenv("STORE_REGION", "부산 연제구 거제동")
+    assert OwnerProfile.load(path).location_source == "env"
+    monkeypatch.delenv("STORE_REGION")
+
+    assert clear_local_location()
+    back = OwnerProfile.load(path)
+    assert back.region == "서울 마포구 상암동" and back.location_source == "profile"

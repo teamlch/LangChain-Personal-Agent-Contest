@@ -20,7 +20,8 @@ export type Store = {
   signature_menu: string[];
   preferences: Record<string, unknown>;
   location: StoreLocation;
-  location_overridden_by_env: boolean;
+  /** env: .env STORE_REGION / local: 화면·CLI 에서 바꾼 개인 설정 / profile: 공용 프로필 파일 */
+  location_source: "env" | "local" | "profile";
 };
 
 export type CalendarEvent = {

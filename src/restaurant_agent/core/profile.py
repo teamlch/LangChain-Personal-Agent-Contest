@@ -10,11 +10,38 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from restaurant_agent.core.config import PROJECT_ROOT
 from restaurant_agent.core.location import StoreLocation, resolve_location
+
+LocationSource = Literal["env", "local", "profile"]
+
+
+def local_location_path() -> Path:
+    """화면·CLI 에서 바꾼 매장 위치를 두는 개인 파일 (git 에 안 올라감).
+
+    공용 예제 프로필(data/examples/...)을 고치지 않으려고 따로 둔다. 테스트는 STORE_LOCATION_PATH 로 바꾼다.
+    """
+    return PROJECT_ROOT / os.getenv("STORE_LOCATION_PATH", "data/private/store_location.json")
+
+
+def save_local_location(address: str, venues: list[str] | None = None) -> Path:
+    path = local_location_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {"address": address, "nearby_venues": list(venues or [])}
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def clear_local_location() -> bool:
+    path = local_location_path()
+    if path.exists():
+        path.unlink()
+        return True
+    return False
 
 
 class OwnerProfile(BaseModel):
@@ -33,15 +60,22 @@ class OwnerProfile(BaseModel):
         ),
     )
     signature_menu: list[str] = Field(default_factory=list)
+    location_source: LocationSource = Field("profile", exclude=True)
 
     @classmethod
     def load(cls, path: Path) -> OwnerProfile:
-        """프로필 JSON 을 읽는다. .env 의 STORE_REGION 이 있으면 매장 위치만 그 값으로 바꾼다."""
+        """프로필 JSON 을 읽고 매장 위치를 덮어쓴다. 우선순위: .env STORE_REGION > 로컬 위치 파일 > 프로필."""
         profile = cls.model_validate(json.loads(path.read_text(encoding="utf-8")))
+        local = local_location_path()
+        if local.exists():
+            data = json.loads(local.read_text(encoding="utf-8"))
+            if str(data.get("address", "")).strip():
+                profile.set_location(data["address"], data.get("nearby_venues") or [])
+                profile.location_source = "local"
         override = os.getenv("STORE_REGION", "").strip()
         if override:
-            profile.region = override
-            profile.preferences = {**profile.preferences, "nearby_venues": []}
+            profile.set_location(override)
+            profile.location_source = "env"
         return profile
 
     def location(self) -> StoreLocation:

@@ -58,8 +58,10 @@ uv run pytest
   - 주변 행사장은 내장 목록(`VENUES`)에서 같은 구의 것을 자동으로 붙이고, 프로필
     `preferences.nearby_venues` 에 적은 것을 앞에 둡니다.
 - 위치 바꾸기
-  - 프로필에 저장: `uv run restaurant-agent store set-location "부산 연제구 거제동"` (`--venue` 로 추가)
-  - 잠깐만: `.env` 에 `STORE_REGION=서울 송파구 잠실동` (프로필 파일은 그대로)
+  - 화면의 **매장 설정** 또는 `uv run restaurant-agent store set-location "부산 연제구 거제동"` (`--venue` 로 추가)
+    → `data/private/store_location.json` 에 저장 (git 제외). 공용 예제 프로필은 고치지 않습니다.
+  - 되돌리기: `uv run restaurant-agent store reset-location`
+  - `.env` 의 `STORE_REGION` 이 있으면 그게 가장 우선 (우선순위: STORE_REGION > 로컬 파일 > 프로필)
   - 확인: `uv run restaurant-agent store show`
 
 ### 기능 간 연결: 공용 캘린더 (`core/calendar.py`)
