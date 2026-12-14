@@ -2,6 +2,8 @@
 
 ## 브랜치
 
+원격에는 `main` 만 있습니다. 기능 브랜치는 각자 `main` 에서 따서 씁니다 (아래 이름 권장).
+
 | 브랜치 | 담당 | 건드리는 곳 |
 |--------|------|-------------|
 | `main` | 공동 | 항상 실행 가능한 상태. 직접 push 하지 않고 PR 로만 병합 |
@@ -17,11 +19,15 @@
 ## 시작하기
 
 ```bash
-git fetch origin
+git switch main && git pull
 ```
 
 ```bash
-git switch feature/sales-ordering   # 또는 feature/event-scout, feature/shift-scheduler
+git switch -c feature/sales-ordering   # 자기 기능 브랜치 이름으로
+```
+
+```bash
+git push -u origin feature/sales-ordering
 ```
 
 ```bash
