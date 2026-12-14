@@ -95,3 +95,19 @@ def test_parallel_upserts_do_not_collide_or_lose_events(tmp_path):
     assert all(r.action == "created" for r in results)
     assert len(store.query()) == 30
     assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_all_day_event_does_not_spill_into_next_day(tmp_path):
+    store = CalendarStore(tmp_path / "c.json")
+    store.upsert(
+        CalendarEvent(
+            title="종일 행사",
+            category="festival",
+            start=datetime(2026, 12, 19, tzinfo=KST),
+            all_day=True,
+            demand_impact_pct=10,
+            dine_in_impact_pct=13,
+        )
+    )
+    assert store.daily_channel_adjustment(date(2026, 12, 19))["dine_in"] == 13
+    assert store.daily_channel_adjustment(date(2026, 12, 20))["dine_in"] == 0

@@ -262,7 +262,9 @@ class CalendarStore:
         cats = set(categories) if categories else None
         out = []
         for e in self._load().values():
-            if lo and e.effective_end < lo:
+            if (
+                lo and e.effective_end <= lo
+            ):  # 끝 시각은 포함하지 않음 (종일 일정 = 다음날 0시 전까지)
                 continue
             if hi and e.start > hi:
                 continue
