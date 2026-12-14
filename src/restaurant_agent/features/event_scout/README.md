@@ -2,30 +2,61 @@
 
 담당: 진범 · 브랜치: `feature/event-scout`
 
-## 목표
-- 웹 검색으로 매장 매출에 영향을 줄 외부 이벤트를 미리 찾기
-  - 국가대표·프로 스포츠 경기, 지역 축제·공연, 연휴, 날씨
-  - 매장/대표 메뉴가 SNS 에서 갑자기 화제가 된 경우
-- 예상 영향(수요 증감 %, 피크 시간)과 준비 사항 정리
-- 이미 알린 이벤트, 매장과 무관한 이벤트는 알리지 않기
+## 하는 일
+1. **검색**: Google(Rust 메타검색 엔진 경유)·네이버·다음을 동시에 검색해 합친다.
+2. **탐색**: 매장 프로필(지역·업종·메뉴)로 검색어를 만들어 다가오는 이벤트를 찾는다.
+   - `sports` 국가대표·프로 경기 / `festival` 축제·공연·행사 / `holiday` 공휴일
+   - `local_change` 도로 통제·공사·행사 취소·연기 (변동)
+   - `hype` 매장·대표 메뉴가 갑자기 뜨는지 (검색량 급등 + 최근 글 수)
+3. **연관성**: 업종 친화도 × 거리 × 영업시간 × 남은 날짜 × 사장님 성향으로 점수와 예상 수요 증감(%)을 계산한다.
+   규칙 기반이라 같은 입력이면 같은 결과가 나오고, 근거(reasons)가 함께 남는다.
+4. **캘린더**: 연관 있는 일정만 공용 캘린더(`core/calendar.py`)에 기록한다. 다시 기록하면 바뀐 것(날짜·장소·상태·영향)이
+   변동 내역으로 남는다. 다른 기능은 `get_calendar_events`, `get_daily_demand_adjustment` 로 읽는다.
+5. **알림**: 새 일정이나 변동된 일정 중 아직 안 알린 것만 묶어서 알린다 (승인 필요).
+
+## 검색 백엔드 (`search/`)
+
+| 제공자 | 엔진 | 방식 | `.env` |
+|--------|------|------|--------|
+| `metasearch` | Google · Bing · Brave | [metasearch2](https://github.com/mat-1/metasearch2) (Rust, CC0) 자체 호스팅 → [`infra/metasearch`](../../../../infra/metasearch/README.md) | `METASEARCH_URL` |
+| `naver` | 네이버 웹·뉴스·블로그·카페, 데이터랩 검색량 | 네이버 공식 API | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` |
+| `daum` | 다음 웹·블로그·카페·동영상 | 카카오 공식 Daum 검색 API | `KAKAO_REST_API_KEY` |
+
+설정이 없는 제공자는 건너뛰고, 한 제공자가 실패해도 나머지 결과로 계속한다.
+
+왜 이렇게 나눴나:
+- 조사한 Rust 메타검색 엔진(metasearch2, searxng-rs, RustXNG, websurfx, rseek) 중 네이버·다음을 지원하는 것은 없었다.
+  RustXNG 에 네이버가 있지만 약관 확인이 안 돼 기본으로 꺼져 있다.
+- 네이버·다음 결과 페이지를 긁는 대신 공식 API 를 쓴다. 무료 한도가 넉넉하고(네이버 일 25,000회) 막히지 않는다.
+- Google 은 공식 Custom Search JSON API 가 신규 가입을 막았고 2027-01-01 종료 예정이라 메타검색 엔진을 쓴다.
+  자동화 요청이 차단될 수 있으므로 하루 한 번 스캔 위주로 쓰고, 차단 우회는 하지 않는다.
 
 ## 이벤트
 | type | 언제 | 기대 행동 |
 |------|------|-----------|
-| `event_scout.daily_scan` | 매일 오전 | 향후 N일 이벤트 요약 + 알림 (없으면 침묵) |
+| `event_scout.daily_scan` | 매일 오전 | 새 이벤트·변동 → 캘린더 기록 + 알림. 없으면 "해당 없음" |
 
 ## 도구 (`tools.py`)
-| 도구 | 종류 | 상태 |
-|------|------|------|
-| `web_search` | 읽기 | TODO (Tavily 등) |
-| `find_sports_schedule` | 읽기 | TODO |
-| `find_local_events` | 읽기 | TODO |
-| `check_sns_buzz` | 읽기 | TODO |
-| `list_notified_events` | 읽기 | TODO |
-| `send_owner_alert` | 외부 영향 (승인 필요) | TODO |
+| 도구 | 종류 |
+|------|------|
+| `web_search` | 읽기: Google·네이버·다음 통합 검색 |
+| `search_upcoming_events` | 읽기: 카테고리별 이벤트 후보 (날짜·시각 단서 포함) |
+| `check_sns_buzz` | 읽기: 하이프 지표 |
+| `recheck_event` | 읽기: 저장된 일정의 연기·취소 확인 |
+| `score_event_relevance` | 분석: 점수·예상 수요 증감·근거 |
+| `save_calendar_event` | 쓰기(내부): 공용 캘린더 기록, 변동 추적 |
+| `list_calendar_changes`, `list_notified_events`, `get_calendar_events`, `get_daily_demand_adjustment` | 읽기 |
+| `send_owner_alert` | 외부 영향 (승인 필요). 지금은 `runs/alerts.jsonl` 에 기록 |
 
-## 데이터
-`data/examples/event_scout/events.jsonl` (가상 데이터)
+## 개인화에 쓰는 프로필 값
+`cuisine`(업종 친화도), `region`(거리), `restaurant_name`·`signature_menu`(하이프 키워드),
+`preferences.business_hours`(기본 16:00-24:00), `scan_days_ahead`(기본 7), `min_relevance`(기본 0.4),
+`risk_tolerance`(보수적 ×0.8 / 보통 / 공격적 ×1.2).
 
-## 기능 1과 연결
-이벤트의 예상 수요 증감(%)을 결과에 꼭 숫자로 포함 → 병합 후 기능 1 `recommend_order(demand_adjustment_pct=...)` 에 전달.
+## 재현 (심사·데모)
+`AGENT_TODAY=2026-12-15` 처럼 '오늘'을 고정할 수 있다.
+
+## 알려진 한계
+- 인스타그램·틱톡은 공식 검색 API 가 없어 직접 보지 못한다. 블로그·영상·검색량으로 번진 화제만 잡는다.
+- 날씨는 아직 없다 (기상청 단기예보 API 로 `weather` 카테고리 추가 예정).
+- `send_owner_alert` 는 실제 메신저 연동 전.

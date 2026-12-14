@@ -1,0 +1,117 @@
+"""검색 공통: 결과 모델, 제공자 인터페이스, 여러 제공자 동시 검색."""
+
+from __future__ import annotations
+
+import html
+import re
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from typing import Literal, Protocol
+from urllib.parse import urlsplit, urlunsplit
+
+from pydantic import BaseModel, Field
+
+Vertical = Literal["web", "news", "blog", "cafe", "video"]
+
+_TAG = re.compile(r"<[^>]+>")
+
+
+def clean_text(text: str | None) -> str:
+    """API 가 돌려주는 <b> 강조 태그와 HTML 엔티티를 제거."""
+    return " ".join(html.unescape(_TAG.sub("", text or "")).split())
+
+
+def normalize_url(url: str) -> str:
+    """중복 판정용 URL (스킴·www·끝 슬래시·fragment 무시)."""
+    parts = urlsplit(url.strip())
+    host = parts.netloc.lower().removeprefix("www.").removeprefix("m.")
+    return urlunsplit(("", host, parts.path.rstrip("/"), parts.query, ""))
+
+
+class SearchResult(BaseModel):
+    title: str
+    url: str
+    snippet: str = ""
+    published_at: datetime | None = None
+    engine: str = Field(description="google / bing / brave / naver / daum ...")
+    vertical: Vertical = "web"
+    score: float = 0.0
+
+
+class SearchProvider(Protocol):
+    name: str
+
+    def available(self) -> bool:
+        """설정(키, 주소)이 있어서 쓸 수 있는지."""
+
+    def search(
+        self, query: str, vertical: Vertical = "web", limit: int = 10
+    ) -> list[SearchResult]: ...
+
+
+class SearchResponse(BaseModel):
+    query: str
+    results: list[SearchResult]
+    providers_used: list[str]
+    errors: dict[str, str] = Field(default_factory=dict)
+
+
+class MultiSearch:
+    """여러 제공자에 동시에 묻고 URL 기준으로 합친다. 한 제공자가 실패해도 나머지 결과는 돌려준다."""
+
+    def __init__(self, providers: Sequence[SearchProvider]):
+        self.providers = list(providers)
+
+    def available(self, names: Sequence[str] | None = None) -> list[SearchProvider]:
+        return [p for p in self.providers if p.available() and (names is None or p.name in names)]
+
+    def search(
+        self,
+        query: str,
+        vertical: Vertical = "web",
+        limit: int = 10,
+        engines: Sequence[str] | None = None,
+    ) -> SearchResponse:
+        providers = self.available(engines)
+        errors: dict[str, str] = {}
+        batches: list[list[SearchResult]] = []
+
+        def run(p: SearchProvider) -> list[SearchResult]:
+            return p.search(query, vertical=vertical, limit=limit)
+
+        with ThreadPoolExecutor(max_workers=max(1, len(providers))) as pool:
+            futures = {p.name: pool.submit(run, p) for p in providers}
+            for name, fut in futures.items():
+                try:
+                    batches.append(fut.result())
+                except Exception as exc:  # 제공자 하나의 장애가 전체를 막지 않게
+                    errors[name] = f"{type(exc).__name__}: {exc}"[:300]
+
+        return SearchResponse(
+            query=query,
+            results=merge_results(batches, limit=limit * 2),
+            providers_used=[p.name for p in providers],
+            errors=errors,
+        )
+
+
+def merge_results(batches: Sequence[Sequence[SearchResult]], limit: int) -> list[SearchResult]:
+    """제공자별 순위를 섞는다 (reciprocal rank). 같은 URL 은 하나로 합치고 엔진 이름을 이어 붙인다."""
+    merged: dict[str, SearchResult] = {}
+    for batch in batches:
+        for rank, r in enumerate(batch):
+            key = normalize_url(r.url)
+            gain = 1.0 / (rank + 1)
+            if key in merged:
+                cur = merged[key]
+                engines = cur.engine.split("+")
+                if r.engine not in engines:
+                    cur.engine = "+".join([*engines, r.engine])
+                cur.score += gain
+                cur.published_at = cur.published_at or r.published_at
+                if len(r.snippet) > len(cur.snippet):
+                    cur.snippet = r.snippet
+            else:
+                merged[key] = r.model_copy(update={"score": gain})
+    return sorted(merged.values(), key=lambda r: r.score, reverse=True)[:limit]

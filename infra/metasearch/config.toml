@@ -1,0 +1,9 @@
+# metasearch2 설정 (https://github.com/mat-1/metasearch2)
+# 주의: 최상위 키(bind, api)는 반드시 [테이블] 보다 위에 둔다.
+bind = "0.0.0.0:28019"
+# JSON API 켜기: GET /search?q=...&format=json
+api = true
+
+[engines]
+# 기본으로 google, bing, brave 등이 켜져 있다. 끄려면: bing = false
+# 가중치 조정 예: google = { weight = 1.2 }
