@@ -6,24 +6,8 @@
   {
    "date": "2026-12-15",
    "shift_id": "open",
-   "staff_id": "E01",
-   "role": "주방",
-   "purpose": "계약시간 보충"
-  },
-  {
-   "date": "2026-12-15",
-   "shift_id": "open",
    "staff_id": "E03",
    "role": "주방"
-  },
-  {
-   "date": "2026-12-15",
-   "shift_id": "open",
-   "staff_id": "E04",
-   "role": "주방",
-   "start": "09:00",
-   "end": "10:00",
-   "purpose": "계약시간 보충"
   },
   {
    "date": "2026-12-15",
@@ -52,13 +36,6 @@
   {
    "date": "2026-12-15",
    "shift_id": "peak",
-   "staff_id": "E03",
-   "role": "주방",
-   "purpose": "계약시간 보충"
-  },
-  {
-   "date": "2026-12-15",
-   "shift_id": "peak",
    "staff_id": "E04",
    "role": "주방"
   },
@@ -83,37 +60,14 @@
   {
    "date": "2026-12-15",
    "shift_id": "close",
-   "staff_id": "E04",
-   "role": "주방",
-   "start": "13:00",
-   "end": "14:30",
-   "purpose": "계약시간 보충"
-  },
-  {
-   "date": "2026-12-15",
-   "shift_id": "close",
    "staff_id": "E02",
    "role": "홀"
-  },
-  {
-   "date": "2026-12-15",
-   "shift_id": "close",
-   "staff_id": "E07",
-   "role": "홀",
-   "purpose": "계약시간 보충"
   },
   {
    "date": "2026-12-16",
    "shift_id": "open",
    "staff_id": "E01",
    "role": "주방"
-  },
-  {
-   "date": "2026-12-16",
-   "shift_id": "open",
-   "staff_id": "E03",
-   "role": "주방",
-   "purpose": "계약시간 보충"
   },
   {
    "date": "2026-12-16",
@@ -148,15 +102,6 @@
   {
    "date": "2026-12-16",
    "shift_id": "peak",
-   "staff_id": "E04",
-   "role": "주방",
-   "start": "10:00",
-   "end": "12:00",
-   "purpose": "계약시간 보충"
-  },
-  {
-   "date": "2026-12-16",
-   "shift_id": "peak",
    "staff_id": "E02",
    "role": "홀"
   },
@@ -169,13 +114,6 @@
   {
    "date": "2026-12-16",
    "shift_id": "close",
-   "staff_id": "E00",
-   "role": "주방",
-   "purpose": "계약시간 보충"
-  },
-  {
-   "date": "2026-12-16",
-   "shift_id": "close",
    "staff_id": "E01",
    "role": "주방"
   },
@@ -186,15 +124,6 @@
    "role": "홀"
   },
   {
-   "date": "2026-12-16",
-   "shift_id": "close",
-   "staff_id": "E07",
-   "role": "홀",
-   "start": "13:00",
-   "end": "13:30",
-   "purpose": "계약시간 보충"
-  },
-  {
    "date": "2026-12-17",
    "shift_id": "open",
    "staff_id": "E00",
@@ -203,24 +132,8 @@
   {
    "date": "2026-12-17",
    "shift_id": "open",
-   "staff_id": "E01",
-   "role": "주방",
-   "purpose": "계약시간 보충"
-  },
-  {
-   "date": "2026-12-17",
-   "shift_id": "open",
    "staff_id": "E03",
    "role": "주방"
-  },
-  {
-   "date": "2026-12-17",
-   "shift_id": "open",
-   "staff_id": "E04",
-   "role": "주방",
-   "start": "09:00",
-   "end": "10:00",
-   "purpose": "계약시간 보충"
   },
   {
    "date": "2026-12-17",
@@ -233,13 +146,6 @@
    "shift_id": "peak",
    "staff_id": "E01",
    "role": "주방"
-  },
-  {
-   "date": "2026-12-17",
-   "shift_id": "peak",
-   "staff_id": "E03",
-   "role": "주방",
-   "purpose": "계약시간 보충"
   },
   {
    "date": "2026-12-17",
@@ -252,13 +158,6 @@
    "shift_id": "peak",
    "staff_id": "E09",
    "role": "주방"
-  },
-  {
-   "date": "2026-12-17",
-   "shift_id": "peak",
-   "staff_id": "E02",
-   "role": "홀",
-   "purpose": "계약시간 보충"
   },
   {
    "date": "2026-12-17",
@@ -281,53 +180,19 @@
   {
    "date": "2026-12-17",
    "shift_id": "close",
-   "staff_id": "E04",
-   "role": "주방",
-   "start": "13:00",
-   "end": "14:30",
-   "purpose": "계약시간 보충"
-  },
-  {
-   "date": "2026-12-17",
-   "shift_id": "close",
-   "staff_id": "E02",
-   "role": "홀",
-   "start": "13:00",
-   "end": "16:00",
-   "purpose": "계약시간 보충"
-  },
-  {
-   "date": "2026-12-17",
-   "shift_id": "close",
    "staff_id": "E06",
    "role": "홀"
   },
   {
    "date": "2026-12-18",
    "shift_id": "open",
-   "staff_id": "E01",
+   "staff_id": "E00",
    "role": "주방"
   },
   {
    "date": "2026-12-18",
    "shift_id": "open",
-   "staff_id": "E03",
-   "role": "주방",
-   "purpose": "계약시간 보충"
-  },
-  {
-   "date": "2026-12-18",
-   "shift_id": "open",
-   "staff_id": "E04",
-   "role": "주방",
-   "start": "09:00",
-   "end": "10:00",
-   "purpose": "계약시간 보충"
-  },
-  {
-   "date": "2026-12-18",
-   "shift_id": "open",
-   "staff_id": "E09",
+   "staff_id": "E01",
    "role": "주방"
   },
   {
@@ -351,24 +216,8 @@
   {
    "date": "2026-12-18",
    "shift_id": "peak",
-   "staff_id": "E03",
-   "role": "주방",
-   "start": "10:00",
-   "end": "10:30",
-   "purpose": "계약시간 보충"
-  },
-  {
-   "date": "2026-12-18",
-   "shift_id": "peak",
-   "staff_id": "E04",
+   "staff_id": "E09",
    "role": "주방"
-  },
-  {
-   "date": "2026-12-18",
-   "shift_id": "peak",
-   "staff_id": "E02",
-   "role": "홀",
-   "purpose": "계약시간 보충"
   },
   {
    "date": "2026-12-18",
@@ -381,24 +230,6 @@
    "shift_id": "peak",
    "staff_id": "E07",
    "role": "홀"
-  },
-  {
-   "date": "2026-12-18",
-   "shift_id": "close",
-   "staff_id": "E01",
-   "role": "주방",
-   "start": "13:00",
-   "end": "16:00",
-   "purpose": "계약시간 보충"
-  },
-  {
-   "date": "2026-12-18",
-   "shift_id": "close",
-   "staff_id": "E04",
-   "role": "주방",
-   "start": "13:00",
-   "end": "14:30",
-   "purpose": "계약시간 보충"
   },
   {
    "date": "2026-12-18",
@@ -409,17 +240,14 @@
   {
    "date": "2026-12-18",
    "shift_id": "close",
-   "staff_id": "E02",
-   "role": "홀",
-   "start": "13:00",
-   "end": "16:00",
-   "purpose": "계약시간 보충"
-  },
-  {
-   "date": "2026-12-18",
-   "shift_id": "close",
    "staff_id": "E06",
    "role": "홀"
+  },
+  {
+   "date": "2026-12-19",
+   "shift_id": "open",
+   "staff_id": "E00",
+   "role": "주방"
   },
   {
    "date": "2026-12-19",
@@ -432,19 +260,6 @@
    "shift_id": "open",
    "staff_id": "E05",
    "role": "주방"
-  },
-  {
-   "date": "2026-12-19",
-   "shift_id": "open",
-   "staff_id": "E09",
-   "role": "주방"
-  },
-  {
-   "date": "2026-12-19",
-   "shift_id": "open",
-   "staff_id": "E00",
-   "role": "홀",
-   "cross_role": true
   },
   {
    "date": "2026-12-19",
@@ -481,22 +296,6 @@
    "shift_id": "peak",
    "staff_id": "E08",
    "role": "홀"
-  },
-  {
-   "date": "2026-12-19",
-   "shift_id": "close",
-   "staff_id": "E00",
-   "role": "주방",
-   "purpose": "계약시간 보충"
-  },
-  {
-   "date": "2026-12-19",
-   "shift_id": "close",
-   "staff_id": "E01",
-   "role": "주방",
-   "start": "13:00",
-   "end": "13:30",
-   "purpose": "계약시간 보충"
   },
   {
    "date": "2026-12-19",
@@ -542,24 +341,6 @@
   },
   {
    "date": "2026-12-20",
-   "shift_id": "open",
-   "staff_id": "E06",
-   "role": "홀",
-   "start": "09:30",
-   "end": "10:00",
-   "purpose": "계약시간 보충"
-  },
-  {
-   "date": "2026-12-20",
-   "shift_id": "open",
-   "staff_id": "E08",
-   "role": "홀",
-   "start": "09:00",
-   "end": "10:00",
-   "purpose": "계약시간 보충"
-  },
-  {
-   "date": "2026-12-20",
    "shift_id": "peak",
    "staff_id": "E00",
    "role": "주방"
@@ -573,13 +354,13 @@
   {
    "date": "2026-12-20",
    "shift_id": "peak",
-   "staff_id": "E05",
+   "staff_id": "E09",
    "role": "주방"
   },
   {
    "date": "2026-12-20",
    "shift_id": "peak",
-   "staff_id": "E09",
+   "staff_id": "E10",
    "role": "주방"
   },
   {
@@ -616,15 +397,6 @@
    "date": "2026-12-20",
    "shift_id": "close",
    "staff_id": "E02",
-   "role": "홀",
-   "start": "13:00",
-   "end": "16:00",
-   "purpose": "계약시간 보충"
-  },
-  {
-   "date": "2026-12-20",
-   "shift_id": "close",
-   "staff_id": "E08",
    "role": "홀"
   }
  ]

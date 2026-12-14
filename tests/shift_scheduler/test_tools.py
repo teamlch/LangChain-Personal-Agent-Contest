@@ -274,7 +274,7 @@ def test_publish_updates_request_status_and_blocks_on_errors(state_dir):
     assert T.publish_schedule.invoke({"draft_id": "D-bad"})["status"] == "blocked"
 
 
-# ---- 계약시간 보충 · 겸직 · 호출 제안 · 운영 방침 -------------------------------------
+# ---- 계약시간 상한 · 겸직 · 호출 제안 · 운영 방침 -------------------------------------
 
 
 def _copy_data(tmp_path, monkeypatch):
@@ -286,30 +286,16 @@ def _copy_data(tmp_path, monkeypatch):
     return data
 
 
-def test_contract_top_up_fills_min_hours_with_partial_cells():
+def test_contract_hours_are_a_cap_not_topped_up():
+    """계약 주당시간(max_weekly_hours)은 상한: 넘지 않고, 최소시간을 채우려고 근무를 더 붙이지 않는다."""
     d = E.generate_draft("2026-12-21", keep_existing=False)
+    assert "contract_top_up" not in d
+    assert not any(a.get("start") or a.get("end") for a in d["assignments"])
     v = E.validate(d)
-    s01 = next(t for t in d["contract_top_up"] if t["staff_id"] == "S01")
-    assert s01["met"] and s01["before_hours"] < 40 <= v["weekly_hours"]["S01"]
-    assert v["weekly_hours"]["S01"] - 40 < 0.5  # 30분 단위로 잘라 계약시간에 맞춤
-    partial = [a for a in d["assignments"] if a.get("start") or a.get("end")]
-    assert partial and all(a["purpose"] == "계약시간 보충" for a in partial)
-    # 부분 칸은 필요 인원으로 세지 않는다
-    ctx = E.Context("2026-12-21")
-    for a in partial:
-        assert a not in E._slot(ctx, d["assignments"], a["date"], a["shift_id"], a["role"])
-    assert v["ok"]
-
-
-def test_top_up_explains_why_min_not_met():
-    d = E.generate_draft("2026-12-21", keep_existing=False)
-    s03 = next(t for t in d["contract_top_up"] if t["staff_id"] == "S03")
-    assert not s03["met"] and "휴무" in s03["reason"]
-
-
-def test_published_schedule_is_not_topped_up():
-    d = E.generate_draft("2026-12-21", keep_existing=True, as_of="2026-12-17T21:10:00+09:00")
-    assert d["contract_top_up"] == []
+    staff = {s.staff_id: s for s in D.load_staff()}
+    for sid, h in v["weekly_hours"].items():
+        assert h <= staff[sid].max_weekly_hours
+    assert all(i["severity"] == "info" for i in v["issues"] if i["code"] == "below_min_hours")
 
 
 def test_cross_role_fills_gap_and_is_info_not_error(tmp_path, monkeypatch):

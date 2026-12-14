@@ -134,7 +134,6 @@ def generate_shift_draft(
     demand_adjustment_pct: 바쁜 주라면 수요 증감(%)을 넣어 인원을 늘린다.
     as_of: 이벤트 발생 시각(ISO). 주면 그 시각까지 접수된 요청만 반영한다.
     결과의 unmet_requests 에는 들어줄 수 없는 요청과 이유, 대안(다른 날 휴무·교대 후보)이 있다.
-    contract_top_up: 계약 최소시간을 맞추려고 붙인 보충 근무(30분 단위)와 못 채운 이유.
     cross_role: 겸직 배치(예: 카운터 가능한 주방 직원을 홀로). call_suggestions: 남은 공백별
     일용직 호출 제안(예상 비용)과 본인 동의 시 가능한 직원.
     초안을 만든 뒤에는 반드시 validate_schedule 로 검사한다.
@@ -150,7 +149,6 @@ def generate_shift_draft(
             "unmet_requests": draft["unmet_requests"],
             "changes_from_published": draft["changes"],
             "fill_notes": draft["fill_notes"],
-            "contract_top_up": draft["contract_top_up"],
             "cross_role": draft["cross_role"],
             "call_suggestions": draft["call_suggestions"],
         }
