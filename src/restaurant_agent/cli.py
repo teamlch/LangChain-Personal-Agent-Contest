@@ -10,21 +10,18 @@ from __future__ import annotations
 
 import argparse
 import os
-import uuid
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-from langchain_core.messages import AIMessage
-from langgraph.types import Command
-
-from restaurant_agent.core.agent import NO_ACTION_MARKER, build_agent
+from restaurant_agent.core.agent import build_agent
 from restaurant_agent.core.calendar import CalendarStore
 from restaurant_agent.core.config import Settings
 from restaurant_agent.core.events import Event, dedupe, load_events
 from restaurant_agent.core.feature import discover_features
 from restaurant_agent.core.profile import OwnerProfile
 from restaurant_agent.core.runlog import RunRecord, write_record
+from restaurant_agent.core.runner import APPROVE, EventRun, reject
 
 
 def ask_approval(action_requests: list[dict[str, Any]], auto: str | None) -> list[dict[str, Any]]:
@@ -33,56 +30,16 @@ def ask_approval(action_requests: list[dict[str, Any]], auto: str | None) -> lis
     for req in action_requests:
         print(f"\n[승인 요청] {req['name']}({req['args']})")
         answer = auto or input("  승인할까요? [y/N] ").strip().lower()
-        if answer in ("y", "yes", "approve"):
-            decisions.append({"type": "approve"})
-        else:
-            decisions.append({"type": "reject", "message": "사장님이 승인을 거절했습니다."})
+        decisions.append(APPROVE if answer in ("y", "yes", "approve") else reject())
     return decisions
 
 
 def run_event(agent, event: Event, auto_approve: str | None) -> RunRecord:
-    thread_id = f"{event.id}-{uuid.uuid4().hex[:8]}"
-    config = {
-        "configurable": {"thread_id": thread_id},
-        "metadata": {"event_id": event.id, "event_type": event.type},
-        "tags": [event.feature],
-    }
-    approvals: list[dict[str, Any]] = []
-    result = agent.invoke({"messages": [{"role": "user", "content": event.to_prompt()}]}, config)
-
-    while result.get("__interrupt__"):
-        request = result["__interrupt__"][0].value
-        decisions = ask_approval(request["action_requests"], auto_approve)
-        approvals.extend(
-            {"action": r, "decision": d}
-            for r, d in zip(request["action_requests"], decisions, strict=True)
-        )
-        result = agent.invoke(Command(resume={"decisions": decisions}), config)
-
-    messages = result["messages"]
-    # 추론 모델(gpt-6-luna 등)은 content 가 [reasoning, text] 블록 목록이라 .text 로 본문만 꺼낸다
-    final = messages[-1].text if messages else ""
-    tool_calls = [
-        {"name": c["name"], "args": c["args"]}
-        for m in messages
-        if isinstance(m, AIMessage)
-        for c in m.tool_calls
-    ]
-    if any(a["decision"]["type"] == "reject" for a in approvals):
-        outcome = "rejected"
-    elif final.strip().startswith(NO_ACTION_MARKER):
-        outcome = "no_action"
-    else:
-        outcome = "acted"
-    return RunRecord(
-        event_id=event.id,
-        event_type=event.type,
-        thread_id=thread_id,
-        outcome=outcome,
-        final_answer=final,
-        tool_calls=tool_calls,
-        approvals=approvals,
-    )
+    run = EventRun(agent, event)
+    pending = run.start()
+    while pending:
+        pending = run.resume(ask_approval(pending, auto_approve))
+    return run.record()
 
 
 def cmd_replay(args: argparse.Namespace) -> None:
@@ -144,6 +101,12 @@ def cmd_store(args: argparse.Namespace) -> None:
         print("(.env 의 STORE_REGION 이 프로필 위치를 덮어쓰는 중)")
 
 
+def cmd_serve(args: argparse.Namespace) -> None:
+    import uvicorn
+
+    uvicorn.run("restaurant_agent.web.api:app", host=args.host, port=args.port, reload=args.reload)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="restaurant-agent")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -176,6 +139,12 @@ def main() -> None:
     p.add_argument("--venue", action="append", help="주변 행사장 직접 추가 (여러 번 가능)")
     p.add_argument("--profile", help="프로필 JSON 경로 (기본: OWNER_PROFILE_PATH)")
     p.set_defaults(func=cmd_store)
+
+    p = sub.add_parser("serve", help="사장님 화면(web/)용 API 서버")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--reload", action="store_true", help="코드 수정 시 자동 재시작 (개발용)")
+    p.set_defaults(func=cmd_serve)
 
     args = parser.parse_args()
     args.func(args)

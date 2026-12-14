@@ -1,0 +1,93 @@
+"""웹 API: 매장·캘린더·실행(승인 대기 → 승인) 흐름. 가짜 모델이라 API 키 없이 돈다."""
+
+import dataclasses
+import json
+import shutil
+import time
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from restaurant_agent.core.agent import build_agent
+from restaurant_agent.web import api
+from tests.core.test_flow import ScriptedModel, _order_script
+
+EXAMPLES = Path(__file__).resolve().parents[2] / "data" / "examples"
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    profile = tmp_path / "profile.json"
+    shutil.copy(EXAMPLES / "owner_profile.json", profile)
+    shutil.copy(EXAMPLES / "calendar_events.json", tmp_path / "cal.json")
+    monkeypatch.delenv("STORE_REGION", raising=False)
+    real = api.Settings.load()
+    settings = dataclasses.replace(
+        real, profile_path=profile, runs_dir=tmp_path / "runs", calendar_path=tmp_path / "cal.json"
+    )
+    monkeypatch.setattr(api, "_settings", lambda: settings)
+    api._AGENT_CACHE.clear()
+    api._LIVE.clear()
+    return TestClient(api.app)
+
+
+def test_store_and_move_location(client, tmp_path):
+    store = client.get("/api/store").json()
+    assert store["location"]["district"] == "마포구"
+    assert "서울월드컵경기장" in store["location"]["nearby_venues"]
+
+    moved = client.put("/api/store/location", json={"address": "서울 송파구 잠실동"}).json()
+    assert "KSPO DOME" in moved["location"]["nearby_venues"]
+    saved = json.loads((tmp_path / "profile.json").read_text(encoding="utf-8"))
+    assert saved["region"] == "서울 송파구 잠실동"
+
+
+def test_calendar_and_adjustment(client):
+    events = client.get("/api/calendar", params={"start": "2026-12-15", "days": 14}).json()[
+        "events"
+    ]
+    assert {e["kind"] for e in events} >= {"national_team_match", "kpop_concert"}
+    days = client.get("/api/calendar/adjustment", params={"start": "2026-12-20", "days": 2}).json()[
+        "days"
+    ]
+    assert days[0] == {"date": "2026-12-20", "total": 31.0, "delivery": 35.0, "dine_in": 25.0}
+    assert days[1]["total"] == 0
+
+
+def test_features_list_examples(client):
+    features = {f["name"]: f for f in client.get("/api/features").json()["features"]}
+    assert "sales_ordering" in features and features["sales_ordering"]["example_events"]
+
+
+def _wait(client, run_id, until, timeout=10):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        run = client.get(f"/api/live-runs/{run_id}").json()
+        if run["status"] in until:
+            return run
+        time.sleep(0.05)
+    raise AssertionError(run)
+
+
+@pytest.mark.parametrize(("approve", "outcome"), [(True, "acted"), (False, "rejected")])
+def test_live_run_waits_for_approval(client, monkeypatch, approve, outcome):
+    profile = api._profile()
+    agent = build_agent(profile, model=ScriptedModel(messages=_order_script()))
+    monkeypatch.setattr(api, "_agent", lambda: agent)
+
+    run = client.post("/api/live-runs", json={"type": "sales_ordering.order_placed"}).json()
+    run = _wait(client, run["id"], {"waiting_approval", "error"})
+    assert run["status"] == "waiting_approval", run["error"]
+    assert [p["name"] for p in run["pending"]] == ["submit_order_draft"]
+
+    assert (
+        client.post(
+            f"/api/live-runs/{run['id']}/decision", json={"approve": [True, True]}
+        ).status_code
+        == 422
+    )
+    client.post(f"/api/live-runs/{run['id']}/decision", json={"approve": [approve]})
+    run = _wait(client, run["id"], {"done", "error"})
+    assert run["record"]["outcome"] == outcome
+    assert client.get("/api/runs").json()["runs"][0]["outcome"] == outcome

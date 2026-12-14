@@ -1,0 +1,280 @@
+"""사장님 화면(web/)이 쓰는 API. 실행: uv run restaurant-agent serve  (기본 127.0.0.1:8000)
+
+파일 기반 공용 데이터(프로필, 캘린더, 알림, 실행 기록)를 읽고 쓰며,
+이벤트 실행은 백그라운드 스레드에서 돌리고 승인 요청이 오면 화면의 승인/거절을 기다린다.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import traceback
+import uuid
+from dataclasses import asdict
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+from restaurant_agent.core.agent import build_agent
+from restaurant_agent.core.calendar import CalendarStore
+from restaurant_agent.core.config import PROJECT_ROOT, Settings
+from restaurant_agent.core.events import Event, load_events
+from restaurant_agent.core.feature import discover_features
+from restaurant_agent.core.profile import OwnerProfile
+from restaurant_agent.core.runlog import RunRecord, write_record
+from restaurant_agent.core.runner import APPROVE, EventRun, reject
+
+app = FastAPI(title="restaurant-agent", version="0.1.0")
+
+
+def _settings() -> Settings:
+    return Settings.load()
+
+
+def _profile() -> OwnerProfile:
+    return OwnerProfile.load(_settings().profile_path)
+
+
+def _calendar() -> CalendarStore:
+    return CalendarStore(_settings().calendar_path)
+
+
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            try:
+                out.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+    return out
+
+
+# ---- 매장 ----------------------------------------------------------------------
+
+
+@app.get("/api/store")
+def get_store() -> dict[str, Any]:
+    import os
+
+    p = _profile()
+    return {
+        "owner_name": p.owner_name,
+        "restaurant_name": p.restaurant_name,
+        "cuisine": p.cuisine,
+        "goal": p.goal,
+        "signature_menu": p.signature_menu,
+        "preferences": p.preferences,
+        "location": p.location().to_dict(),
+        "location_overridden_by_env": bool(os.getenv("STORE_REGION", "").strip()),
+    }
+
+
+class LocationIn(BaseModel):
+    address: str = Field(min_length=2, description='"시 구 동" (예: 서울 송파구 잠실동)')
+    venues: list[str] = Field(default_factory=list)
+
+
+@app.put("/api/store/location")
+def set_location(body: LocationIn) -> dict[str, Any]:
+    path = _settings().profile_path
+    p = OwnerProfile.model_validate(json.loads(path.read_text(encoding="utf-8")))
+    loc = p.set_location(body.address.strip(), [v.strip() for v in body.venues if v.strip()])
+    p.save(path)
+    _AGENT_CACHE.clear()  # 프롬프트에 위치가 들어가므로 다시 만든다
+    return {"location": loc.to_dict()}
+
+
+# ---- 캘린더 ---------------------------------------------------------------------
+
+
+@app.get("/api/calendar")
+def get_calendar(days: int = 14, start: date | None = None) -> dict[str, Any]:
+    start = start or date.today()
+    events = _calendar().query(start, start + timedelta(days=days), include_cancelled=True)
+    return {"start": start, "days": days, "events": [e.summary() for e in events]}
+
+
+@app.get("/api/calendar/adjustment")
+def get_adjustment(days: int = 7, start: date | None = None) -> dict[str, Any]:
+    start = start or date.today()
+    store = _calendar()
+    return {
+        "days": [
+            {
+                "date": (d := start + timedelta(days=i)).isoformat(),
+                **store.daily_channel_adjustment(d),
+            }
+            for i in range(days)
+        ]
+    }
+
+
+# ---- 알림·실행 기록 -----------------------------------------------------------------
+
+
+@app.get("/api/alerts")
+def get_alerts(limit: int = 50) -> dict[str, Any]:
+    alerts = _read_jsonl(_settings().runs_dir / "alerts.jsonl")
+    return {"alerts": list(reversed(alerts))[:limit]}
+
+
+@app.get("/api/runs")
+def get_runs(limit: int = 50) -> dict[str, Any]:
+    runs_dir = _settings().runs_dir
+    records: list[dict[str, Any]] = []
+    for path in sorted(runs_dir.glob("[0-9]*.jsonl")):
+        records += _read_jsonl(path)
+    records.sort(key=lambda r: r.get("recorded_at", ""), reverse=True)
+    return {"runs": records[:limit]}
+
+
+# ---- 기능·예제 이벤트 ---------------------------------------------------------------
+
+
+@app.get("/api/features")
+def get_features() -> dict[str, Any]:
+    out = []
+    for f in discover_features():
+        examples_path = PROJECT_ROOT / "data" / "examples" / f.name / "events.jsonl"
+        examples = load_events(examples_path) if examples_path.exists() else []
+        out.append(
+            {
+                "name": f.name,
+                "description": f.description,
+                "tools": [getattr(t, "name", getattr(t, "__name__", str(t))) for t in f.tools],
+                "approval_required": list(f.approval_required),
+                "example_events": [e.model_dump(mode="json") for e in examples],
+            }
+        )
+    return {"features": out}
+
+
+# ---- 이벤트 실행 (승인 대기 포함) ------------------------------------------------------
+
+_AGENT_CACHE: dict[str, Any] = {}
+_LIVE: dict[str, LiveRun] = {}
+_LIVE_LOCK = threading.Lock()
+
+
+def _agent():
+    if "agent" not in _AGENT_CACHE:
+        s = _settings()
+        _AGENT_CACHE["agent"] = build_agent(_profile(), model=s.model)
+    return _AGENT_CACHE["agent"]
+
+
+Status = Literal["running", "waiting_approval", "done", "error"]
+
+
+class LiveRun:
+    def __init__(self, event: Event) -> None:
+        self.id = uuid.uuid4().hex[:12]
+        self.event = event
+        self.status: Status = "running"
+        self.started_at = datetime.now().isoformat()
+        self.pending: list[dict[str, Any]] = []
+        self.record: RunRecord | None = None
+        self.error = ""
+        self._run: EventRun | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "event": self.event.model_dump(mode="json"),
+            "status": self.status,
+            "started_at": self.started_at,
+            "pending": self.pending,
+            "record": asdict(self.record) if self.record else None,
+            "error": self.error,
+        }
+
+    def _work(self, step) -> None:
+        try:
+            pending = step()
+            if pending:
+                self.pending, self.status = pending, "waiting_approval"
+                return
+            self.record = self._run.record()
+            write_record(_settings().runs_dir, self.record)
+            self.status = "done"
+        except Exception as exc:  # 화면에 그대로 보여 준다
+            self.error = f"{type(exc).__name__}: {exc}"
+            traceback.print_exc()
+            self.status = "error"
+
+    def start(self) -> None:
+        def step():
+            self._run = EventRun(_agent(), self.event)
+            return self._run.start()
+
+        threading.Thread(target=self._work, args=(step,), daemon=True).start()
+
+    def decide(self, decisions: list[dict[str, Any]]) -> None:
+        self.status, self.pending = "running", []
+        threading.Thread(
+            target=self._work, args=(lambda: self._run.resume(decisions),), daemon=True
+        ).start()
+
+
+class RunIn(BaseModel):
+    type: str = Field(description="이벤트 type (예: event_scout.daily_scan)")
+    payload: dict[str, Any] = Field(default_factory=dict)
+    id: str | None = None
+
+
+@app.post("/api/live-runs")
+def start_run(body: RunIn) -> dict[str, Any]:
+    event = Event(
+        id=body.id or f"ui-{uuid.uuid4().hex[:8]}",
+        type=body.type,
+        occurred_at=datetime.now(),
+        payload=body.payload,
+        source="ui",
+    )
+    live = LiveRun(event)
+    with _LIVE_LOCK:
+        _LIVE[live.id] = live
+    live.start()
+    return live.to_dict()
+
+
+@app.get("/api/live-runs")
+def list_live_runs() -> dict[str, Any]:
+    with _LIVE_LOCK:
+        runs = sorted(_LIVE.values(), key=lambda r: r.started_at, reverse=True)
+    return {"runs": [r.to_dict() for r in runs]}
+
+
+@app.get("/api/live-runs/{run_id}")
+def get_live_run(run_id: str) -> dict[str, Any]:
+    return _live(run_id).to_dict()
+
+
+class DecisionIn(BaseModel):
+    approve: list[bool] = Field(description="승인 요청 순서대로 승인(true)/거절(false)")
+    message: str = "사장님이 승인을 거절했습니다."
+
+
+@app.post("/api/live-runs/{run_id}/decision")
+def decide(run_id: str, body: DecisionIn) -> dict[str, Any]:
+    live = _live(run_id)
+    if live.status != "waiting_approval":
+        raise HTTPException(409, f"승인 대기 상태가 아님: {live.status}")
+    if len(body.approve) != len(live.pending):
+        raise HTTPException(422, f"승인 요청 {len(live.pending)}개에 결정 {len(body.approve)}개")
+    live.decide([APPROVE if ok else reject(body.message) for ok in body.approve])
+    return live.to_dict()
+
+
+def _live(run_id: str) -> LiveRun:
+    with _LIVE_LOCK:
+        live = _LIVE.get(run_id)
+    if not live:
+        raise HTTPException(404, "실행을 찾을 수 없음 (서버를 재시작하면 진행 중 실행은 사라짐)")
+    return live
