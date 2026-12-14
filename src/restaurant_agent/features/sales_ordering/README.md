@@ -1,6 +1,6 @@
 # 기능 1: 매출·발주 비서 (`sales_ordering`)
 
-브랜치: `feature/sales-ordering`
+담당: 동혁 · 브랜치: `feature/sales-ordering`
 
 ## 목표
 - 매출 내역 + 발주 내역을 받아 품목별 소진 패턴 분석

@@ -5,9 +5,9 @@
 | 브랜치 | 담당 | 건드리는 곳 |
 |--------|------|-------------|
 | `main` | 공동 | 항상 실행 가능한 상태. 직접 push 하지 않고 PR 로만 병합 |
-| `feature/sales-ordering` | 기능 1 담당 | `src/restaurant_agent/features/sales_ordering/`, `tests/sales_ordering/`, `data/examples/sales_ordering/` |
-| `feature/event-scout` | 기능 2 담당 | `src/restaurant_agent/features/event_scout/`, `tests/event_scout/`, `data/examples/event_scout/` |
-| `feature/shift-scheduler` | 기능 3 담당 | `src/restaurant_agent/features/shift_scheduler/`, `tests/shift_scheduler/`, `data/examples/shift_scheduler/` |
+| `feature/sales-ordering` | 동혁 (기능 1) | `src/restaurant_agent/features/sales_ordering/`, `tests/sales_ordering/`, `data/examples/sales_ordering/` |
+| `feature/event-scout` | 진범 (기능 2) | `src/restaurant_agent/features/event_scout/`, `tests/event_scout/`, `data/examples/event_scout/` |
+| `feature/shift-scheduler` | 경찬 (기능 3) | `src/restaurant_agent/features/shift_scheduler/`, `tests/shift_scheduler/`, `data/examples/shift_scheduler/` |
 | `chore/core-<내용>` | 누구나 | `core/`, `cli.py`, `pyproject.toml` 등 공통 부분 — 작게 나눠서 빨리 병합 |
 
 **규칙: 기능 브랜치에서는 자기 기능 폴더만 수정합니다.** 공통 코어를 바꿔야 하면

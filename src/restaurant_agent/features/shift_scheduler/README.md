@@ -1,6 +1,6 @@
 # 기능 3: 근무표 비서 (`shift_scheduler`)
 
-브랜치: `feature/shift-scheduler`
+담당: 경찬 · 브랜치: `feature/shift-scheduler`
 
 ## 목표
 - 직원 요청(휴무, 근무 가능 시간 변경, 교대)을 받아 주간 근무표 초안을 자동으로 만들기

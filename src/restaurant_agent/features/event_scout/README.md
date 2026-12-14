@@ -1,6 +1,6 @@
 # 기능 2: 이벤트 탐색 비서 (`event_scout`)
 
-브랜치: `feature/event-scout`
+담당: 진범 · 브랜치: `feature/event-scout`
 
 ## 목표
 - 웹 검색으로 매장 매출에 영향을 줄 외부 이벤트를 미리 찾기

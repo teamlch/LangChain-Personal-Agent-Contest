@@ -8,11 +8,11 @@ LangChain **Deep Agents** 로 만든, 동네 식당 사장님 한 분을 위한 
 
 ## 기능
 
-| # | 기능 | 패키지 | 하는 일 |
-|---|------|--------|---------|
-| 1 | 매출·발주 비서 | [`features/sales_ordering`](src/restaurant_agent/features/sales_ordering) | 매출·발주 이력 분석 → 발주 추천 → 입력된 발주의 실수 확인 |
-| 2 | 이벤트 탐색 비서 | [`features/event_scout`](src/restaurant_agent/features/event_scout) | 웹 검색으로 국가대표 경기·지역 행사·SNS 화제 등 매출 영향 이벤트 탐지 및 알림 |
-| 3 | 근무표 비서 | [`features/shift_scheduler`](src/restaurant_agent/features/shift_scheduler) | 직원 요청(휴무·교대)을 반영해 주간 근무표 초안 자동 작성·검사. 직원 평가·근태·불화 판단은 사장님이 직접 입력 |
+| # | 기능 | 담당 | 패키지 | 하는 일 |
+|---|------|------|--------|---------|
+| 1 | 매출·발주 비서 | 동혁 | [`features/sales_ordering`](src/restaurant_agent/features/sales_ordering) | 매출·발주 이력 분석 → 발주 추천 → 입력된 발주의 실수 확인 |
+| 2 | 이벤트 탐색 비서 | 진범 | [`features/event_scout`](src/restaurant_agent/features/event_scout) | 웹 검색으로 국가대표 경기·지역 행사·SNS 화제 등 매출 영향 이벤트 탐지 및 알림 |
+| 3 | 근무표 비서 | 경찬 | [`features/shift_scheduler`](src/restaurant_agent/features/shift_scheduler) | 직원 요청(휴무·교대)을 반영해 주간 근무표 초안 자동 작성·검사. 직원 평가·근태·불화 판단은 사장님이 직접 입력 |
 
 ## 구조
 
