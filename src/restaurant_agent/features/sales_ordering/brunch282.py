@@ -693,7 +693,7 @@ def simulate(
                             "date": d,
                             "item": b.name[i],
                             "arrived": arrivals[d].get(i, 0.0),
-                            "on_hand": sum(q for _, q in lots[i]),
+                            "on_hand": sum(q for _, q in lots[i]) - arrivals[d].get(i, 0.0),
                             "demand": need,
                         }
                     )

@@ -63,6 +63,9 @@ LOST_DEMAND_SHARE = 0.5
 WASTE_CHECK_USES_LOST = False
 # 폐기 판단에 '낮게 본 예측'(최근 2주 같은 요일 평균이 더 낮으면 그 값)을 쓸지
 WASTE_CHECK_LOW = True
+# 품절 쪽 대칭: 최근 2주 같은 요일 평균이 중앙값보다 높으면 그 차이의 TREND_UP_SHARE 만큼 올린다
+TREND_UP_FORECAST = True
+TREND_UP_SHARE = 1.0
 WASTE_CHECK_Z = 0.5
 # 한 포장을 빼면 모자라지만 폐기도 예상될 때 '참고'로 양쪽 위험을 알릴지
 WASTE_TRADEOFF_NOTE = True
@@ -533,7 +536,12 @@ def _weekday_forecast_table(
             cv = statistics.pstdev(sample) / value if value > 0 and len(sample) >= 2 else 0.0
             # 낮게 본 예측: 최근 2번(같은 요일)의 평균이 중앙값보다 낮으면 그쪽. 수요가 줄고 있을 때
             # 중앙값은 늦게 따라와서, 폐기 판단에 쓰면 '다 쓸 것'으로 잘못 본다.
-            low = min(value, statistics.fmean(sample[-2:])) if len(sample) >= 2 else value
+            recent = statistics.fmean(sample[-2:]) if len(sample) >= 2 else value
+            low = min(value, recent)
+            if TREND_UP_FORECAST and len(same_days) >= 2 and recent > value:
+                # 최근 2주가 중앙값보다 높으면(수요가 느는 중) 그쪽: 중앙값은 늦게 따라와 품절이 난다
+                value = value + (recent - value) * TREND_UP_SHARE
+                basis += " (최근 2주 증가 반영)"
             out[item] = {"qty": value, "basis": basis, "cv": cv, "low": low}
         table.append(out)
 
@@ -776,7 +784,12 @@ def build_recommendation(
                 }
         terms = _suppliers().get(name)
         if terms and terms["min_order"] and s["est_cost"] < terms["min_order"]:
+            fill = _min_order_fill(name, target, terms["min_order"] - s["est_cost"], usage)
+            fill_text = ", ".join(
+                f"{f['item']} {_clean(f['qty'])}{f['unit']}({f['est_cost']:,}원)" for f in fill
+            )
             s["below_min_order"] = {
+                "fill_suggestions": fill,
                 "min_order": round(terms["min_order"]),
                 "short_by": round(terms["min_order"] - s["est_cost"]),
                 "delivery_fee": round(terms["delivery_fee"]),
@@ -788,7 +801,13 @@ def build_recommendation(
                         if terms["delivery_fee"]
                         else "거래처가 받아주는지 확인하고, "
                     )
-                    + "다음 배송일 발주와 합치거나 오래 가는 품목을 미리 채우는 것도 방법입니다."
+                    + (
+                        f"며칠 안에 쓸 오래 가는 품목을 미리 채우면 맞출 수 있습니다: {fill_text}."
+                        if fill
+                        and sum(f["est_cost"] for f in fill) >= terms["min_order"] - s["est_cost"]
+                        else "다음 배송일 발주와 합치거나 오래 가는 품목을 미리 채우는 것도 방법입니다."
+                        + (f" (미리 채울 수 있는 품목: {fill_text})" if fill else "")
+                    )
                 ),
             }
 
@@ -811,6 +830,39 @@ def build_recommendation(
             key=lambda x: x["order_by"],
         ),
     }
+
+
+MIN_ORDER_FILL_SHELF = 7  # 최소 주문액을 채우려고 미리 살 수 있는 품목: 유통기한 이 일수 이상
+MIN_ORDER_FILL_DAYS = 7  # 다음 배송분 이후 이 일수 안에 쓸 만큼만 미리 산다
+
+
+def _min_order_fill(
+    supplier: str, target: date, short_by: float, usage: dict[date, dict[str, float]]
+) -> list[dict[str, Any]]:
+    """최소 주문액 미달분을 채울 후보: 같은 거래처의 오래 가는 품목 중 곧 쓸 것 (오래 가는 것부터)."""
+    picks: list[dict[str, Any]] = []
+    total = 0.0
+    items = [
+        i
+        for i in _items().values()
+        if i.supplier == supplier and i.shelf_life_days >= MIN_ORDER_FILL_SHELF and i.unit_price > 0
+    ]
+    for info in sorted(items, key=lambda i: (-i.shelf_life_days, i.item)):
+        if total >= short_by:
+            break
+        start = target + timedelta(days=info.cover_days(target))
+        days = min(MIN_ORDER_FILL_DAYS, info.shelf_life_days - info.cover_days(target))
+        soon = sum(f["qty"] for f in _daily_forecasts(info.item, start, max(0, days), usage))
+        packs = math.floor(soon / info.pack_size + 1e-9)  # 그 안에 다 쓸 만큼만 (올림하지 않음)
+        if packs <= 0:
+            continue
+        need_packs = math.ceil((short_by - total) / (info.pack_size * info.unit_price) - 1e-9)
+        packs = min(packs, max(1, need_packs))
+        qty = packs * info.pack_size
+        cost = round(qty * info.unit_price)
+        picks.append({"item": info.item, "qty": _clean(qty), "unit": info.unit, "est_cost": cost})
+        total += cost
+    return picks
 
 
 def _next_feasible_delivery(supplier: str, after: date, now: datetime) -> date | None:

@@ -591,8 +591,8 @@ def test_variability_buffer_only_for_perishables(tmp_path, monkeypatch):
     """요일별 사용량이 들쭉날쭉하면 빨리 상하는 품목에만 여유분을 더 준다."""
     _mini_store(tmp_path, monkeypatch, shelf=4)
     sales = (tmp_path / "sales.csv").read_text(encoding="utf-8").splitlines()
-    # 화요일 4주: 4, 10, 16, 10 → 중앙값 10, 변동 계수 ≈ 0.42
-    tuesdays = {"2026-11-17": 4, "2026-11-24": 10, "2026-12-01": 16, "2026-12-08": 10}
+    # 화요일 4주: 16, 10, 4, 10 → 중앙값 10, 변동 계수 ≈ 0.42 (최근 2주는 늘지 않음)
+    tuesdays = {"2026-11-17": 16, "2026-11-24": 10, "2026-12-01": 4, "2026-12-08": 10}
     out = [sales[0]]
     for line in sales[1:]:
         d = line.split(",")[0]
@@ -838,3 +838,28 @@ def test_pack_bigger_than_shelf_use_is_noted(tmp_path, monkeypatch):
     line = _line(build_recommendation(date(2026, 12, 15), safety_stock_pct=5), "식빵")
     assert line["recommended_qty"] == 100
     assert any("소포장" in n for n in line["notes"])
+
+
+def test_rising_demand_uses_recent_two_weeks(tmp_path, monkeypatch):
+    """화요일 10,10,14,14: 중앙값 12 지만 최근 2주 14 → 늘고 있으니 14 로 예측."""
+    from restaurant_agent.features.sales_ordering.tools import _daily_usage, forecast_usage
+
+    _mini_store(tmp_path, monkeypatch)
+    path = tmp_path / "sales.csv"
+    text = path.read_text(encoding="utf-8")
+    for d, q in zip(TUESDAYS, (10, 10, 14, 14), strict=True):
+        text = text.replace(f"{d},토스트,10,5000,50000", f"{d},토스트,{q},5000,{q * 5000}")
+    path.write_text(text, encoding="utf-8")
+    tue = forecast_usage(date(2026, 12, 15), _daily_usage())["식빵"]
+    assert tue["qty"] == 14 and "증가" in tue["basis"] and tue["low"] == 12
+
+
+def test_below_min_order_suggests_items_to_pull_forward(tmp_path, monkeypatch):
+    """하루 10장 × 100원 = 1,000원 주문인데 최소 주문액 3,000원: 유통기한 20일 식빵을 미리 채우라고 제안."""
+    _mini_store(tmp_path, monkeypatch, suppliers="빵집,3000,500")
+    rec = build_recommendation(date(2026, 12, 15), safety_stock_pct=0)
+    below = rec["by_supplier"]["빵집"]["below_min_order"]
+    fill = below["fill_suggestions"]
+    assert fill and fill[0]["item"] == "식빵"
+    assert sum(f["est_cost"] for f in fill) >= below["short_by"]
+    assert "미리 채우면 맞출 수 있습니다" in below["message"]
