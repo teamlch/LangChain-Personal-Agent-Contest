@@ -1,0 +1,21 @@
+{
+  "owner_name": "정미경",
+  "restaurant_name": "282브런치&샐러드",
+  "cuisine": "브런치·샐러드 (아침 7:40~14:30)",
+  "region": "경기 성남시 분당구 구미동",
+  "signature_menu": [
+    "국내산 김치볶음밥",
+    "282 쉬림프 파스타 샐러드",
+    "몬테크리스토",
+    "밸런스 싱글 set"
+  ],
+  "goal": "식자재 원가율을 30% 아래로. 채소·치즈 폐기를 줄이는 게 최우선",
+  "preferences": {
+    "max_waste_pct": 2,
+    "alert_hours": "15:00-17:00",
+    "order_cutoff": "거래처별 마감 (치즈 15:00, 원두 12:00, 청과 23:00)",
+    "risk_tolerance": "보수적 (조금 모자라도 됨)",
+    "safety_stock_days": 0.5,
+    "report_style": "표 한 장, 결론 먼저"
+  }
+}

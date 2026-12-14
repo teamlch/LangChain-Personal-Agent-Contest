@@ -1,0 +1,87 @@
+{
+  "_comment": "사장님이 직접 입력하는 배치 규칙. 평가·근태·불화의 이유는 적지 않고 규칙만 적는다.",
+  "business_days": [
+    "화",
+    "수",
+    "목",
+    "금",
+    "토",
+    "일"
+  ],
+  "closed_dates": [],
+  "weekend_days": [
+    "토",
+    "일"
+  ],
+  "holiday_dates": {
+    "2026-12-25": "성탄절",
+    "2027-01-01": "신정"
+  },
+  "shifts": [
+    {
+      "id": "open",
+      "name": "오픈조",
+      "start": "07:00",
+      "end": "10:00"
+    },
+    {
+      "id": "peak",
+      "name": "피크조",
+      "start": "10:00",
+      "end": "13:00"
+    },
+    {
+      "id": "close",
+      "name": "마감조",
+      "start": "13:00",
+      "end": "15:00",
+      "closing": true
+    }
+  ],
+  "base_staffing": {
+    "weekday": {
+      "open": {
+        "주방": 2,
+        "홀": 1
+      },
+      "peak": {
+        "주방": 3,
+        "홀": 2
+      },
+      "close": {
+        "주방": 1,
+        "홀": 1
+      }
+    },
+    "weekend": {
+      "open": {
+        "주방": 3,
+        "홀": 2
+      },
+      "peak": {
+        "주방": 3,
+        "홀": 3
+      },
+      "close": {
+        "주방": 1,
+        "홀": 1
+      }
+    }
+  },
+  "do_not_pair": [
+    [
+      "E05",
+      "E10"
+    ]
+  ],
+  "min_senior_per_shift": {
+    "주방": 1
+  },
+  "closing_shift_requires": [
+    "senior"
+  ],
+  "weekly_hour_caps": {
+    "E10": 14
+  },
+  "max_consecutive_days": 6
+}

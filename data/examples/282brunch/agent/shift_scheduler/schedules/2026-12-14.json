@@ -1,0 +1,403 @@
+{
+ "week_start": "2026-12-14",
+ "status": "published",
+ "published_at": "2026-12-10T18:00:00+09:00",
+ "assignments": [
+  {
+   "date": "2026-12-15",
+   "shift_id": "open",
+   "staff_id": "E01",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-15",
+   "shift_id": "open",
+   "staff_id": "E03",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-15",
+   "shift_id": "open",
+   "staff_id": "E02",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-15",
+   "shift_id": "peak",
+   "staff_id": "E00",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-15",
+   "shift_id": "peak",
+   "staff_id": "E04",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-15",
+   "shift_id": "peak",
+   "staff_id": "E09",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-15",
+   "shift_id": "peak",
+   "staff_id": "E02",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-15",
+   "shift_id": "peak",
+   "staff_id": "E07",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-15",
+   "shift_id": "close",
+   "staff_id": "E00",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-15",
+   "shift_id": "close",
+   "staff_id": "E02",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-16",
+   "shift_id": "open",
+   "staff_id": "E00",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-16",
+   "shift_id": "open",
+   "staff_id": "E01",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-16",
+   "shift_id": "open",
+   "staff_id": "E02",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-16",
+   "shift_id": "peak",
+   "staff_id": "E03",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-16",
+   "shift_id": "peak",
+   "staff_id": "E04",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-16",
+   "shift_id": "peak",
+   "staff_id": "E09",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-16",
+   "shift_id": "peak",
+   "staff_id": "E02",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-16",
+   "shift_id": "peak",
+   "staff_id": "E07",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-16",
+   "shift_id": "close",
+   "staff_id": "E01",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-16",
+   "shift_id": "close",
+   "staff_id": "E07",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-17",
+   "shift_id": "open",
+   "staff_id": "E00",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-17",
+   "shift_id": "open",
+   "staff_id": "E01",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-17",
+   "shift_id": "open",
+   "staff_id": "E02",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-17",
+   "shift_id": "peak",
+   "staff_id": "E01",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-17",
+   "shift_id": "peak",
+   "staff_id": "E03",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-17",
+   "shift_id": "peak",
+   "staff_id": "E09",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-17",
+   "shift_id": "peak",
+   "staff_id": "E06",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-17",
+   "shift_id": "peak",
+   "staff_id": "E07",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-17",
+   "shift_id": "close",
+   "staff_id": "E01",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-17",
+   "shift_id": "close",
+   "staff_id": "E06",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-18",
+   "shift_id": "open",
+   "staff_id": "E00",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-18",
+   "shift_id": "open",
+   "staff_id": "E01",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-18",
+   "shift_id": "open",
+   "staff_id": "E02",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-18",
+   "shift_id": "peak",
+   "staff_id": "E00",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-18",
+   "shift_id": "peak",
+   "staff_id": "E04",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-18",
+   "shift_id": "peak",
+   "staff_id": "E09",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-18",
+   "shift_id": "peak",
+   "staff_id": "E02",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-18",
+   "shift_id": "peak",
+   "staff_id": "E06",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-18",
+   "shift_id": "close",
+   "staff_id": "E05",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-18",
+   "shift_id": "close",
+   "staff_id": "E06",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-19",
+   "shift_id": "open",
+   "staff_id": "E00",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-19",
+   "shift_id": "open",
+   "staff_id": "E01",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-19",
+   "shift_id": "open",
+   "staff_id": "E05",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-19",
+   "shift_id": "peak",
+   "staff_id": "E01",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-19",
+   "shift_id": "peak",
+   "staff_id": "E05",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-19",
+   "shift_id": "peak",
+   "staff_id": "E09",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-19",
+   "shift_id": "peak",
+   "staff_id": "E06",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-19",
+   "shift_id": "peak",
+   "staff_id": "E07",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-19",
+   "shift_id": "peak",
+   "staff_id": "E08",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-19",
+   "shift_id": "close",
+   "staff_id": "E05",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-19",
+   "shift_id": "close",
+   "staff_id": "E08",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-20",
+   "shift_id": "open",
+   "staff_id": "E00",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-20",
+   "shift_id": "open",
+   "staff_id": "E01",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-20",
+   "shift_id": "open",
+   "staff_id": "E05",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-20",
+   "shift_id": "open",
+   "staff_id": "E09",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-20",
+   "shift_id": "open",
+   "staff_id": "E02",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-20",
+   "shift_id": "peak",
+   "staff_id": "E00",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-20",
+   "shift_id": "peak",
+   "staff_id": "E01",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-20",
+   "shift_id": "peak",
+   "staff_id": "E05",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-20",
+   "shift_id": "peak",
+   "staff_id": "E09",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-20",
+   "shift_id": "peak",
+   "staff_id": "E02",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-20",
+   "shift_id": "peak",
+   "staff_id": "E06",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-20",
+   "shift_id": "peak",
+   "staff_id": "E07",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-20",
+   "shift_id": "peak",
+   "staff_id": "E08",
+   "role": "홀"
+  },
+  {
+   "date": "2026-12-20",
+   "shift_id": "close",
+   "staff_id": "E01",
+   "role": "주방"
+  },
+  {
+   "date": "2026-12-20",
+   "shift_id": "close",
+   "staff_id": "E08",
+   "role": "홀"
+  }
+ ]
+}
