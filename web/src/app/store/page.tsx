@@ -21,7 +21,7 @@ const SOURCE_LABEL: Record<Store["location_source"], string> = {
   profile: "공용 프로필 (기본)",
 };
 
-const PRESETS = ["서울 마포구 상암동", "서울 송파구 잠실동", "서울 구로구 고척동", "경기 고양시 일산서구 대화동", "부산 연제구 거제동"];
+const PRESETS = ["경기 성남시 분당구 구미동", "서울 마포구 상암동", "서울 송파구 잠실동", "서울 구로구 고척동", "경기 고양시 일산서구 대화동", "부산 연제구 거제동"];
 
 export default function StorePage() {
   const { data: store, error, reload } = useApi<Store>("/api/store");
@@ -86,11 +86,11 @@ export default function StorePage() {
             <CardContent className="flex flex-col gap-4">
               <div className="grid gap-2">
                 <Label htmlFor="address">주소</Label>
-                <Input id="address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="서울 마포구 상암동" />
+                <Input id="address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="경기 성남시 분당구 구암동" />
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="venues">주변 행사장 직접 추가 (선택, 쉼표로 구분)</Label>
-                <Input id="venues" value={venues} onChange={(e) => setVenues(e.target.value)} placeholder="상암 DMC, MBC 상암" />
+                <Input id="venues" value={venues} onChange={(e) => setVenues(e.target.value)} placeholder="탄천종합운동장, 성남아트센터" />
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {PRESETS.map((p) => (

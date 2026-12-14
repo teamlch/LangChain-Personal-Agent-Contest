@@ -35,8 +35,8 @@ def client(tmp_path, monkeypatch):
 
 def test_store_and_move_location(client, tmp_path):
     store = client.get("/api/store").json()
-    assert store["location"]["district"] == "마포구"
-    assert "서울월드컵경기장" in store["location"]["nearby_venues"]
+    assert store["location"]["district"] == "성남시"  # 기본 프로필: 282브런치 (분당구 구미동)
+    assert "탄천종합운동장" in store["location"]["nearby_venues"]
 
     before = (tmp_path / "profile.json").read_text(encoding="utf-8")
     moved = client.put("/api/store/location", json={"address": "서울 송파구 잠실동"}).json()
@@ -50,7 +50,7 @@ def test_store_and_move_location(client, tmp_path):
     )
 
     reset = client.delete("/api/store/location").json()
-    assert reset["location"]["district"] == "마포구" and reset["location_source"] == "profile"
+    assert reset["location"]["district"] == "성남시" and reset["location_source"] == "profile"
 
 
 def test_calendar_and_adjustment(client):

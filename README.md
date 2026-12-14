@@ -36,6 +36,7 @@ src/restaurant_agent/
 │   ├── runner.py          #   이벤트 1건 실행 + 승인 대기/재개 (CLI·웹 공용)
 │   ├── events.py          #   이벤트 모델, JSONL 재생, 중복 제거
 │   ├── runlog.py          #   실행 기록 (제출용)
+│   ├── trace.py           #   하위 에이전트까지 모든 도구 호출 기록 (콜백)
 │   ├── calendar.py        #   공용 캘린더 (이벤트·수요 영향·변동 이력, ICS 내보내기)
 │   ├── calendar_tools.py  #   모든 기능이 쓰는 캘린더 읽기 도구
 │   └── config.py
@@ -77,7 +78,8 @@ uv run restaurant-agent replay data/examples/*/events.jsonl
 
 승인 요청이 나오면 터미널에서 `y/N` 으로 답합니다. 데모/테스트에서는 `--auto-approve y` 또는 `n`.
 결과는 `runs/YYYYMMDD.jsonl` 에 이벤트당 한 줄(acted / no_action / rejected / duplicate)로 남고,
-`LANGSMITH_TRACING=true` 이면 LangSmith 에도 trace 가 남습니다.
+실행 기록의 `tool_calls` 에는 메인·하위 에이전트가 부른 모든 도구가 순서대로 (누가, 입력, 결과 요약, 승인·거절) 남고, 화면의 실행 기록에서 펼쳐 볼 수 있습니다. LangSmith 없이도 근거를 따라갈 수 있습니다.
+`LANGSMITH_TRACING=true` 이고 `LANGSMITH_API_KEY` 가 있으면 LangSmith 에도 trace 가 남습니다 (선택).
 
 ### 사장님 화면 (웹)
 
@@ -103,11 +105,11 @@ uv run pytest
 
 | 요구사항 | 위치 |
 |----------|------|
-| 사용자(대상·목표·선호) | `core/profile.py`, `data/examples/owner_profile.json` |
+| 사용자(대상·목표·선호) | `core/profile.py`, `data/examples/owner_profile.json` (282브런치), 비교용 `owner_profile_chicken.json` |
 | 입력 이벤트 1개 이상 (로컬 재생) | `core/events.py`, `data/examples/*/events.jsonl` |
 | 핵심 판단에 Deep Agents, 읽기 도구 1개 이상 | `core/agent.py`, 각 기능 `tools.py` |
 | 바로 쓸 수 있는 결과물 1개 | 오케스트레이터 프롬프트 (발주표 / 준비 체크리스트) |
 | 개입할 이유 없으면 아무것도 안 함, 외부 영향은 승인 후 | `[NO_ACTION]`, `Feature.approval_required` |
-| 입력·근거·도구 호출·최종 행동 추적 | LangSmith + `core/runlog.py` |
+| 입력·근거·도구 호출·최종 행동 추적 | `core/trace.py` + `core/runlog.py` (하위 에이전트 도구 호출 포함), 선택: LangSmith |
 
 제출물 체크리스트와 팀 작업 방식은 [CONTRIBUTING.md](CONTRIBUTING.md) 참고.

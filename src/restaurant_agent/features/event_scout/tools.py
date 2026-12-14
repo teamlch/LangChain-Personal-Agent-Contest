@@ -42,6 +42,11 @@ def _today() -> date:
     return date.fromisoformat(fixed) if fixed else now_kst().date()
 
 
+def _sales() -> SalesHistory | None:
+    """매장 매출 기록. 프로필에 sales_data_path 가 있으면 그 매장 파일을 읽는다."""
+    return SalesHistory.load(fallback=_profile().preferences.get("sales_data_path"))
+
+
 def _profile() -> OwnerProfile:
     return OwnerProfile.load(Settings.load().profile_path)
 
@@ -191,7 +196,7 @@ def _score(
     if kind not in relevance.KINDS:
         raise ValueError(f"kind 는 {list(relevance.KINDS)} 중 하나")
     start_dt = _parse_dt(start)
-    sales = SalesHistory.load()
+    sales = _sales()
     mix = factor = None
     if sales:
         mix = sales.channel_mix()
@@ -496,7 +501,7 @@ def get_sales_context(date_str: str | None = None) -> dict[str, Any]:
     date_str(YYYY-MM-DD)를 주면 그 요일의 평소 매출(직전 같은 요일 중앙값)도 준다.
     매출 데이터가 없으면 available=false (프로필 값으로 계산됨).
     """
-    sales = SalesHistory.load()
+    sales = _sales()
     if not sales:
         return {
             "available": False,
@@ -527,7 +532,7 @@ def review_event_predictions() -> dict[str, Any]:
 
     종류별로 2건 이상 쌓이면 score_event_relevance·save_calendar_event 가 그 비율로 자동 보정한다.
     """
-    sales = SalesHistory.load()
+    sales = _sales()
     if not sales:
         return {"available": False, "note": "매출 파일 없음 (SALES_DATA_PATH)."}
     results = calibration.outcomes(sales, get_store().query(include_cancelled=False), _today())

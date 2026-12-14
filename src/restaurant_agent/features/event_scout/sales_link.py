@@ -5,11 +5,13 @@ sales_ordering 의 코드·데이터는 고치지 않는다 (브랜치 충돌 �
 기능 1이 열 이름이나 형식을 바꿔도 견디도록 열을 이름 후보로 찾고, 없는 정보는 없는 대로 쓴다.
 
 읽는 파일: .env SALES_DATA_PATH (쉼표로 여러 개, 글롭 가능)
-           기본 data/examples/sales_ordering/sales*.csv
+           > 프로필 preferences.sales_data_path (매장마다 다른 매출 파일)
+           > 기본 data/examples/sales_ordering/sales*.csv
 
 알아듣는 열 (대소문자·공백 무시, 한글 가능)
   날짜   date, sale_date, sold_at, ordered_at, datetime, 일자, 날짜, 판매일
-  금액   amount, sales, revenue, total, 매출, 금액, 판매금액   (없으면 qty × unit_price)
+  금액   amount, sales, revenue, total, 실매출, 매출, 금액, 판매금액, 총매출   (없으면 qty × unit_price)
+  상태   status, 주문상태 — 취소·환불 행은 빼고 센다
   수량   qty, quantity, count, 수량       단가  unit_price, price, 단가
   채널   channel, order_type, type, 주문유형, 채널, 구분
          값: 배달/delivery/배민/쿠팡이츠/요기요 → 배달, 홀/매장/내방/포장/dine_in/takeout → 내방
@@ -49,12 +51,27 @@ _ALIASES = {
         "판매일",
         "주문일",
     ),
-    "amount": ("amount", "sales", "revenue", "total", "매출", "금액", "판매금액", "매출액"),
+    "amount": (
+        "net_sales",
+        "amount",
+        "sales",
+        "revenue",
+        "total",
+        "실매출",
+        "매출",
+        "금액",
+        "판매금액",
+        "매출액",
+        "결제금액",
+        "총매출",
+    ),
+    "status": ("status", "order_status", "주문상태", "상태"),
     "qty": ("qty", "quantity", "count", "수량"),
     "unit_price": ("unit_price", "price", "단가", "가격"),
     "channel": ("channel", "order_type", "type", "주문유형", "채널", "구분", "주문채널"),
     "menu": ("menu", "item", "product", "menu_name", "메뉴", "품목", "상품"),
 }
+_VOID = ("취소", "환불", "cancel", "refund", "void")
 _DELIVERY = ("배달", "delivery", "배민", "쿠팡", "요기요", "땡겨요")
 _DINE_IN = ("홀", "매장", "내방", "포장", "dine", "takeout", "take-out", "pickup", "방문")
 WEEKDAYS = "월화수목금토일"
@@ -120,10 +137,17 @@ class SalesHistory:
     # ---- 읽기 ------------------------------------------------------------------
 
     @classmethod
-    def load(cls, spec: str | None = None) -> SalesHistory | None:
-        """매출 파일을 읽는다. 파일이 없거나 날짜·금액을 못 찾으면 None (연계 없이 동작)."""
+    def load(cls, spec: str | None = None, fallback: str | None = None) -> SalesHistory | None:
+        """매출 파일을 읽는다. 파일이 없거나 날짜·금액을 못 찾으면 None (연계 없이 동작).
+
+        경로 우선순위: spec > .env SALES_DATA_PATH > fallback(프로필 preferences.sales_data_path) > 기본값
+        """
         spec = (
-            spec if spec is not None else os.getenv("SALES_DATA_PATH", "").strip() or DEFAULT_PATHS
+            spec
+            if spec is not None
+            else os.getenv("SALES_DATA_PATH", "").strip()
+            or (fallback or "").strip()
+            or DEFAULT_PATHS
         )
         paths: list[str] = []
         for part in (p.strip() for p in spec.split(",") if p.strip()):
@@ -244,6 +268,9 @@ def _read_csv(path: Path, days: dict[date, SalesDay]) -> tuple[bool, int] | None
             return None
         skipped = 0
         for row in reader:
+            if col["status"] and any(v in (row.get(col["status"]) or "").lower() for v in _VOID):
+                skipped += 1  # 취소·환불 주문은 매출이 아니다
+                continue
             d = _date(row.get(col["date"]) or "")
             amount = _num(row.get(col["amount"])) if col["amount"] else None
             if amount is None and col["qty"] and col["unit_price"]:

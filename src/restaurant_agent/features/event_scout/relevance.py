@@ -15,7 +15,8 @@ LLM 이 감으로 정하지 않도록 규칙으로 계산하고 근거(reasons)�
 프로필 preferences (없으면 기본값)
   channel_mix      {"delivery": 0.6, "dine_in": 0.4}  매출 중 배달/내방 비중
   nearby_venues    직접 추가할 주변 행사장 (매장 위치의 같은 구 행사장은 core.location 이 자동으로 붙임)
-  business_hours   "16:00-24:00"
+  business_hours   "16:00-24:00"  (없으면 업종 설명의 "7:40~14:30" 같은 시간을 읽음)
+  closed_days      ["월"]  정기 휴무 요일 — 그날 일정은 영업 영향 없음
   scan_days_ahead  7
   min_impact_pct   10     배달·내방 둘 다 이 값 미만이면 평시
   risk_tolerance   "보수적"(×0.8) / "보통" / "공격적"(×1.2)
@@ -23,6 +24,7 @@ LLM 이 감으로 정하지 않도록 규칙으로 계산하고 근거(reasons)�
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time, timedelta
 
@@ -169,17 +171,60 @@ CUISINE_GROUPS: list[tuple[str, tuple[str, ...]]] = [
     ("chicken_pub", ("치킨", "호프", "맥주", "주점", "펍", "포차")),
     ("delivery_food", ("피자", "족발", "보쌈", "분식", "야식", "배달")),
     ("korean", ("한식", "백반", "국밥", "찌개", "기사식당")),
+    ("brunch", ("브런치", "샐러드", "샌드위치", "토스트")),
     ("cafe", ("카페", "디저트", "베이커리", "빵")),
 ]
 AUDIENCE_AFFINITY: dict[str, dict[str, float]] = {
     "chicken_pub": {"sports": 1.0, "gamers": 0.9, "fans": 0.6, "culture": 0.2, "locals": 0.7},
     "delivery_food": {"sports": 0.8, "gamers": 0.9, "fans": 0.5, "culture": 0.2, "locals": 0.5},
     "korean": {"sports": 0.3, "gamers": 0.3, "fans": 0.5, "culture": 0.4, "locals": 0.7},
+    # 아침·점심 장사: 동네 주민·직장인·학부모 모임이 주 고객, 경기 관중은 거의 안 옴
+    "brunch": {"sports": 0.1, "gamers": 0.2, "fans": 0.5, "culture": 0.6, "locals": 0.9},
     "cafe": {"sports": 0.2, "gamers": 0.4, "fans": 1.0, "culture": 0.8, "locals": 0.8},
 }
 # 중계를 '매장에서 함께 보는' 문화가 있는 업종
 GROUP_VIEWING = {"chicken_pub": 1.0}
+_HOURS_IN_TEXT = re.compile(r"(\d{1,2}):(\d{2})\s*[~\-–]\s*(\d{1,2}):(\d{2})")
+
+
+def business_hours(profile: OwnerProfile) -> str:
+    """영업시간 'HH:MM-HH:MM'. 선호에 없으면 업종 설명(예: '브런치 (아침 7:40~14:30)')에서 읽는다."""
+    spec = profile.preferences.get("business_hours")
+    if spec:
+        return str(spec)
+    m = _HOURS_IN_TEXT.search(profile.cuisine)
+    if m:
+        a, b, c, d = m.groups()
+        return f"{int(a):02d}:{b}-{int(c):02d}:{d}"
+    return "16:00-24:00"
+
+
+def closed_days(profile: OwnerProfile) -> set[int]:
+    """정기 휴무 요일 (0=월). preferences.closed_days: ["월"] 또는 ["monday"]."""
+    out = set()
+    for v in profile.preferences.get("closed_days") or []:
+        v = str(v).strip().lower()
+        if v and v[0] in WEEKDAYS_KO:
+            out.add(WEEKDAYS_KO.index(v[0]))
+        elif v[:3] in WEEKDAYS_EN:
+            out.add(WEEKDAYS_EN.index(v[:3]))
+    return out
+
+
+WEEKDAYS_KO = "월화수목금토일"
+WEEKDAYS_EN = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 RISK_MULTIPLIER = {"보수적": 0.8, "보통": 1.0, "공격적": 1.2}
+
+
+def risk_multiplier(text: str) -> float:
+    """성향 → 증감 배수. '품절 회피'는 넉넉히(×1.2), '폐기 최소화'는 아껴서(×0.8)."""
+    if text in RISK_MULTIPLIER:
+        return RISK_MULTIPLIER[text]
+    if "품절" in text:
+        return 1.2
+    if "폐기" in text or "재고" in text:
+        return 0.8
+    return 1.0
 
 
 @dataclass
@@ -211,7 +256,7 @@ def _prefs(profile: OwnerProfile) -> dict:
     dine_in = float(mix.get("dine_in", 1 - delivery))
     total = delivery + dine_in or 1.0
     return {
-        "business_hours": str(p.get("business_hours", "16:00-24:00")),
+        "business_hours": business_hours(profile),
         "scan_days_ahead": int(p.get("scan_days_ahead", 7)),
         "min_impact_pct": float(p.get("min_impact_pct", 10)),
         "risk_tolerance": str(p.get("risk_tolerance", "보통")),
@@ -285,8 +330,11 @@ def crowd_factor(
 
 
 def _hours(spec: str) -> tuple[int, int]:
+    """'07:40-14:30' → (7, 15): 여는 시는 내림, 닫는 시는 올림 (14:30 마감이면 14시대도 영업)."""
     a, b = spec.split("-")
-    return int(a.split(":")[0]), int(b.split(":")[0]) or 24
+    close_h, _, close_m = b.partition(":")
+    close = int(close_h) + (1 if close_m.strip("0") else 0)
+    return int(a.split(":")[0]), close or 24
 
 
 def _open_at(hour: float, open_h: int, close_h: int) -> bool:
@@ -367,6 +415,7 @@ def score_event(
 
     days_ahead = (start.date() - today).days
     delivery = dine_in = 0.0
+    closed = start.weekday() in closed_days(profile) and (end is None or end.date() == start.date())
 
     # 현장 효과
     if k.venue_dine_in or k.venue_delivery:
@@ -402,7 +451,11 @@ def score_event(
         dine_in += 25 * hs
         reasons.append(f"화제성 점수 {hs}")
 
-    risk = RISK_MULTIPLIER.get(prefs["risk_tolerance"], 1.0)
+    if closed:
+        delivery = dine_in = 0.0
+        reasons.append(f"{WEEKDAYS_KO[start.weekday()]}요일은 정기 휴무 → 영업 영향 없음")
+
+    risk = risk_multiplier(prefs["risk_tolerance"])
     if risk != 1.0:
         reasons.append(f"성향 '{prefs['risk_tolerance']}' → 증감 ×{risk}")
     delivery, dine_in = delivery * risk, dine_in * risk
