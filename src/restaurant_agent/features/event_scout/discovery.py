@@ -58,35 +58,6 @@ QUERY_TEMPLATES: dict[str, list[str]] = {
 }
 
 
-@dataclass(frozen=True)
-class Region:
-    city: str
-    district: str
-    neighborhood: str
-
-    @classmethod
-    def parse(cls, text: str) -> Region:
-        """'서울 마포구 상암동' → Region('서울', '마포구', '상암동')"""
-        tokens = text.split()
-        city = next((t for t in tokens if t.endswith(("시", "도")) or t in _METROS), "")
-        district = next((t for t in tokens if t.endswith(("구", "군"))), "")
-        neighborhood = next((t for t in tokens if t.endswith(("동", "읍", "면", "가"))), "")
-        return cls(city or (tokens[0] if tokens else ""), district, neighborhood)
-
-    @property
-    def neighborhood_short(self) -> str:
-        """'상암동' → '상암' (검색 결과에서 동 이름 없이 쓰이는 경우가 많음)"""
-        return re.sub(r"(\d+)?(동|읍|면|가)$", "", self.neighborhood)
-
-    def terms(self) -> list[str]:
-        return [
-            t for t in (self.neighborhood, self.neighborhood_short, self.district, self.city) if t
-        ]
-
-
-_METROS = {"서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종", "제주"}
-
-
 def months_label(start: date, end: date) -> str:
     months = []
     d = start.replace(day=1)
@@ -97,17 +68,17 @@ def months_label(start: date, end: date) -> str:
 
 
 def plan_queries(profile: OwnerProfile, category: str, start: date, end: date) -> list[str]:
-    region = Region.parse(profile.region)
+    loc = profile.location()  # 가상 매장이면 store set-location / STORE_REGION 으로 바뀐다
     values = {
         "months": months_label(start, end),
         "year": start.year,
-        "city": region.city,
-        "district": region.district or region.city,
-        "neighborhood": region.neighborhood or region.district or region.city,
+        "city": loc.city,
+        "district": loc.district or loc.city,
+        "neighborhood": loc.neighborhood or loc.district or loc.city,
         "cuisine": profile.cuisine.split("·")[0],
         "restaurant": profile.restaurant_name,
     }
-    venues = [str(v) for v in profile.preferences.get("nearby_venues", [])][:3]
+    venues = list(loc.nearby_venues[:3])
     # 템플릿 안의 목록 자리표시자 → 펼칠 값들
     expand = {
         "{menu}": ("menu", profile.signature_menu[:2]),

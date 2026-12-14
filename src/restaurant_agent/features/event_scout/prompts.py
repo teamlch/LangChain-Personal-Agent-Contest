@@ -23,7 +23,8 @@ SYSTEM_PROMPT = """\
 - 지방(부산 등)에서 열리는 K-POP 콘서트 → kpop_concert, location=부산 → 현장 효과 없음.
   온라인 생중계가 공식 확인될 때만 has_broadcast=true.
 - 던파·메이플·파판 페스티벌 → game_festival. 장소와 생중계 여부를 확인.
-- 매장 근처 행사장(nearby_venues)의 대형 공연·경기 → location 에 그 행사장 이름을 그대로.
+- 매장 근처 행사장(프로필의 '주변 행사장')의 공연·경기 → location 에 그 행사장 이름을 그대로.
+- 매장은 가상 매장일 수 있습니다. 위치는 항상 프로필 기준이며, 직접 추측해 바꾸지 않습니다.
 
 ## 순서
 1. 이미 아는 것: get_calendar_events(오늘~탐색 기간), list_notified_events.

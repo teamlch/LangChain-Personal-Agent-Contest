@@ -5,7 +5,6 @@ from datetime import date, datetime, timedelta
 from restaurant_agent.core.calendar import KST
 from restaurant_agent.core.profile import OwnerProfile
 from restaurant_agent.features.event_scout import discovery, hype, relevance
-from restaurant_agent.features.event_scout.discovery import Region
 from restaurant_agent.features.event_scout.search import SearchResult
 
 TODAY = date(2026, 12, 15)
@@ -17,7 +16,6 @@ def _profile(**prefs):
         "scan_days_ahead": 7,
         "risk_tolerance": "보통",
         "channel_mix": {"delivery": 0.6, "dine_in": 0.4},
-        "nearby_venues": ["서울월드컵경기장"],
     }
     return OwnerProfile(
         owner_name="김사장",
@@ -27,16 +25,6 @@ def _profile(**prefs):
         goal="경기날 품절 방지",
         preferences={**base, **prefs},
         signature_menu=["후라이드", "치즈볼"],
-    )
-
-
-def test_region_parse():
-    r = Region.parse("서울 마포구 상암동")
-    assert (r.city, r.district, r.neighborhood, r.neighborhood_short) == (
-        "서울",
-        "마포구",
-        "상암동",
-        "상암",
     )
 
 
@@ -192,3 +180,18 @@ def test_past_events_are_not_notified():
 def test_road_closure_is_negative():
     r = _score(kind="road_closure", location="상암동 월드컵북로", start=_at(18, 0), all_day=True)
     assert r.dine_in_impact_pct < 0 and r.should_notify
+
+
+def test_moving_virtual_store_changes_venue_effect():
+    concert = dict(kind="kpop_concert", start=_at(26, 18), location="KSPO DOME")
+    sangam = _score(**concert)
+    assert sangam.is_normal_day  # 상암에서 송파는 멀다
+    jamsil = _profile()
+    jamsil.set_location("서울 송파구 잠실동")
+    near = _score(jamsil, **concert)
+    assert near.dine_in_impact_pct > 0
+    assert any("15,000" in x for x in near.reasons)  # 행사장 수용 인원이 관객 수 상한
+    # 검색어도 새 위치를 따른다
+    assert "잠실종합운동장 주경기장 12월 일정" in discovery.plan_queries(
+        jamsil, "venue", TODAY, TODAY
+    )

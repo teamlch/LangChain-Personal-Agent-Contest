@@ -14,7 +14,7 @@ LLM 이 감으로 정하지 않도록 규칙으로 계산하고 근거(reasons)�
 
 프로필 preferences (없으면 기본값)
   channel_mix      {"delivery": 0.6, "dine_in": 0.4}  매출 중 배달/내방 비중
-  nearby_venues    ["서울월드컵경기장", ...]           매장 근처 경기장·공연장 (현장 효과 판단)
+  nearby_venues    직접 추가할 주변 행사장 (매장 위치의 같은 구 행사장은 core.location 이 자동으로 붙임)
   business_hours   "16:00-24:00"
   scan_days_ahead  7
   min_impact_pct   10     배달·내방 둘 다 이 값 미만이면 평시
@@ -26,8 +26,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time, timedelta
 
+from restaurant_agent.core.location import Venue, find_venue
 from restaurant_agent.core.profile import OwnerProfile
-from restaurant_agent.features.event_scout.discovery import Region
 
 
 @dataclass(frozen=True)
@@ -216,7 +216,6 @@ def _prefs(profile: OwnerProfile) -> dict:
         "min_impact_pct": float(p.get("min_impact_pct", 10)),
         "risk_tolerance": str(p.get("risk_tolerance", "보통")),
         "mix": {"delivery": delivery / total, "dine_in": dine_in / total},
-        "nearby_venues": [str(v) for v in p.get("nearby_venues", [])],
     }
 
 
@@ -238,25 +237,42 @@ def audience_affinity(cuisine: str, audience: str) -> float:
 
 def proximity(profile: OwnerProfile, location: str, title: str) -> tuple[float, str]:
     """행사장이 매장에서 얼마나 가까운가 (현장 효과에만 쓴다)."""
+    loc = profile.location()
     text = f"{location} {title}"
-    for venue in _prefs(profile)["nearby_venues"]:
-        if venue and venue.replace(" ", "") in text.replace(" ", ""):
-            return 1.0, f"매장 근처 행사장({venue})"
-    region = Region.parse(profile.region)
-    if region.neighborhood and (region.neighborhood in text or region.neighborhood_short in text):
-        return 1.0, f"매장과 같은 동네({region.neighborhood})"
-    if region.district and region.district in text:
-        return 0.5, f"같은 구({region.district}), 조금 떨어짐"
+    compact = text.replace(" ", "")
+    for name in loc.nearby_venues:
+        if name and name.replace(" ", "") in compact:
+            return 1.0, f"매장({loc.address}) 근처 행사장({name})"
+    venue = find_venue(text)
+    if venue:  # 아는 행사장인데 매장 근처는 아님
+        if venue.city == loc.city:
+            return (
+                0.1,
+                f"{venue.name}({venue.district}) — 매장({loc.district})과 멀어 현장 효과 거의 없음",
+            )
+        return 0.0, f"{venue.name}({venue.city}) — 다른 지역 → 현장 효과 없음"
+    if loc.neighborhood and (loc.neighborhood in text or loc.neighborhood_short in text):
+        return 1.0, f"매장과 같은 동네({loc.neighborhood})"
+    if loc.district and loc.district in text:
+        return 0.5, f"같은 구({loc.district}), 조금 떨어짐"
     if not location.strip():
         return 0.3, "행사장 불명"
-    if region.city and region.city in text:
-        return 0.1, f"같은 시({region.city})지만 멀어서 현장 효과 거의 없음"
+    if loc.city and loc.city in text:
+        return 0.1, f"같은 시({loc.city})지만 멀어서 현장 효과 거의 없음"
     return 0.0, f"다른 지역({location}) → 현장 효과 없음"
 
 
-def crowd_factor(attendance: int | None, kind: Kind) -> tuple[float, str]:
-    n = attendance if attendance is not None else kind.crowd_default
-    label = f"관객 약 {n:,}명" + ("" if attendance is not None else " (종류 기본값)")
+def crowd_factor(
+    attendance: int | None, kind: Kind, venue: Venue | None = None
+) -> tuple[float, str]:
+    if attendance is not None:
+        n, label = attendance, f"관객 약 {attendance:,}명"
+    elif venue:
+        # 행사장을 알면 수용 인원이 상한 (KSPO DOME 콘서트는 1.5만 명)
+        n = min(kind.crowd_default, venue.capacity)
+        label = f"관객 약 {n:,}명 ({venue.name} 수용 {venue.capacity:,}명 기준)"
+    else:
+        n, label = kind.crowd_default, f"관객 약 {kind.crowd_default:,}명 (종류 기본값)"
     if n >= 30_000:
         return 1.5, label
     if n >= 10_000:
@@ -350,7 +366,7 @@ def score_event(
         prox, r = proximity(profile, location, title)
         reasons.append(r)
         if prox > 0:
-            crowd, rc = crowd_factor(expected_attendance, k)
+            crowd, rc = crowd_factor(expected_attendance, k, find_venue(f"{location} {title}"))
             hv, rh = venue_hours_factor(profile, start, end, all_day)
             reasons += [rc, rh]
             dine_in += k.venue_dine_in * aff * prox * crowd * hv
