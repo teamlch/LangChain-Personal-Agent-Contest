@@ -21,6 +21,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from langchain_core.tools import tool
+from pydantic import ValidationError
 
 from restaurant_agent.core.calendar import KST, CalendarEvent, now_kst
 from restaurant_agent.core.calendar_tools import CALENDAR_READ_TOOLS, get_store
@@ -59,8 +60,8 @@ def _no_provider_hint(resp_providers: list[str]) -> dict[str, str]:
     if resp_providers:
         return {}
     return {
-        "setup": "사용 가능한 검색 제공자 없음. .env 에 METASEARCH_URL(Google) 또는 "
-        "NAVER_CLIENT_ID/SECRET 설정 필요"
+        "setup": "사용 가능한 검색 제공자 없음. .env 에 NAVER_CLIENT_ID/SECRET, "
+        "METASEARCH_URL(Google) 또는 OPENAI_API_KEY(OpenAI 웹 검색) 설정 필요"
     }
 
 
@@ -189,12 +190,18 @@ def score_event_relevance(
     start/end: ISO 형식 (예: 2026-12-20T20:00). 업종 친화도·거리·영업시간·남은 날짜·사장님 성향을 반영.
     should_notify=False 면 알리지 말 것. reasons 는 근거로 그대로 보고에 써도 된다.
     """
+    if category not in relevance.BASE_IMPACT:
+        return {"error": f"category 는 {sorted(relevance.BASE_IMPACT)} 중 하나"}
+    try:
+        start_dt, end_dt = _parse_dt(start), (_parse_dt(end) if end else None)
+    except ValueError as exc:
+        return {"error": f"start/end 는 ISO 형식(예: 2026-12-20T20:00): {exc}"}
     result = relevance.score_event(
         _profile(),
         title=title,
         category=category,
-        start=_parse_dt(start),
-        end=_parse_dt(end) if end else None,
+        start=start_dt,
+        end=end_dt,
         today=_today(),
         location=location,
         all_day=all_day,
@@ -230,23 +237,26 @@ def save_calendar_event(
     status: scheduled / tentative(미확정) / changed / cancelled
     반환 action: created(새 일정) / updated(변동 있음) / unchanged(이미 알고 있음 → 다시 알릴 필요 없음)
     """
-    event = CalendarEvent(
-        title=title,
-        category=category,
-        start=_parse_dt(start),
-        end=_parse_dt(end) if end else None,
-        all_day=all_day,
-        location=location,
-        demand_impact_pct=demand_impact_pct,
-        peak_hours=peak_hours,
-        confidence=confidence,
-        relevance_score=relevance_score,
-        reasons=reasons or [],
-        prep_notes=prep_notes or [],
-        sources=sources,
-        status=status,
-        created_by="event_scout",
-    )
+    try:
+        event = _build_event(
+            title=title,
+            category=category,
+            start=start,
+            end=end,
+            all_day=all_day,
+            location=location,
+            demand_impact_pct=demand_impact_pct,
+            peak_hours=peak_hours,
+            confidence=confidence,
+            relevance_score=relevance_score,
+            reasons=reasons or [],
+            prep_notes=prep_notes or [],
+            sources=sources,
+            status=status,
+        )
+    except (ValueError, ValidationError) as exc:
+        # 잘못된 값 하나로 실행 전체가 멈추지 않게, 에이전트가 고쳐서 다시 부르도록 돌려준다
+        return {"error": f"저장 실패, 값을 고쳐 다시 호출: {exc}"[:500]}
     result = get_store().upsert(event)
     return {
         "action": result.action,
@@ -254,6 +264,15 @@ def save_calendar_event(
         "changes": [c.model_dump(mode="json") for c in result.changes],
         "already_notified": result.event.notified_at is not None,
     }
+
+
+def _build_event(start: str, end: str | None, **kw: Any) -> CalendarEvent:
+    return CalendarEvent(
+        start=_parse_dt(start),
+        end=_parse_dt(end) if end else None,
+        created_by="event_scout",
+        **kw,
+    )
 
 
 @tool

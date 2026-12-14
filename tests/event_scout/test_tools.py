@@ -93,3 +93,23 @@ def test_score_tool_uses_profile(env):
     )
     # 예제 프로필은 risk_tolerance=보수적 → 30 × 0.8
     assert out["should_notify"] and out["demand_impact_pct"] == 24
+
+
+def test_bad_values_return_error_instead_of_crashing(env):
+    bad = T.save_calendar_event.invoke(
+        {
+            "title": "x",
+            "category": "concert",  # 없는 카테고리
+            "start": "2026-12-20T20:00",
+            "sources": [],
+            "demand_impact_pct": 10,
+            "relevance_score": 0.5,
+        }
+    )
+    assert "error" in bad
+    assert "error" in T.score_event_relevance.invoke(
+        {"title": "x", "category": "sports", "start": "내일"}
+    )
+    assert "error" in T.score_event_relevance.invoke(
+        {"title": "x", "category": "concert", "start": "2026-12-20"}
+    )

@@ -47,6 +47,14 @@ def test_extract_dates_and_times():
     assert discovery.extract_dates(text, TODAY) == [date(2026, 12, 20), date(2027, 1, 3)]
     assert discovery.extract_times(text) == ["20:00", "20:30"]
     assert discovery.extract_dates("13월 40일", TODAY) == []
+    assert discovery.extract_dates("12월 11~13일 마포아트센터", TODAY) == [
+        date(2026, 12, 11),
+        date(2026, 12, 13),
+    ]
+    assert discovery.extract_dates("12월 19일~21일", TODAY) == [
+        date(2026, 12, 19),
+        date(2026, 12, 21),
+    ]
 
 
 def test_candidates_filter_window():

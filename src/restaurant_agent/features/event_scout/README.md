@@ -20,6 +20,7 @@
 |--------|------|------|--------|
 | `naver` (기본) | 네이버 웹·뉴스·블로그·카페, 데이터랩 검색량 | 네이버 공식 API | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` |
 | `google` (선택) | Google (Bing·Brave 는 끔) | [metasearch2](https://github.com/mat-1/metasearch2) (Rust, CC0) 자체 호스팅 → [`infra/metasearch`](../../../../infra/metasearch/README.md) | `METASEARCH_URL` — 비우면 안 씀 |
+| `openai` (대체) | OpenAI 내장 웹 검색: 모델이 검색하고 출처를 인용 → 인용 하나 = 결과 하나 | Responses API `web_search` | `OPENAI_API_KEY` 만. `OPENAI_WEB_SEARCH=fallback`(기본: 다른 제공자 없을 때만) / `always` / `off` |
 | `daum` (선택) | 다음 웹·블로그·카페·동영상 | 카카오 공식 Daum 검색 API | `KAKAO_REST_API_KEY` — 비우면 안 씀 |
 
 설정이 없는 제공자는 건너뛰고, 한 제공자가 실패해도 나머지 결과로 계속한다.

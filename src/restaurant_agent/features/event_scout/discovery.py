@@ -105,6 +105,8 @@ def plan_queries(profile: OwnerProfile, category: str, start: date, end: date) -
 
 _FULL_DATE = re.compile(r"(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*일?")
 _MONTH_DAY = re.compile(r"(?<!\d)(\d{1,2})\s*월\s*(\d{1,2})\s*일")
+# "12월 11~13일", "12월 11일~13일" 같은 기간 → 시작일·종료일
+_MONTH_RANGE = re.compile(r"(?<!\d)(\d{1,2})\s*월\s*(\d{1,2})\s*일?\s*[~∼\-–]\s*(\d{1,2})\s*일")
 _TIME_KO = re.compile(r"(오전|오후|밤|저녁|새벽)?\s*(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분|\s*반)?")
 _TIME_HM = re.compile(r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)")
 
@@ -122,12 +124,19 @@ def extract_dates(text: str, reference: date) -> list[date]:
     for y, m, d in _FULL_DATE.findall(text):
         if dt := _safe_date(int(y), int(m), int(d)):
             found.append(dt)
+
+    def year_for(month: int) -> int:
+        return (
+            reference.year + 1 if month < reference.month - 6 else reference.year
+        )  # 12월에 '1월 3일' → 내년
+
     for m, d in _MONTH_DAY.findall(text):
-        year = reference.year
-        if int(m) < reference.month - 6:  # 12월에 '1월 3일' → 내년
-            year += 1
-        if dt := _safe_date(year, int(m), int(d)):
+        if dt := _safe_date(year_for(int(m)), int(m), int(d)):
             found.append(dt)
+    for m, d1, d2 in _MONTH_RANGE.findall(text):
+        for d in (d1, d2):
+            if dt := _safe_date(year_for(int(m)), int(m), int(d)):
+                found.append(dt)
     return sorted(set(found))
 
 

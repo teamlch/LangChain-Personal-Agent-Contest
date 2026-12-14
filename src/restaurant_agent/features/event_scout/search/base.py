@@ -64,7 +64,13 @@ class MultiSearch:
         self.providers = list(providers)
 
     def available(self, names: Sequence[str] | None = None) -> list[SearchProvider]:
-        return [p for p in self.providers if p.available() and (names is None or p.name in names)]
+        """쓸 수 있는 제공자. fallback 제공자(비싼 OpenAI 검색 등)는 다른 제공자가 없을 때만.
+        names 로 직접 지정하면 fallback 여부와 상관없이 그 제공자를 쓴다."""
+        ready = [p for p in self.providers if p.available()]
+        if names is not None:
+            return [p for p in ready if p.name in names]
+        primary = [p for p in ready if not getattr(p, "fallback", False)]
+        return primary or ready
 
     def search(
         self,
