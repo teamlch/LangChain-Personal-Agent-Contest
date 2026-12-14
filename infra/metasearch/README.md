@@ -1,6 +1,6 @@
 # metasearch2 (Rust 메타검색 엔진)
 
-기능 2(event_scout)의 Google 검색 담당. Google·Bing·Brave 결과를 모아 JSON 으로 돌려준다.
+기능 2(event_scout)의 Google 검색 담당. `config.toml` 에서 Bing·Brave 는 끄고 Google 결과만 JSON 으로 받는다.
 
 - 저장소: https://github.com/mat-1/metasearch2 (라이선스 CC0, Redis 등 외부 의존성 없음)
 - 고른 이유: 조사한 Rust 메타검색 엔진 중 Google 을 지원하면서 활발히 관리되고(2026-09 커밋),
@@ -38,5 +38,5 @@ curl 'http://localhost:28019/search?q=%EC%83%81%EC%95%94%EB%8F%99+%EC%B6%95%EC%A
 - JSON 형태가 "안정적이지 않다"고 업스트림이 밝혔다. 파서(`search/metasearch.py`)는 방어적으로 짰고,
   형태가 바뀌면 `tests/event_scout/test_search.py` 의 예시 응답을 갱신한다.
 - Google 엔진은 언어 파라미터를 붙이지 않는다 → 검색어를 한국어로 쓴다.
-- Google 은 자동화 요청을 차단할 수 있다. 차단되면 bing·brave 와 네이버·다음 결과로 계속 동작한다.
+- Google 은 자동화 요청을 차단할 수 있다. 차단되면 네이버 결과로 계속 동작한다.
   요청 빈도를 낮게 유지하고(일일 스캔 위주), 차단 우회는 하지 않는다.

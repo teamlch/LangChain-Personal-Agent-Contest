@@ -3,7 +3,7 @@
 담당: 진범 · 브랜치: `feature/event-scout`
 
 ## 하는 일
-1. **검색**: Google(Rust 메타검색 엔진 경유)·네이버·다음을 동시에 검색해 합친다.
+1. **검색**: Google(Rust 메타검색 엔진 경유)·네이버를 동시에 검색해 합친다.
 2. **탐색**: 매장 프로필(지역·업종·메뉴)로 검색어를 만들어 다가오는 이벤트를 찾는다.
    - `sports` 국가대표·프로 경기 / `festival` 축제·공연·행사 / `holiday` 공휴일
    - `local_change` 도로 통제·공사·행사 취소·연기 (변동)
@@ -18,16 +18,16 @@
 
 | 제공자 | 엔진 | 방식 | `.env` |
 |--------|------|------|--------|
-| `metasearch` | Google · Bing · Brave | [metasearch2](https://github.com/mat-1/metasearch2) (Rust, CC0) 자체 호스팅 → [`infra/metasearch`](../../../../infra/metasearch/README.md) | `METASEARCH_URL` |
+| `google` | Google (Bing·Brave 는 끔) | [metasearch2](https://github.com/mat-1/metasearch2) (Rust, CC0) 자체 호스팅 → [`infra/metasearch`](../../../../infra/metasearch/README.md) | `METASEARCH_URL` |
 | `naver` | 네이버 웹·뉴스·블로그·카페, 데이터랩 검색량 | 네이버 공식 API | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` |
-| `daum` | 다음 웹·블로그·카페·동영상 | 카카오 공식 Daum 검색 API | `KAKAO_REST_API_KEY` |
+| `daum` (선택) | 다음 웹·블로그·카페·동영상 | 카카오 공식 Daum 검색 API | `KAKAO_REST_API_KEY` — 비우면 안 씀 |
 
 설정이 없는 제공자는 건너뛰고, 한 제공자가 실패해도 나머지 결과로 계속한다.
 
 왜 이렇게 나눴나:
 - 조사한 Rust 메타검색 엔진(metasearch2, searxng-rs, RustXNG, websurfx, rseek) 중 네이버·다음을 지원하는 것은 없었다.
   RustXNG 에 네이버가 있지만 약관 확인이 안 돼 기본으로 꺼져 있다.
-- 네이버·다음 결과 페이지를 긁는 대신 공식 API 를 쓴다. 무료 한도가 넉넉하고(네이버 일 25,000회) 막히지 않는다.
+- 네이버 결과 페이지를 긁는 대신 공식 API 를 쓴다. 무료 한도가 넉넉하고(네이버 일 25,000회) 막히지 않는다.
 - Google 은 공식 Custom Search JSON API 가 신규 가입을 막았고 2027-01-01 종료 예정이라 메타검색 엔진을 쓴다.
   자동화 요청이 차단될 수 있으므로 하루 한 번 스캔 위주로 쓰고, 차단 우회는 하지 않는다.
 
@@ -39,7 +39,7 @@
 ## 도구 (`tools.py`)
 | 도구 | 종류 |
 |------|------|
-| `web_search` | 읽기: Google·네이버·다음 통합 검색 |
+| `web_search` | 읽기: Google·네이버 통합 검색 |
 | `search_upcoming_events` | 읽기: 카테고리별 이벤트 후보 (날짜·시각 단서 포함) |
 | `check_sns_buzz` | 읽기: 하이프 지표 |
 | `recheck_event` | 읽기: 저장된 일정의 연기·취소 확인 |
@@ -57,6 +57,6 @@
 `AGENT_TODAY=2026-12-15` 처럼 '오늘'을 고정할 수 있다.
 
 ## 알려진 한계
-- 인스타그램·틱톡은 공식 검색 API 가 없어 직접 보지 못한다. 블로그·영상·검색량으로 번진 화제만 잡는다.
+- 인스타그램·틱톡은 공식 검색 API 가 없어 직접 보지 못한다. 블로그·카페·검색량으로 번진 화제만 잡는다.
 - 날씨는 아직 없다 (기상청 단기예보 API 로 `weather` 카테고리 추가 예정).
 - `send_owner_alert` 는 실제 메신저 연동 전.

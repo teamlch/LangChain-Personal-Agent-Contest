@@ -34,7 +34,7 @@ class SearchResult(BaseModel):
     url: str
     snippet: str = ""
     published_at: datetime | None = None
-    engine: str = Field(description="google / bing / brave / naver / daum ...")
+    engine: str = Field(description="google / naver / daum (합쳐지면 google+naver)")
     vertical: Vertical = "web"
     score: float = 0.0
 

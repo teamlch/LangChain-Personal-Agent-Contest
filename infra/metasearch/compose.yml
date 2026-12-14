@@ -1,4 +1,4 @@
-# Rust 메타검색 엔진 metasearch2 (Google·Bing·Brave)
+# Rust 메타검색 엔진 metasearch2 (Google 만 사용, config.toml 참고)
 #   docker compose -f infra/metasearch/compose.yml up -d --build
 #   curl 'http://localhost:28019/search?q=상암동+축제&format=json'
 # 업스트림이 이미지를 배포하지 않아서 GitHub 소스에서 직접 빌드한다 (첫 빌드 수 분).

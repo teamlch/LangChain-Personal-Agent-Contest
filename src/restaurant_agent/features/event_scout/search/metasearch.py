@@ -1,6 +1,6 @@
-"""Rust 메타검색 엔진 metasearch2 (https://github.com/mat-1/metasearch2, CC0) 연동.
+"""Google 검색: Rust 메타검색 엔진 metasearch2 (https://github.com/mat-1/metasearch2, CC0) 경유.
 
-Google·Bing·Brave 결과를 한 번에 받아온다. 서버 실행은 infra/metasearch/README.md 참고.
+Bing·Brave 는 config.toml 에서 끄고, 혹시 섞여 와도 Google 결과만 남긴다. 서버 실행은 infra/metasearch/README.md 참고.
 
 API: GET {METASEARCH_URL}/search?q=...&format=json   (config.toml 에 api = true 필요)
 응답: [ { "search_results": [ {"result": {"url","title","description"}, "engines": [...], "score": f64} ],
@@ -9,7 +9,7 @@ API: GET {METASEARCH_URL}/search?q=...&format=json   (config.toml 에 api = true
 
 주의: metasearch2 의 Google 엔진은 언어 파라미터(hl/gl)를 붙이지 않는다.
 한국 결과를 원하면 검색어를 한국어로 쓴다 (discovery.py 의 쿼리는 모두 한국어).
-Google 은 자동화 요청을 차단할 수 있다. 차단되면 다른 엔진(bing/brave)과 네이버·다음 결과만으로 동작한다.
+Google 은 자동화 요청을 차단할 수 있다. 차단되면 네이버 결과만으로 동작한다.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from restaurant_agent.features.event_scout.search.base import SearchResult, Vert
 
 
 class MetasearchProvider:
-    name = "metasearch"
+    name = "google"
 
     def __init__(
         self,
@@ -52,7 +52,9 @@ class MetasearchProvider:
         return parse_metasearch(resp.json(), limit)
 
 
-def parse_metasearch(data: Any, limit: int) -> list[SearchResult]:
+def parse_metasearch(
+    data: Any, limit: int, only_engine: str | None = "google"
+) -> list[SearchResult]:
     blocks = data if isinstance(data, list) else [data]
     out: list[SearchResult] = []
     for block in blocks:
@@ -63,13 +65,15 @@ def parse_metasearch(data: Any, limit: int) -> list[SearchResult]:
             url = r.get("url")
             if not url:
                 continue
-            engines = [str(e) for e in item.get("engines") or []]
+            engines = [str(e).lower() for e in item.get("engines") or []]
+            if only_engine and engines and only_engine not in engines:
+                continue
             out.append(
                 SearchResult(
                     title=clean_text(r.get("title")),
                     url=url,
                     snippet=clean_text(r.get("description") or r.get("content")),
-                    engine="+".join(engines) if engines else "metasearch",
+                    engine="google",
                     vertical="web",
                 )
             )

@@ -5,5 +5,7 @@ bind = "0.0.0.0:28019"
 api = true
 
 [engines]
-# 기본으로 google, bing, brave 등이 켜져 있다. 끄려면: bing = false
-# 가중치 조정 예: google = { weight = 1.2 }
+# Google 만 쓴다 (네이버는 공식 API 로 따로 붙임)
+bing = false
+brave = false
+marginalia = false

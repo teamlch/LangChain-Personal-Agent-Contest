@@ -78,7 +78,9 @@ def test_metasearch_parses_upstream_shape():
     results = p.search("A매치")
     assert "format=json" in seen["url"] and seen["accept"] == "application/json"
     assert results[0].title == "한국 vs 일본 A매치"
-    assert results[0].engine == "google+bing"
+    assert results[0].engine == "google"
+    # Bing·Brave 만 찾은 결과는 버린다
+    assert [r.url for r in results] == ["https://www.example.com/match/"]
     assert p.search("x", vertical="blog") == []
 
 
@@ -145,12 +147,13 @@ def test_multisearch_merges_and_tolerates_failures():
     missing.name = "daum2"
 
     resp = MultiSearch([ms, daum, broken, missing]).search("A매치")
-    assert sorted(resp.providers_used) == ["daum", "metasearch", "naver"]
+    assert sorted(resp.providers_used) == ["daum", "google", "naver"]
     assert "naver" in resp.errors
     top = resp.results[0]
-    assert top.engine == "google+bing+daum"  # 같은 URL 은 합쳐지고 순위가 오른다
+    assert top.engine == "google+daum"  # 같은 URL 은 합쳐지고 순위가 오른다
 
 
 def test_engine_aliases():
-    assert resolve_engines(["Google", "naver"]) == ["metasearch", "naver"]
+    assert resolve_engines(["Google", "naver"]) == ["google", "naver"]
+    assert resolve_engines(["metasearch"]) == ["google"]
     assert resolve_engines(None) is None

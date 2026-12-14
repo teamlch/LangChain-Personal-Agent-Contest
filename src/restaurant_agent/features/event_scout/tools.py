@@ -1,4 +1,4 @@
-"""기능 2 도구: 검색(Google·네이버·다음) → 이벤트·변동·하이프 탐색 → 연관성 → 공용 캘린더 기록 → 알림.
+"""기능 2 도구: 검색(Google·네이버) → 이벤트·변동·하이프 탐색 → 연관성 → 공용 캘린더 기록 → 알림.
 
 흐름 (서브에이전트가 따르는 순서는 prompts.py 참고)
   get_calendar_events / list_calendar_changes  이미 아는 일정 확인
@@ -58,8 +58,8 @@ def _no_provider_hint(resp_providers: list[str]) -> dict[str, str]:
     if resp_providers:
         return {}
     return {
-        "setup": "사용 가능한 검색 제공자 없음. .env 에 METASEARCH_URL, NAVER_CLIENT_ID/SECRET, "
-        "KAKAO_REST_API_KEY 중 하나 이상 설정 필요"
+        "setup": "사용 가능한 검색 제공자 없음. .env 에 METASEARCH_URL(Google) 또는 "
+        "NAVER_CLIENT_ID/SECRET 설정 필요"
     }
 
 
@@ -73,9 +73,10 @@ def web_search(
     vertical: str = "web",
     max_results: int = 10,
 ) -> dict[str, Any]:
-    """Google·네이버·다음 동시 검색 후 합친 결과.
+    """Google·네이버 동시 검색 후 합친 결과.
 
-    engines: ["google", "naver", "daum"] 중 일부 (생략하면 설정된 전부). google 은 Rust 메타검색 엔진 경유.
+    engines: ["google", "naver"] 중 일부 (생략하면 설정된 전부, 다음 키가 있으면 다음 포함).
+    google 은 Rust 메타검색 엔진 경유.
     vertical: web / news / blog / cafe / video
     """
     resp = default_search().search(
@@ -105,7 +106,7 @@ def search_upcoming_events(category: str, days_ahead: int | None = None) -> dict
 
 @tool
 def check_sns_buzz(keywords: list[str] | None = None) -> dict[str, Any]:
-    """키워드가 요즘 갑자기 뜨는지 확인 (네이버 검색량 급등 배수 + 최근 3일 블로그·영상 글 수).
+    """키워드가 요즘 갑자기 뜨는지 확인 (네이버 검색량 급등 배수 + 최근 3일 블로그·카페 글 수).
 
     keywords 를 생략하면 매장명·대표 메뉴로 확인한다. 최대 5개.
     hype_score 0~1, level: 급상승(>=0.6) / 관심 증가(>=0.3) / 평소 수준.

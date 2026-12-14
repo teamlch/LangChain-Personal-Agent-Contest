@@ -2,10 +2,10 @@
 
 두 신호를 합친다.
 1. 네이버 데이터랩 검색량: 최근 3일 평균 / 그 전 4주 평균 (급등 배수)
-2. 최근 3일 안에 올라온 블로그·영상 글 수 (네이버 블로그, 다음 동영상)
+2. 최근 3일 안에 올라온 블로그·카페 글 수 (네이버, 다음 키가 있으면 다음도)
 
 인스타그램·틱톡은 공식 검색 API 가 없어 직접 보지 못한다 (알려진 한계).
-대신 SNS 화제가 블로그·영상·검색량으로 번지는 것을 잡는다.
+대신 SNS 화제가 블로그·카페·검색량으로 번지는 것을 잡는다.
 """
 
 from __future__ import annotations
@@ -78,7 +78,7 @@ def check_buzz(
     for kw in keywords:
         posts = 0
         samples = []
-        for vertical in ("blog", "video"):
+        for vertical in ("blog", "cafe"):
             resp = search.search(kw, vertical=vertical, limit=30, engines=["naver", "daum"])
             errors.update({f"{k}({vertical})": v for k, v in resp.errors.items()})
             posts += _count_recent(resp.results, since)
