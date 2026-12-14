@@ -27,7 +27,8 @@ from restaurant_agent.core.calendar import KST, CalendarEvent, now_kst
 from restaurant_agent.core.calendar_tools import CALENDAR_READ_TOOLS, get_store
 from restaurant_agent.core.config import Settings
 from restaurant_agent.core.profile import OwnerProfile
-from restaurant_agent.features.event_scout import discovery, hype, reader, relevance
+from restaurant_agent.features.event_scout import calibration, discovery, hype, reader, relevance
+from restaurant_agent.features.event_scout.sales_link import WEEKDAYS, SalesHistory, won
 from restaurant_agent.features.event_scout.search import (
     default_datalab,
     default_search,
@@ -189,11 +190,18 @@ def _score(
 ) -> relevance.Relevance:
     if kind not in relevance.KINDS:
         raise ValueError(f"kind 는 {list(relevance.KINDS)} 중 하나")
-    return relevance.score_event(
+    start_dt = _parse_dt(start)
+    sales = SalesHistory.load()
+    mix = factor = None
+    if sales:
+        mix = sales.channel_mix()
+        results = calibration.outcomes(sales, get_store().query(include_cancelled=False), _today())
+        factor = calibration.factor_for(kind, results)
+    r = relevance.score_event(
         _profile(),
         title=title,
         kind=kind,
-        start=_parse_dt(start),
+        start=start_dt,
         end=_parse_dt(end) if end else None,
         today=_today(),
         location=location,
@@ -202,7 +210,33 @@ def _score(
         expected_attendance=expected_attendance,
         hype_score=hype_score,
         source_count=source_count,
+        channel_mix=mix,
+        calibration=factor,
     )
+    if sales and not r.is_normal_day:
+        _add_sales_context(r, sales, start_dt.date(), mix)
+    return r
+
+
+def _add_sales_context(r: relevance.Relevance, sales: SalesHistory, day: date, mix) -> None:
+    """증감(%)을 매출 데이터 기준 금액으로, 잘 나가는 메뉴로 준비 사항을 구체화."""
+    if mix:
+        r.reasons.append(
+            f"매출 데이터의 배달/내방 비중 {mix['delivery']:.0%}/{mix['dine_in']:.0%} 로 합계 계산"
+        )
+    base = sales.baseline(day)
+    if base and base.total > 0:
+        delta = base.total * r.demand_impact_pct / 100
+        sign = "+" if delta >= 0 else "−"
+        label = (
+            f"평소 {WEEKDAYS[day.weekday()]}요일 매출"
+            if base.basis == "same_weekday"
+            else f"최근 일 매출 중앙값({len(sales.days)}일, 같은 요일 기록 부족)"
+        )
+        r.reasons.append(f"{label} {won(base.total)} 기준 약 {sign}{won(delta)[2:]} 예상")
+    menus = sales.top_menus(2)
+    if menus and r.demand_impact_pct > 0:
+        r.prep_hints.append(f"잘 나가는 메뉴({'·'.join(menus)}) 재료부터 챙기기")
 
 
 @tool
@@ -452,6 +486,62 @@ def pending_alerts(since: datetime) -> list:
     ]
 
 
+# ---- 매출 데이터 연계 (읽기 전용, sales_ordering 의 데이터를 읽기만 함) -------------------
+
+
+@tool
+def get_sales_context(date_str: str | None = None) -> dict[str, Any]:
+    """가상 매출 데이터 요약: 기간, 배달/내방 비중, 일 평균 매출, 잘 나가는 메뉴.
+
+    date_str(YYYY-MM-DD)를 주면 그 요일의 평소 매출(직전 같은 요일 중앙값)도 준다.
+    매출 데이터가 없으면 available=false (프로필 값으로 계산됨).
+    """
+    sales = SalesHistory.load()
+    if not sales:
+        return {
+            "available": False,
+            "note": "매출 파일 없음 (SALES_DATA_PATH). 프로필의 channel_mix 로 계산합니다.",
+        }
+    out = {"available": True, **sales.summary()}
+    if date_str:
+        try:
+            d = date.fromisoformat(date_str)
+        except ValueError:
+            return {"error": "date_str 는 YYYY-MM-DD"}
+        base = sales.baseline(d)
+        if base:
+            out["baseline"] = {
+                "date": d.isoformat(),
+                "weekday": WEEKDAYS[d.weekday()],
+                "basis": base.basis,
+                "total": round(base.total),
+                "delivery": round(base.delivery) if sales.has_channel else None,
+                "dine_in": round(base.dine_in) if sales.has_channel else None,
+            }
+    return out
+
+
+@tool
+def review_event_predictions() -> dict[str, Any]:
+    """지난 이벤트의 예측 증감과 실제 매출 증감을 비교한다 (판단이 맞았는지 확인).
+
+    종류별로 2건 이상 쌓이면 score_event_relevance·save_calendar_event 가 그 비율로 자동 보정한다.
+    """
+    sales = SalesHistory.load()
+    if not sales:
+        return {"available": False, "note": "매출 파일 없음 (SALES_DATA_PATH)."}
+    results = calibration.outcomes(sales, get_store().query(include_cancelled=False), _today())
+    kinds = sorted({o.kind for o in results})
+    return {
+        "available": True,
+        **calibration.accuracy(results),
+        "by_kind": {
+            k: (f[0] if (f := calibration.factor_for(k, results)) else None) for k in kinds
+        },
+        "events": [o.to_dict() for o in results],
+    }
+
+
 TOOLS = [
     web_search,
     search_upcoming_events,
@@ -459,6 +549,8 @@ TOOLS = [
     recheck_event,
     read_page,
     score_event_relevance,
+    get_sales_context,
+    review_event_predictions,
     save_calendar_event,
     list_calendar_changes,
     list_notified_events,

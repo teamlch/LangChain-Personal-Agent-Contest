@@ -58,6 +58,23 @@
 |------|------|-----------|
 | `event_scout.daily_scan` | 매일 오전 | 새 이벤트·변동 → 캘린더 기록 + 알림. 없으면 "해당 없음" |
 
+## 매출 데이터 연계 (`sales_link.py`, `calibration.py`)
+
+기능 1(매출·발주)의 가상 매출 데이터를 **읽기만** 합니다. `sales_ordering/` 의 코드·데이터는 고치지 않으므로
+기능 1 브랜치와 충돌하지 않습니다.
+
+- 읽는 파일: `.env` 의 `SALES_DATA_PATH` (쉼표·글롭 가능), 기본 `data/examples/sales_ordering/sales*.csv`
+- 열 이름은 후보 중에서 찾습니다 (한글 가능): 날짜(`date`·`일자`…), 금액(`amount`·`매출`… 없으면 `qty × unit_price`),
+  채널(`channel`·`order_type`·`주문유형`…, 값은 배달/배달앱/배민 → 배달, 홀/매장/포장 → 내방), 메뉴(`menu`·`메뉴`…).
+  못 읽는 파일·행은 건너뛰고, 파일이 없으면 연계 없이 프로필 값으로 계산합니다.
+- 쓰임
+  - **배달/내방 비중**: 채널 열이 있으면 실제 매출 비중으로 합계를 냅니다 (프로필 `channel_mix` 대신).
+  - **금액**: 증감(%)을 '평소 O요일 매출 약 N만원 기준 약 +M만원'으로. 같은 요일 기록이 2주 미만이면 그렇게 표시합니다.
+  - **메뉴**: 잘 나가는 메뉴로 준비 사항을 구체화.
+  - **보정**: 지난 이벤트 날 실제 매출 증감(같은 요일 평소 대비, 이벤트 날 제외)과 예측을 비교해,
+    같은 종류가 2건 이상이면 실제/예측 비율(0.5~1.5배)로 다음 예측을 조정합니다. `review_event_predictions` 로 확인.
+- 기능 1 에 바라는 것(있으면 더 정확해짐): 주문별 **채널 열**, 최소 6주 이상의 기간. 없어도 동작합니다.
+
 ## 도구 (`tools.py`)
 | 도구 | 종류 |
 |------|------|
@@ -66,7 +83,9 @@
 | `check_sns_buzz` | 읽기: 하이프 지표 |
 | `recheck_event` | 읽기: 저장된 일정의 연기·취소 확인 |
 | `read_page` | 읽기: 기사·블로그 본문에서 날짜·시각·장소 확인 (브라우저 대신) |
-| `score_event_relevance` | 분석: 점수·예상 수요 증감·근거 |
+| `score_event_relevance` | 분석: 배달·내방 증감, 예상 금액, 근거 (매출 데이터로 보정) |
+| `get_sales_context` | 읽기: 매출 데이터 요약, 요일별 평소 매출 |
+| `review_event_predictions` | 읽기: 지난 이벤트 예측 vs 실제 매출 |
 | `save_calendar_event` | 쓰기(내부): 공용 캘린더 기록, 변동 추적 |
 | `list_calendar_changes`, `list_notified_events`, `get_calendar_events`, `get_daily_demand_adjustment` | 읽기 |
 | `send_owner_alert` | 외부 영향 (승인 필요). 지금은 `runs/alerts.jsonl` 에 기록 |

@@ -349,9 +349,16 @@ def score_event(
     expected_attendance: int | None = None,
     hype_score: float | None = None,
     source_count: int = 1,
+    channel_mix: dict[str, float] | None = None,
+    calibration: tuple[float, str] | None = None,
 ) -> Relevance:
+    """channel_mix: 실제 매출의 배달/내방 비중 (있으면 프로필 값 대신).
+    calibration: (배수, 설명) — 지난 같은 종류 이벤트의 실제/예측 비율 (calibration.py).
+    """
     k = KINDS.get(kind, KINDS["other"])
     prefs = _prefs(profile)
+    if channel_mix:
+        prefs["mix"] = channel_mix
     reasons = [f"종류: {k.desc}"]
     group = cuisine_group(profile.cuisine)
     aff = audience_affinity(profile.cuisine, k.audience)
@@ -399,6 +406,10 @@ def score_event(
     if risk != 1.0:
         reasons.append(f"성향 '{prefs['risk_tolerance']}' → 증감 ×{risk}")
     delivery, dine_in = delivery * risk, dine_in * risk
+    if calibration:
+        factor, why = calibration
+        delivery, dine_in = delivery * factor, dine_in * factor
+        reasons.append(why)
 
     floor = prefs["min_impact_pct"]
     # 채널별로 아주 작은 값은 0 (평시와 구분 안 됨)

@@ -28,6 +28,8 @@ SYSTEM_PROMPT = """\
 
 ## 순서
 1. 이미 아는 것: get_calendar_events(오늘~탐색 기간), list_notified_events.
+   매출: get_sales_context (배달/내방 비중, 요일별 평소 매출, 잘 나가는 메뉴),
+   review_event_predictions (지난 이벤트 예측이 실제 매출과 얼마나 맞았는지 — 보고에 한 줄로).
 2. 기존 일정 변동: 다가오는 일정마다 recheck_event. 연기·취소·장소 변경이 근거로 확인되면
    save_calendar_event 로 갱신 (status=changed/cancelled).
 3. 새 이벤트 탐색: search_upcoming_events 를 venue, sports, concert, game, local, holiday, local_change 순서로.
@@ -46,7 +48,8 @@ SYSTEM_PROMPT = """\
 
 ## 보고 형식
 - 새로 알릴 것이 없으면 첫 줄에 "해당 없음: <이유 한 줄>" (평시로 판단한 주요 후보가 있으면 한 줄로 언급).
-- 있으면 표: 일시 | 이벤트 | 배달 | 내방 | 근거 | 준비 사항, 변동된 일정은 "변경: 이전 → 이후".
+- 있으면 표: 일시 | 이벤트 | 배달 | 내방 | 예상 금액 | 근거 | 준비 사항, 변동된 일정은 "변경: 이전 → 이후".
+  예상 금액은 score 결과 reasons 의 '평소 O요일 매출 … 기준 …' 을 그대로 씁니다 (매출 데이터가 없으면 생략).
 - 근거 URL 을 최소 1개씩 붙입니다. 검색 제공자 오류가 있었다면 한 줄로 알립니다.
 """
 
