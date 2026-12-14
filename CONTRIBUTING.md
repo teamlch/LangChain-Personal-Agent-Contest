@@ -50,6 +50,18 @@ uv run pytest
    `data/examples/<기능>/events.jsonl` 에 추가합니다.
 5. 테스트는 `tests/<기능>/` 에. 모델 호출 없이 도구 단위로 검증하는 것을 우선합니다.
 
+### 매장 위치 (`core/location.py`) — 가상 매장
+
+데모 매장은 가상이라 위치를 바꿔 시연합니다. 위치가 필요하면 직접 파싱하지 말고 프로필에서 읽으세요.
+
+- `profile.location()` → 시·구·동(`city`, `district`, `neighborhood`)과 `nearby_venues`(주변 경기장·공연장)
+  - 주변 행사장은 내장 목록(`VENUES`)에서 같은 구의 것을 자동으로 붙이고, 프로필
+    `preferences.nearby_venues` 에 적은 것을 앞에 둡니다.
+- 위치 바꾸기
+  - 프로필에 저장: `uv run restaurant-agent store set-location "부산 연제구 거제동"` (`--venue` 로 추가)
+  - 잠깐만: `.env` 에 `STORE_REGION=서울 송파구 잠실동` (프로필 파일은 그대로)
+  - 확인: `uv run restaurant-agent store show`
+
 ### 기능 간 연결: 공용 캘린더 (`core/calendar.py`)
 
 매출에 영향을 줄 일정(경기, 축제, 공휴일, SNS 화제, 지역 변동)은 공용 캘린더 하나에 모읍니다.

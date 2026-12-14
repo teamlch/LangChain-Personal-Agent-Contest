@@ -9,6 +9,7 @@ restaurant-agent calendar export runs/calendar.ics
 from __future__ import annotations
 
 import argparse
+import os
 import uuid
 from datetime import date, timedelta
 from pathlib import Path
@@ -126,6 +127,23 @@ def cmd_calendar(args: argparse.Namespace) -> None:
         )
 
 
+def cmd_store(args: argparse.Namespace) -> None:
+    path = Path(args.profile) if args.profile else Settings.load().profile_path
+    profile = OwnerProfile.load(path)
+    if args.action == "set-location":
+        if not args.address:
+            raise SystemExit('주소가 필요합니다: store set-location "서울 마포구 상암동"')
+        profile.set_location(args.address, args.venue)
+        profile.save(path)
+        print(f"저장: {path}")
+    loc = profile.location()
+    print(f"매장: {profile.restaurant_name} ({profile.cuisine})")
+    print(f"위치: {loc.address}  →  시 {loc.city} / 구 {loc.district} / 동 {loc.neighborhood}")
+    print(f"주변 행사장: {', '.join(loc.nearby_venues) or '(없음)'}")
+    if os.getenv("STORE_REGION"):
+        print("(.env 의 STORE_REGION 이 프로필 위치를 덮어쓰는 중)")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="restaurant-agent")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -151,6 +169,13 @@ def main() -> None:
     p.add_argument("--days", type=int, default=14, help="list: 오늘부터 며칠")
     p.add_argument("--path", help="캘린더 JSON 경로 (기본: CALENDAR_PATH)")
     p.set_defaults(func=cmd_calendar)
+
+    p = sub.add_parser("store", help="매장 위치 보기/바꾸기 (가상 매장 시연용)")
+    p.add_argument("action", choices=["show", "set-location"])
+    p.add_argument("address", nargs="?", help='set-location: "시 구 동" (예: 부산 연제구 거제동)')
+    p.add_argument("--venue", action="append", help="주변 행사장 직접 추가 (여러 번 가능)")
+    p.add_argument("--profile", help="프로필 JSON 경로 (기본: OWNER_PROFILE_PATH)")
+    p.set_defaults(func=cmd_store)
 
     args = parser.parse_args()
     args.func(args)
