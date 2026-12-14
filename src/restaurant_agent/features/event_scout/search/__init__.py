@@ -2,11 +2,11 @@
 
 | 이름   | 엔진                        | 방식                                 | 설정                                  |
 |--------|-----------------------------|--------------------------------------|---------------------------------------|
-| google | Google                      | Rust metasearch2 서버 (자체 호스팅)  | METASEARCH_URL                        |
-| naver  | 네이버 웹·뉴스·블로그·카페  | 네이버 공식 검색 API                 | NAVER_CLIENT_ID, NAVER_CLIENT_SECRET  |
+| naver  | 네이버 웹·뉴스·블로그·카페  | 네이버 공식 검색 API (기본)          | NAVER_CLIENT_ID, NAVER_CLIENT_SECRET  |
+| google | Google (선택)               | Rust metasearch2 서버 (자체 호스팅)  | METASEARCH_URL (비우면 안 씀)         |
 | daum   | 다음 (선택)                 | 카카오 공식 Daum 검색 API            | KAKAO_REST_API_KEY (비우면 안 씀)     |
 
-설정이 없는 제공자는 자동으로 건너뛴다. 기본 구성은 Google + 네이버.
+설정이 없는 제공자는 자동으로 건너뛴다. 기본 구성은 네이버 공식 API 하나.
 """
 
 from __future__ import annotations

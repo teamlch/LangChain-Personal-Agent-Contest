@@ -3,7 +3,7 @@
 담당: 진범 · 브랜치: `feature/event-scout`
 
 ## 하는 일
-1. **검색**: Google(Rust 메타검색 엔진 경유)·네이버를 동시에 검색해 합친다.
+1. **검색**: 네이버 공식 API 가 기본. Google(Rust 메타검색 엔진)은 서버를 띄웠을 때만 함께 검색해 합친다.
 2. **탐색**: 매장 프로필(지역·업종·메뉴)로 검색어를 만들어 다가오는 이벤트를 찾는다.
    - `sports` 국가대표·프로 경기 / `festival` 축제·공연·행사 / `holiday` 공휴일
    - `local_change` 도로 통제·공사·행사 취소·연기 (변동)
@@ -18,8 +18,8 @@
 
 | 제공자 | 엔진 | 방식 | `.env` |
 |--------|------|------|--------|
-| `google` | Google (Bing·Brave 는 끔) | [metasearch2](https://github.com/mat-1/metasearch2) (Rust, CC0) 자체 호스팅 → [`infra/metasearch`](../../../../infra/metasearch/README.md) | `METASEARCH_URL` |
-| `naver` | 네이버 웹·뉴스·블로그·카페, 데이터랩 검색량 | 네이버 공식 API | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` |
+| `naver` (기본) | 네이버 웹·뉴스·블로그·카페, 데이터랩 검색량 | 네이버 공식 API | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` |
+| `google` (선택) | Google (Bing·Brave 는 끔) | [metasearch2](https://github.com/mat-1/metasearch2) (Rust, CC0) 자체 호스팅 → [`infra/metasearch`](../../../../infra/metasearch/README.md) | `METASEARCH_URL` — 비우면 안 씀 |
 | `daum` (선택) | 다음 웹·블로그·카페·동영상 | 카카오 공식 Daum 검색 API | `KAKAO_REST_API_KEY` — 비우면 안 씀 |
 
 설정이 없는 제공자는 건너뛰고, 한 제공자가 실패해도 나머지 결과로 계속한다.
@@ -28,8 +28,11 @@
 - 조사한 Rust 메타검색 엔진(metasearch2, searxng-rs, RustXNG, websurfx, rseek) 중 네이버·다음을 지원하는 것은 없었다.
   RustXNG 에 네이버가 있지만 약관 확인이 안 돼 기본으로 꺼져 있다.
 - 네이버 결과 페이지를 긁는 대신 공식 API 를 쓴다. 무료 한도가 넉넉하고(네이버 일 25,000회) 막히지 않는다.
-- Google 은 공식 Custom Search JSON API 가 신규 가입을 막았고 2027-01-01 종료 예정이라 메타검색 엔진을 쓴다.
-  자동화 요청이 차단될 수 있으므로 하루 한 번 스캔 위주로 쓰고, 차단 우회는 하지 않는다.
+- 검색량이 많지 않아(하루 한 번 스캔 위주) 네이버 공식 API 하나로 충분하다. 막히지 않고 약관 문제도 없다.
+- Google 은 공식 Custom Search JSON API 가 신규 가입을 막았고 2027-01-01 종료 예정이라, 필요하면 메타검색 엔진으로 붙인다.
+  자동화 요청이 차단될 수 있어 선택 사항으로 두고, 차단 우회는 하지 않는다.
+- RustXNG(SearXNG 호환 Rust 엔진)도 검토했다: Google 엔진이 확인되지 않고, 네이버 엔진은 약관 검토 전이라 기본으로 꺼져 있어
+  채택하지 않았다. 대신 웹 페이지 본문 추출(/scrape)·MCP 서버 기능이 있어 기사 본문을 읽어야 할 때 후보로 남긴다.
 
 ## 이벤트
 | type | 언제 | 기대 행동 |
