@@ -13,6 +13,8 @@ def _match(**kw):
         start=datetime(2026, 12, 20, 20, 0, tzinfo=KST),
         location="전국 중계",
         demand_impact_pct=35,
+        delivery_impact_pct=40,
+        dine_in_impact_pct=25,
         sources=["https://example.com/a"],
     )
     return CalendarEvent(**{**base, **kw})
@@ -76,7 +78,10 @@ def test_read_tools(tmp_path, monkeypatch):
     assert out["count"] == 1
     assert "history" not in out["events"][0]
     adj = get_daily_demand_adjustment.invoke({"start_date": "2026-12-20", "end_date": "2026-12-21"})
-    assert adj["demand_adjustment_pct_by_date"] == {"2026-12-20": 35.0, "2026-12-21": 0.0}
+    assert adj["adjustment_pct_by_date"] == {
+        "2026-12-20": {"total": 35.0, "delivery": 40.0, "dine_in": 25.0},
+        "2026-12-21": {"total": 0.0, "delivery": 0.0, "dine_in": 0.0},
+    }
 
 
 def test_parallel_upserts_do_not_collide_or_lose_events(tmp_path):

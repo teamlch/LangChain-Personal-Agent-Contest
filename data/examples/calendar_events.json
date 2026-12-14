@@ -6,51 +6,26 @@
     "start": "2026-12-20T20:00:00+09:00",
     "end": "2026-12-20T22:00:00+09:00",
     "all_day": false,
-    "location": "전국 중계",
-    "demand_impact_pct": 35.0,
+    "location": "TV·온라인 중계",
+    "kind": "national_team_match",
+    "demand_impact_pct": 31.0,
+    "delivery_impact_pct": 35.0,
+    "dine_in_impact_pct": 25.0,
     "peak_hours": "19:00-23:00",
     "confidence": 0.8,
-    "relevance_score": 0.85,
+    "relevance_score": 0.9,
     "reasons": [
-      "치킨·호프 업종은 경기 중계 시 수요 급증",
-      "킥오프 20:00 = 영업시간 피크"
+      "중계 시청 → 배달 급증",
+      "치킨·호프 → 단체 관람 내방 증가",
+      "킥오프 20:00 = 영업시간 안"
     ],
     "prep_notes": [
-      "닭 평소 대비 +35% 발주",
-      "홀 인원 1명 추가",
-      "생맥주 케그 1통 추가"
+      "닭 평소 대비 +30% 발주",
+      "배달 인력 1명 추가",
+      "홀 대형 TV 좌석 예약 받기"
     ],
     "sources": [
       "https://example.com/match"
-    ],
-    "status": "scheduled",
-    "created_by": "event_scout",
-    "created_at": "2026-12-15T10:00:00+09:00",
-    "updated_at": "2026-12-15T10:00:00+09:00",
-    "notified_at": null,
-    "history": []
-  },
-  {
-    "id": "festival-3e2e2f675c",
-    "title": "(예시) 상암 문화광장 연말 공연",
-    "category": "festival",
-    "start": "2026-12-24T18:00:00+09:00",
-    "end": "2026-12-24T22:00:00+09:00",
-    "all_day": false,
-    "location": "서울 마포구 상암동",
-    "demand_impact_pct": 15.0,
-    "peak_hours": "21:00-23:00",
-    "confidence": 0.6,
-    "relevance_score": 0.7,
-    "reasons": [
-      "매장과 같은 동",
-      "공연 종료 후 유입 예상"
-    ],
-    "prep_notes": [
-      "포장 용기 추가"
-    ],
-    "sources": [
-      "https://example.com/fest"
     ],
     "status": "scheduled",
     "created_by": "event_scout",
@@ -67,15 +42,52 @@
     "end": null,
     "all_day": true,
     "location": "",
-    "demand_impact_pct": 25.0,
+    "kind": "public_holiday",
+    "demand_impact_pct": 13.0,
+    "delivery_impact_pct": 20.0,
+    "dine_in_impact_pct": 3.0,
     "peak_hours": "",
     "confidence": 0.9,
     "relevance_score": 0.8,
     "reasons": [
-      "공휴일 배달·포장 수요 증가"
+      "공휴일 집에서 모임 → 배달 증가"
     ],
     "prep_notes": [],
     "sources": [],
+    "status": "scheduled",
+    "created_by": "event_scout",
+    "created_at": "2026-12-15T10:00:00+09:00",
+    "updated_at": "2026-12-15T10:00:00+09:00",
+    "notified_at": null,
+    "history": []
+  },
+  {
+    "id": "concert-184eea055c",
+    "title": "(예시) 대형 K-POP 콘서트 (서울월드컵경기장)",
+    "category": "concert",
+    "start": "2026-12-26T18:00:00+09:00",
+    "end": "2026-12-26T21:00:00+09:00",
+    "all_day": false,
+    "location": "서울월드컵경기장, 서울 마포구 상암동",
+    "kind": "kpop_concert",
+    "demand_impact_pct": 16.0,
+    "delivery_impact_pct": -5.0,
+    "dine_in_impact_pct": 48.0,
+    "peak_hours": "15:00-17:30, 21:00-23:00",
+    "confidence": 0.7,
+    "relevance_score": 0.85,
+    "reasons": [
+      "관객 수만 명이 매장 근처로 → 공연 전후 내방·포장 급증",
+      "주변 교통 통제 → 배달 지연·감소"
+    ],
+    "prep_notes": [
+      "포장 전용 메뉴·대기열 준비",
+      "홀 인원 +2",
+      "배달 예상 시간 늘려 공지"
+    ],
+    "sources": [
+      "https://example.com/concert"
+    ],
     "status": "scheduled",
     "created_by": "event_scout",
     "created_at": "2026-12-15T10:00:00+09:00",

@@ -58,8 +58,10 @@ uv run pytest
 - 에이전트 도구로 읽기: 자기 `tools.py` 의 `TOOLS` 에 `*CALENDAR_READ_TOOLS` 를 추가
   (`from restaurant_agent.core.calendar_tools import CALENDAR_READ_TOOLS`)
   - `get_calendar_events(start_date, end_date, min_impact_pct, categories)`
-  - `get_daily_demand_adjustment(start_date, end_date)` → 날짜별 예상 수요 증감(%)
-- 코드에서 읽기: `get_store().daily_demand_adjustment(date)` / `get_store().query(...)`
+  - `get_daily_demand_adjustment(start_date, end_date)` → 날짜별 예상 증감(%):
+    `total`(매출 합계 → 발주량), `delivery`(배달 → 주방·배달 인력), `dine_in`(내방 → 홀 인력·좌석)
+- 영향이 작은 행사는 기록하지 않습니다. **캘린더에 없는 날 = 평시**로 보면 됩니다.
+- 코드에서 읽기: `get_store().daily_channel_adjustment(date)` / `get_store().query(...)`
 - 개발할 때는 예제 캘린더를 쓰면 됩니다: `.env` 에 `CALENDAR_PATH=data/examples/calendar_events.json`
 - 확인: `uv run restaurant-agent calendar list`, 휴대폰 캘린더용 `uv run restaurant-agent calendar export`
 

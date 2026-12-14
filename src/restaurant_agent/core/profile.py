@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -19,9 +20,12 @@ class OwnerProfile(BaseModel):
     cuisine: str = Field(description="업종 (예: 치킨, 한식 백반)")
     region: str = Field(description="매장 위치 (이벤트 탐색 범위에 사용)")
     goal: str = Field(description="사장님이 이번 달 가장 원하는 것")
-    preferences: dict[str, str | int | float | bool] = Field(
+    preferences: dict[str, Any] = Field(
         default_factory=dict,
-        description="판단 기준이 되는 선호/제약 (예: 재고 폐기 최소화, 알림 받는 시간)",
+        description=(
+            "판단 기준이 되는 선호/제약 (예: 재고 폐기 최소화, 알림 받는 시간, "
+            "channel_mix 배달/내방 매출 비중, nearby_venues 주변 경기장·공연장)"
+        ),
     )
     signature_menu: list[str] = Field(default_factory=list)
 

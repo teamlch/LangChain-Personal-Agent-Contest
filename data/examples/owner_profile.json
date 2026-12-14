@@ -10,7 +10,9 @@
     "order_cutoff": "전날 21:00",
     "risk_tolerance": "보수적",
     "business_hours": "16:00-24:00",
-    "scan_days_ahead": 7
+    "scan_days_ahead": 7,
+    "channel_mix": {"delivery": 0.6, "dine_in": 0.4},
+    "nearby_venues": ["서울월드컵경기장", "상암 DMC", "MBC 상암"]
   },
   "signature_menu": ["후라이드", "양념치킨", "치즈볼", "생맥주"]
 }

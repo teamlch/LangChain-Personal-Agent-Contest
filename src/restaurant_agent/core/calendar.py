@@ -32,11 +32,31 @@ from pydantic import BaseModel, Field
 
 KST = ZoneInfo("Asia/Seoul")
 
-Category = Literal["sports", "festival", "holiday", "weather", "hype", "local_change", "other"]
+Category = Literal[
+    "sports",
+    "concert",
+    "game",
+    "performance",
+    "festival",
+    "holiday",
+    "weather",
+    "hype",
+    "local_change",
+    "other",
+]
 Status = Literal["scheduled", "tentative", "changed", "cancelled"]
 
 # 변동으로 기록할 필드
-TRACKED_FIELDS = ("title", "start", "end", "location", "status", "demand_impact_pct")
+TRACKED_FIELDS = (
+    "title",
+    "start",
+    "end",
+    "location",
+    "status",
+    "demand_impact_pct",
+    "delivery_impact_pct",
+    "dine_in_impact_pct",
+)
 # 수요 영향은 이 정도(%p) 이상 바뀌어야 변동으로 본다
 IMPACT_CHANGE_THRESHOLD = 5.0
 
@@ -70,7 +90,14 @@ class CalendarEvent(BaseModel):
     end: datetime | None = None
     all_day: bool = False
     location: str = ""
-    demand_impact_pct: float = Field(0.0, description="예상 매출/수요 증감(%). +면 바빠짐")
+    kind: str = Field(
+        "", description="세부 종류 (national_team_match, kpop_concert, game_festival ...)"
+    )
+    demand_impact_pct: float = Field(
+        0.0, description="예상 매출 증감(%) 합계 = 배달·내방을 매장 매출 비중으로 가중한 값"
+    )
+    delivery_impact_pct: float = Field(0.0, description="배달 주문 증감(%)")
+    dine_in_impact_pct: float = Field(0.0, description="내방(홀·포장) 손님 증감(%)")
     peak_hours: str = Field("", description="영향이 큰 시간대 (예: 19:00-23:00)")
     confidence: float = Field(0.5, ge=0, le=1)
     relevance_score: float = Field(0.0, ge=0, le=1)
@@ -111,6 +138,8 @@ class UpsertResult(BaseModel):
 
 def _changed(field: str, old: Any, new: Any) -> bool:
     if field == "demand_impact_pct":
+        return abs((old or 0) - (new or 0)) >= IMPACT_CHANGE_THRESHOLD
+    if field in ("delivery_impact_pct", "dine_in_impact_pct"):
         return abs((old or 0) - (new or 0)) >= IMPACT_CHANGE_THRESHOLD
     return old != new
 
@@ -258,6 +287,15 @@ class CalendarStore:
         """그날 겹치는 이벤트들의 수요 증감(%) 합. 발주·근무표에서 바로 쓰는 값."""
         return round(sum(e.demand_impact_pct for e in self.query(day, day)), 1)
 
+    def daily_channel_adjustment(self, day: date) -> dict[str, float]:
+        """그날의 증감(%)을 채널별로. 발주는 total, 홀 인원은 dine_in, 주방·배달 인원은 delivery."""
+        events = self.query(day, day)
+        return {
+            "total": round(sum(e.demand_impact_pct for e in events), 1),
+            "delivery": round(sum(e.delivery_impact_pct for e in events), 1),
+            "dine_in": round(sum(e.dine_in_impact_pct for e in events), 1),
+        }
+
     # ---- 내보내기 ----
     def export_ics(self, path: Path, events: Iterable[CalendarEvent] | None = None) -> Path:
         events = list(events) if events is not None else self.query(include_cancelled=True)
@@ -302,7 +340,10 @@ def to_ics(events: Iterable[CalendarEvent]) -> str:
     ]
     stamp = _ics_dt(now_kst())
     for e in events:
-        desc = [f"예상 수요 {e.demand_impact_pct:+.0f}%"]
+        desc = [
+            f"예상 매출 {e.demand_impact_pct:+.0f}% "
+            f"(배달 {e.delivery_impact_pct:+.0f}%, 내방 {e.dine_in_impact_pct:+.0f}%)"
+        ]
         if e.peak_hours:
             desc.append(f"피크 {e.peak_hours}")
         desc += [f"- {n}" for n in e.prep_notes]
