@@ -77,3 +77,16 @@ def test_read_tools(tmp_path, monkeypatch):
     assert "history" not in out["events"][0]
     adj = get_daily_demand_adjustment.invoke({"start_date": "2026-12-20", "end_date": "2026-12-21"})
     assert adj["demand_adjustment_pct_by_date"] == {"2026-12-20": 35.0, "2026-12-21": 0.0}
+
+
+def test_parallel_upserts_do_not_collide_or_lose_events(tmp_path):
+    """에이전트가 저장 도구를 병렬로 부르는 경우 (실제 실행에서 발생한 버그)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    store = CalendarStore(tmp_path / "cal.json")
+    events = [_match(title=f"행사 {i}") for i in range(30)]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(store.upsert, events))
+    assert all(r.action == "created" for r in results)
+    assert len(store.query()) == 30
+    assert not list(tmp_path.glob("*.tmp"))

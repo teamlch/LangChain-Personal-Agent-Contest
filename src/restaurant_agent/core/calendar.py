@@ -12,12 +12,21 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
-from collections.abc import Iterable
+import tempfile
+import threading
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
+
+try:  # 프로세스 간 잠금 (macOS·Linux). Windows 에서는 스레드 잠금만 쓴다.
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None
 
 from pydantic import BaseModel, Field
 
@@ -106,9 +115,37 @@ def _changed(field: str, old: Any, new: Any) -> bool:
     return old != new
 
 
+_THREAD_LOCKS: dict[str, threading.RLock] = {}
+_THREAD_LOCKS_GUARD = threading.Lock()
+
+
+def _thread_lock(path: Path) -> threading.RLock:
+    key = str(path.resolve())
+    with _THREAD_LOCKS_GUARD:
+        return _THREAD_LOCKS.setdefault(key, threading.RLock())
+
+
 class CalendarStore:
+    """쓰기는 '읽기→수정→저장' 전체를 잠근다.
+    에이전트가 도구를 병렬로 부르면 여러 스레드가 동시에 저장하므로 (실제 실행에서 발생),
+    잠그지 않으면 임시 파일이 충돌하거나 서로의 일정을 덮어쓴다."""
+
     def __init__(self, path: Path):
         self.path = path
+
+    @contextmanager
+    def _locked(self) -> Iterator[None]:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with _thread_lock(self.path):
+            if fcntl is None:
+                yield
+                return
+            with open(self.path.with_suffix(".lock"), "a") as lock_file:
+                fcntl.flock(lock_file, fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(lock_file, fcntl.LOCK_UN)
 
     # ---- 저장소 ----
     def _load(self) -> dict[str, CalendarEvent]:
@@ -120,13 +157,18 @@ class CalendarStore:
     def _save(self, events: dict[str, CalendarEvent]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         data = [e.model_dump(mode="json") for e in sorted(events.values(), key=lambda e: e.start)]
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp.replace(self.path)
+        # 쓰기마다 다른 임시 파일 → 원자적으로 교체
+        fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=self.path.stem, suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, self.path)
 
     # ---- 쓰기 ----
     def upsert(self, event: CalendarEvent, at: datetime | None = None) -> UpsertResult:
-        at = at or now_kst()
+        with self._locked():
+            return self._upsert(event, at or now_kst())
+
+    def _upsert(self, event: CalendarEvent, at: datetime) -> UpsertResult:
         events = self._load()
         existing = events.get(event.id)
         if existing is None:
@@ -167,11 +209,12 @@ class CalendarStore:
 
     def mark_notified(self, event_ids: Iterable[str], at: datetime | None = None) -> None:
         at = at or now_kst()
-        events = self._load()
-        for eid in event_ids:
-            if eid in events:
-                events[eid].notified_at = at
-        self._save(events)
+        with self._locked():
+            events = self._load()
+            for eid in event_ids:
+                if eid in events:
+                    events[eid].notified_at = at
+            self._save(events)
 
     # ---- 읽기 ----
     def get(self, event_id: str) -> CalendarEvent | None:

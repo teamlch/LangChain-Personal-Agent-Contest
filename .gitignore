@@ -19,6 +19,7 @@ data/private/
 
 # 실행 중 쌓이는 공용 캘린더 (예제는 data/examples/calendar_events.json)
 data/calendar/
+*.lock
 
 # 실행 기록 (제출용 기록은 runs/submitted/ 로 옮겨 커밋)
 runs/*
