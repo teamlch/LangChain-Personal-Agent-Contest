@@ -12,8 +12,11 @@ import pandas as pd
 HERE = Path(__file__).parent
 DAY = pd.Timestamp(sys.argv[1] if len(sys.argv) > 1 else "2026-12-19")
 WD = "월화수목금토일"[DAY.weekday()]
+
+
 def load(n):
     return pd.read_csv(HERE / n, encoding="utf-8-sig")
+
 
 staff = load("08_staff_master.csv")
 avail = load("08_staff_availability.csv")

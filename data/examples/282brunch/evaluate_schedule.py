@@ -11,8 +11,12 @@ import pandas as pd
 HERE = Path(__file__).parent
 WEEK = Path(sys.argv[1])
 SCHED = Path(sys.argv[2])
+
+
 def L(p):
     return pd.read_csv(p, encoding="utf-8-sig")
+
+
 staff = L(HERE / "08_staff_master.csv").set_index("직원ID")
 skill = L(HERE / "08_staff_skills.csv")
 pref = L(HERE / "08_staff_preferences.csv").set_index("직원ID")
@@ -27,8 +31,12 @@ s = L(SCHED).rename(columns={"계획출근": "출근", "계획퇴근": "퇴근"}
 if "상태" in s:
     s = s[~s["상태"].isin(["결근", "휴무"])]
 s["휴게시작"] = s["휴게시작"].fillna("")
+
+
 def m(x):
     return int(x[:2]) * 60 + int(x[3:5])
+
+
 s["st"], s["en"] = s["출근"].map(m), s["퇴근"].map(m)
 s["h"] = (s["en"] - s["st"] - s["휴게분"]) / 60
 V = []
