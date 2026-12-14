@@ -1,6 +1,10 @@
-staff_id,name,role,skill_level,employment,max_weekly_hours,usual_availability
-S01,이주방,주방,senior,정규,48,"월-토 15:00-24:00"
-S02,박홀,홀,senior,정규,48,"화-일 16:00-24:00"
-S03,최알바,홀,junior,파트,20,"금-일 18:00-24:00"
-S04,정알바,주방,junior,파트,24,"월-금 17:00-23:00"
-S05,한알바,홀,junior,파트,15,"토-일 17:00-23:00"
+staff_id,name,role,skill_level,employment,min_weekly_hours,max_weekly_hours,usual_availability,hourly_wage,is_minor
+S01,이주방,주방,senior,정규,40,48,월-토 15:00-24:00,13000,false
+S02,박홀,홀,senior,정규,40,48,화-일 15:00-24:00,12500,false
+S03,최알바,홀,junior,파트,9,20,금-일 18:00-24:00,10320,false
+S04,정알바,주방,junior,파트,12,24,"월-금,일 17:00-24:00",10320,false
+S05,한알바,홀,junior,파트,4,15,토-일 17:00-24:00,10320,false
+S06,김부주방,주방,senior,정규,40,48,수-월 15:00-24:00,12000,false
+S07,오알바,홀,junior,파트,8,25,월-목 15:00-24:00,10320,false
+S08,윤알바,주방,junior,파트,8,16,토-일 15:00-22:00,10320,true
+S09,강알바,주방,junior,파트,9,20,금-일 17:00-24:00,10320,false

@@ -1,21 +1,25 @@
-"""기능 3 도구 (스텁).
+"""기능 3 도구.
 
-시그니처와 docstring 은 LLM 이 읽는 도구 설명이므로 구현하면서 함께 다듬는다.
-지금은 전체 흐름이 돌아가도록 'not_implemented' 응답만 돌려준다.
+시그니처와 docstring 은 LLM 이 읽는 도구 설명이다. 계산은 engine.py 가 결정적으로 하고,
+LLM 은 결과를 읽고 사장님께 설명·제안하는 역할만 한다.
 
 관리자 영역(직원 평가, 근태 평가, 직원 간 불화)은 에이전트가 만들거나 고치지 않는다.
-사장님이 data 파일/화면으로 입력한 것을 load_manager_constraints 로 읽기만 한다.
+사장님이 data 파일로 입력한 것을 load_manager_constraints 로 읽기만 한다.
 """
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from langchain_core.tools import tool
 
+from restaurant_agent.features.shift_scheduler import data as D
+from restaurant_agent.features.shift_scheduler import engine as E
 
-def _todo(tool_name: str, **args: Any) -> dict[str, Any]:
-    return {"status": "not_implemented", "tool": tool_name, "args": args}
+
+def _error(tool_name: str, exc: Exception) -> dict[str, Any]:
+    return {"status": "error", "tool": tool_name, "message": str(exc)}
 
 
 # ---- 읽기 도구 ----------------------------------------------------------------
@@ -23,72 +27,144 @@ def _todo(tool_name: str, **args: Any) -> dict[str, Any]:
 
 @tool
 def load_staff_roster() -> dict[str, Any]:
-    """직원 명단: 역할(주방/홀), 숙련도, 고용 형태, 주간 최대 근무시간, 평소 근무 가능 시간."""
-    # TODO(기능3): data/examples/shift_scheduler/staff.csv 에서 읽기
-    return _todo("load_staff_roster")
+    """직원 명단: 역할(주방/홀), 숙련도(senior/junior), 고용 형태, 주간 최소·최대 근무시간,
+    평소 근무 가능 시간, 연소자 여부. 근무표를 짜거나 교대 후보를 찾기 전에 먼저 본다."""
+    try:
+        staff = D.load_staff()
+        return {"status": "ok", "count": len(staff), "staff": [s.public() for s in staff]}
+    except Exception as exc:  # noqa: BLE001
+        return _error("load_staff_roster", exc)
 
 
 @tool
 def load_staff_requests(week_start: str, status: str = "pending") -> dict[str, Any]:
-    """week_start(YYYY-MM-DD, 월요일) 주의 직원 요청(휴무, 시간 변경, 교대)을 조회한다.
+    """week_start(YYYY-MM-DD, 월요일) 주에 해당하는 직원 요청을 조회한다.
 
-    status: pending(미처리) / applied(반영됨) / all
+    status: pending(미처리) / applied(이미 근무표에 반영됨) / rejected / all
+    type: day_off(휴무), availability_change(근무 가능 시간 변경), swap(같은 날 근무 맞교대)
+    이미 applied 인 요청에 대한 이벤트라면 다시 근무표를 바꾸지 않는다.
     """
-    # TODO(기능3): data/examples/shift_scheduler/requests.jsonl 에서 읽기
-    return _todo("load_staff_requests", week_start=week_start, status=status)
+    try:
+        D.week_dates(week_start)
+        rows = [r for r in D.load_requests() if D.request_in_week(r, week_start)]
+        if status != "all":
+            rows = [r for r in rows if r.get("status", "pending") == status]
+        return {"status": "ok", "week_start": week_start, "count": len(rows), "requests": rows}
+    except Exception as exc:  # noqa: BLE001
+        return _error("load_staff_requests", exc)
+
+
+@tool
+def get_staff_request(request_id: str) -> dict[str, Any]:
+    """요청 하나를 ID(예: R-001)로 조회한다. 이벤트에 request_id 만 있을 때 쓴다.
+    결과의 week_start 로 다른 도구를 부르면 된다."""
+    try:
+        for r in D.load_requests():
+            if r["request_id"] == request_id:
+                anchor = D.request_dates(r)[0]
+                week_start = anchor.fromordinal(anchor.toordinal() - anchor.weekday()).isoformat()
+                return {"status": "ok", "request": r, "week_start": week_start}
+        return {"status": "not_found", "request_id": request_id}
+    except Exception as exc:  # noqa: BLE001
+        return _error("get_staff_request", exc)
 
 
 @tool
 def load_manager_constraints() -> dict[str, Any]:
-    """사장님이 직접 입력한 배치 제약을 읽는다 (읽기 전용).
+    """사장님이 직접 입력한 배치 규칙을 읽는다 (읽기 전용).
 
-    예: 함께 배치하지 않을 직원 쌍, 마감조에 꼭 필요한 숙련자, 특정 직원 근무시간 상한.
-    평가·근태·불화의 '이유'는 담지 않고 배치 규칙만 담는다.
+    근무조(시간), 요일별 기본 필요 인원, 함께 배치하지 않을 직원 쌍(do_not_pair),
+    근무조별 최소 숙련자 수, 마감조 조건, 직원별 주간 근무시간 상한.
+    평가·근태·불화의 '이유'는 담지 않고 규칙만 담는다. 이유를 추측하거나 공지에 쓰지 않는다.
     """
-    # TODO(기능3): data/examples/shift_scheduler/manager_constraints.json 에서 읽기
-    return _todo("load_manager_constraints")
+    try:
+        return {"status": "ok", "constraints": D.load_constraints()}
+    except Exception as exc:  # noqa: BLE001
+        return _error("load_manager_constraints", exc)
 
 
 @tool
 def load_current_schedule(week_start: str) -> dict[str, Any]:
-    """week_start 주에 이미 확정/공지된 근무표를 조회한다 (변경분만 다시 짜기 위해)."""
-    # TODO(기능3)
-    return _todo("load_current_schedule", week_start=week_start)
+    """week_start 주에 이미 확정·공지된 근무표를 조회한다. 없으면 status=none.
+    있으면 요청 반영 시 바뀌어야 하는 칸만 고친다 (generate_shift_draft keep_existing=True)."""
+    try:
+        schedule = D.load_schedule(week_start)
+        if not schedule:
+            return {"status": "none", "week_start": week_start}
+        return {
+            "status": "ok",
+            "week_start": week_start,
+            "published_at": schedule.get("published_at"),
+            "table": E.to_table(schedule),
+            "per_staff": E.per_staff(schedule),
+        }
+    except Exception as exc:  # noqa: BLE001
+        return _error("load_current_schedule", exc)
 
 
 @tool
 def estimate_staffing_needs(week_start: str, demand_adjustment_pct: float = 0.0) -> dict[str, Any]:
-    """요일·시간대별 필요 인원(주방/홀)을 추정한다.
+    """요일·근무조·역할(주방/홀)별 필요 인원을 추정한다.
 
-    demand_adjustment_pct: 이벤트 등으로 예상되는 수요 증감(%). 기능 2(event_scout)·기능 1 결과를 반영.
+    기본 인원(manager_constraints.base_staffing)에 수요 예측(demand_forecast.csv)과
+    demand_adjustment_pct(이벤트 등으로 예상되는 수요 증감 %, 기능 2·기능 1 결과)를 더해 계산한다.
     """
-    # TODO(기능3): 기본 필요 인원표 + 매출 패턴/이벤트 보정
-    return _todo(
-        "estimate_staffing_needs",
-        week_start=week_start,
-        demand_adjustment_pct=demand_adjustment_pct,
-    )
+    try:
+        ctx = E.Context(week_start)
+        needs = E.estimate_needs(ctx, demand_adjustment_pct)
+        busy = sorted({n["date"] for n in needs if n["need"] > n["base"]})
+        return {"status": "ok", "week_start": week_start, "busy_days": busy, "needs": needs}
+    except Exception as exc:  # noqa: BLE001
+        return _error("estimate_staffing_needs", exc)
 
 
 # ---- 작성·검사 도구 -------------------------------------------------------------
 
 
 @tool
-def generate_shift_draft(week_start: str, keep_existing: bool = True) -> dict[str, Any]:
-    """명단·요청·관리자 제약·필요 인원을 반영해 주간 근무표 초안을 만든다.
+def generate_shift_draft(
+    week_start: str,
+    keep_existing: bool = True,
+    demand_adjustment_pct: float = 0.0,
+    as_of: str | None = None,
+) -> dict[str, Any]:
+    """명단·요청·관리자 제약·필요 인원을 반영해 주간 근무표 초안을 만들고 draft_id 를 돌려준다.
 
     keep_existing: True 면 이미 공지된 근무표에서 바뀌어야 하는 칸만 다시 배정 (직원 혼란 최소화).
+    demand_adjustment_pct: 바쁜 주라면 수요 증감(%)을 넣어 인원을 늘린다.
+    as_of: 이벤트 발생 시각(ISO). 주면 그 시각까지 접수된 요청만 반영한다.
+    결과의 unmet_requests 에는 들어줄 수 없는 요청과 이유, 대안(다른 날 휴무·교대 후보)이 있다.
+    초안을 만든 뒤에는 반드시 validate_schedule 로 검사한다.
     """
-    # TODO(기능3): 규칙 기반 배정 또는 OR-Tools 같은 솔버 사용
-    return _todo("generate_shift_draft", week_start=week_start, keep_existing=keep_existing)
+    try:
+        draft = E.generate_draft(week_start, keep_existing, demand_adjustment_pct, as_of)
+        return {
+            "status": "ok",
+            "draft_id": draft["draft_id"],
+            "week_start": week_start,
+            "table": E.to_table(draft),
+            "reflected_requests": draft["reflected_requests"],
+            "unmet_requests": draft["unmet_requests"],
+            "changes_from_published": draft["changes"],
+            "fill_notes": draft["fill_notes"],
+        }
+    except Exception as exc:  # noqa: BLE001
+        return _error("generate_shift_draft", exc)
 
 
 @tool
 def validate_schedule(draft_id: str) -> dict[str, Any]:
-    """근무표 초안을 검사한다: 인원 공백, 주간 근로시간 상한, 휴게시간, 연속 근무,
-    관리자 제약 위반, 반영 못 한 직원 요청."""
-    # TODO(기능3)
-    return _todo("validate_schedule", draft_id=draft_id)
+    """근무표 초안을 검사한다: 인원 공백, 숙련자 부족, 주간 근로시간 상한(법정 52시간·개인 상한),
+    연소자 야간·1일 7시간, 휴무 요청 위반, 근무 가능 시간 위반, 7일 연속 근무, 관리자 제약 위반,
+    반영 못 한 직원 요청. 예상 인건비(주휴수당 포함)와 직원별 주간 시간도 돌려준다.
+    severity=error 가 있으면 공지하면 안 된다."""
+    try:
+        draft = D.load_draft(draft_id)
+        if not draft:
+            return {"status": "not_found", "draft_id": draft_id}
+        return {"status": "ok", "draft_id": draft_id, **E.validate(draft)}
+    except Exception as exc:  # noqa: BLE001
+        return _error("validate_schedule", exc)
 
 
 # ---- 외부 영향 도구 (승인 필요) ---------------------------------------------------
@@ -96,14 +172,55 @@ def validate_schedule(draft_id: str) -> dict[str, Any]:
 
 @tool
 def publish_schedule(draft_id: str, message_to_staff: str = "") -> dict[str, Any]:
-    """근무표를 확정하고 직원들에게 공지한다. 실행 전 사장님 승인이 필요하다."""
-    # TODO(기능3): 단톡방/문자 등 채널 연동, 요청 상태를 applied 로 갱신
-    return _todo("publish_schedule", draft_id=draft_id, message_to_staff=message_to_staff)
+    """근무표를 확정하고 직원들에게 공지한다. 실행 전 사장님 승인이 필요하다.
+
+    검사에서 error 가 있으면 공지하지 않고 blocked 를 돌려준다. 공지되면 반영된 요청은 applied,
+    들어줄 수 없던 요청은 rejected 로 바뀐다. message_to_staff 에는 관리자 제약의 이유나
+    직원 평가를 쓰지 않는다.
+    """
+    try:
+        draft = D.load_draft(draft_id)
+        if not draft:
+            return {"status": "not_found", "draft_id": draft_id}
+        report = E.validate(draft)
+        if not report["ok"]:
+            return {"status": "blocked", "draft_id": draft_id, "issues": report["issues"]}
+        published = {
+            "week_start": draft["week_start"],
+            "status": "published",
+            "published_at": datetime.now().isoformat(timespec="seconds"),
+            "source_draft_id": draft_id,
+            "assignments": draft["assignments"],
+        }
+        path = D.save_published(published)
+        D.set_request_status(draft["reflected_requests"], "applied")
+        rejected = [u["request_id"] for u in draft["unmet_requests"]]
+        if rejected:
+            D.set_request_status(rejected, "rejected", "근무표 공지 시 반영 불가")
+        notice = (
+            message_to_staff.strip() + "\n\n" if message_to_staff.strip() else ""
+        ) + "\n".join(
+            f"- {name}: " + ", ".join(days) for name, days in E.per_staff(published).items()
+        )
+        outbox = D.state_dir() / "outbox" / f"{draft['week_start']}.txt"
+        outbox.parent.mkdir(parents=True, exist_ok=True)
+        outbox.write_text(notice, encoding="utf-8")
+        return {
+            "status": "published",
+            "week_start": draft["week_start"],
+            "saved_to": str(path),
+            "applied_requests": draft["reflected_requests"],
+            "rejected_requests": rejected,
+            "notice": notice,
+        }
+    except Exception as exc:  # noqa: BLE001
+        return _error("publish_schedule", exc)
 
 
 TOOLS = [
     load_staff_roster,
     load_staff_requests,
+    get_staff_request,
     load_manager_constraints,
     load_current_schedule,
     estimate_staffing_needs,
