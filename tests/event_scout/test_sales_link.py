@@ -13,12 +13,25 @@ ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = Path(__file__).parent / "fixtures" / "sales_channels.csv"
 
 
-def test_reads_sales_ordering_example_as_is():
-    """기능 1 의 현재 예제(date,menu,qty,unit_price,amount, 채널 없음)를 그대로 읽는다."""
-    s = SalesHistory.load(str(ROOT / "data/examples/sales_ordering/sales.csv"))
-    assert s is not None and len(s.days) >= 1
-    assert not s.has_channel and s.channel_mix() is None
-    assert s.top_menus(1)
+def test_reads_sales_ordering_example_whatever_its_format():
+    """기능 1 의 예제 매출을 읽을 수 있어야 한다. 형식(채널 열 유무 등)은 기능 1 이 바꿀 수 있으니 가정하지 않는다."""
+    s = SalesHistory.load(str(ROOT / "data/examples/sales_ordering/sales*.csv"))
+    assert s is not None and len(s.days) >= 1, (
+        "기능 1 매출 파일에서 날짜·금액 열을 못 찾음 → sales_link._ALIASES 확인"
+    )
+    summary = s.summary()
+    assert summary["avg_daily_sales"] > 0
+    mix = s.channel_mix()
+    assert mix is None or abs(mix["delivery"] + mix["dine_in"] - 1) < 0.01
+
+
+def test_no_channel_column_is_fine(tmp_path):
+    f = tmp_path / "s.csv"
+    f.write_text(
+        "date,menu,qty,unit_price,amount\n2026-12-14,후라이드,38,20000,760000\n", encoding="utf-8"
+    )
+    s = SalesHistory.load(str(f))
+    assert not s.has_channel and s.channel_mix() is None and s.top_menus(1) == ["후라이드"]
 
 
 def test_korean_headers_channels_and_qty_price(tmp_path):
