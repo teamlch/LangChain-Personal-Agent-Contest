@@ -7,11 +7,16 @@ CLI(터미널에서 바로 묻기)와 웹 API(화면에서 승인 버튼)가 같
     while pending:
         pending = run.resume(decisions)
     record = run.record()
+
+에이전트가 끝나면 각 기능의 followups(실행 시작 시각)를 확인해, 남은 후속 조치(예: 아직 안 알린 새 일정)가
+있으면 그것도 같은 방식으로 승인을 받는다. 승인 판단은 모델이 아니라 사장님이 한다.
 """
 
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Any
 
 from langchain_core.messages import AIMessage
@@ -19,6 +24,7 @@ from langgraph.types import Command
 
 from restaurant_agent.core.agent import NO_ACTION_MARKER
 from restaurant_agent.core.events import Event
+from restaurant_agent.core.feature import Feature, Followup, discover_features
 from restaurant_agent.core.runlog import RunRecord
 
 APPROVE = {"type": "approve"}
@@ -29,9 +35,13 @@ def reject(message: str = "사장님이 승인을 거절했습니다.") -> dict[
 
 
 class EventRun:
-    def __init__(self, agent, event: Event) -> None:
+    def __init__(self, agent, event: Event, features: Sequence[Feature] | None = None) -> None:
         self.agent = agent
         self.event = event
+        self.features = list(features) if features is not None else discover_features()
+        self.started_at = datetime.now(UTC)
+        self._followups: list[Followup] = []
+        self._followups_checked = False
         self.thread_id = f"{event.id}-{uuid.uuid4().hex[:8]}"
         self.config = {
             "configurable": {"thread_id": self.thread_id},
@@ -57,6 +67,12 @@ class EventRun:
             {"action": r, "decision": d} for r, d in zip(self.pending, decisions, strict=True)
         )
         self.pending = []
+        if self._followups:
+            followups, self._followups = self._followups, []
+            for f, d in zip(followups, decisions, strict=True):
+                if d["type"] == "approve":
+                    f.execute()
+            return None
         return self._step(self.agent.invoke(Command(resume={"decisions": decisions}), self.config))
 
     def _step(self, result: dict[str, Any]) -> list[dict[str, Any]] | None:
@@ -65,7 +81,22 @@ class EventRun:
         if interrupts:
             self.pending = list(interrupts[0].value["action_requests"])
             return self.pending
-        return None
+        return self._check_followups()
+
+    def _check_followups(self) -> list[dict[str, Any]] | None:
+        if self._followups_checked:
+            return None
+        self._followups_checked = True
+        self._followups = [
+            f
+            for feature in self.features
+            if feature.followups
+            for f in feature.followups(self.started_at)
+        ]
+        if not self._followups:
+            return None
+        self.pending = [f.request() for f in self._followups]
+        return self.pending
 
     def record(self) -> RunRecord:
         messages = (self._result or {}).get("messages", [])

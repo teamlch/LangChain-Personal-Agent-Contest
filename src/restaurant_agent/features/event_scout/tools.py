@@ -363,10 +363,15 @@ def list_notified_events(days: int = 14) -> dict[str, Any]:
 
 @tool
 def send_owner_alert(title: str, body: str, event_ids: list[str]) -> dict[str, Any]:
-    """사장님께 이벤트 알림을 보낸다. 실행 전 승인이 필요하다.
+    """사장님께 이벤트 알림을 보낸다.
 
+    호출하면 시스템이 사장님께 승인을 요청하고, 승인되면 보내진다 (승인은 당신이 따로 받을 필요 없음).
     event_ids: 이 알림이 다루는 캘린더 일정 id (알림 이력에 기록되어 중복 알림을 막는다).
     """
+    return deliver_alert(title, body, event_ids)
+
+
+def deliver_alert(title: str, body: str, event_ids: list[str]) -> dict[str, Any]:
     # TODO(기능2): 카카오톡/슬랙/문자 등 실제 채널. 지금은 runs/alerts.jsonl 에 기록.
     settings = Settings.load()
     settings.runs_dir.mkdir(parents=True, exist_ok=True)
@@ -379,7 +384,72 @@ def send_owner_alert(title: str, body: str, event_ids: list[str]) -> dict[str, A
     with (settings.runs_dir / "alerts.jsonl").open("a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
     get_store().mark_notified(event_ids)
-    return {"status": "sent", "channel": "runs/alerts.jsonl", "event_ids": event_ids}
+    return {
+        "status": "sent",
+        "note": "사장님이 승인해서 보냈습니다. 같은 일정을 다시 알리지 마세요.",
+        "channel": "runs/alerts.jsonl",
+        "event_ids": event_ids,
+    }
+
+
+# ---- 실행 후 알림 보장 (core.runner 가 부름) ----------------------------------------
+
+_STATUS_NOTE = {"tentative": " (잠정)", "changed": " (변경)", "cancelled": " (취소)"}
+_WEEKDAYS = "월화수목금토일"
+
+
+def _alert_line(e: CalendarEvent) -> str:
+    when = f"{e.start:%m/%d}({_WEEKDAYS[e.start.weekday()]})"
+    if not e.all_day and (e.start.hour or e.start.minute):
+        when += f" {e.start:%H:%M}"
+
+    def p(v: float) -> str:
+        return "평시" if not v else f"{v:+.0f}%"
+
+    impact = (
+        "영업 영향 없음"
+        if e.status == "cancelled"
+        else f"배달 {p(e.delivery_impact_pct)}, 내방 {p(e.dine_in_impact_pct)}"
+    )
+    tip = f" — {e.prep_notes[0]}" if e.prep_notes and e.status != "cancelled" else ""
+    return f"- {when} {e.title}{_STATUS_NOTE.get(e.status, '')}: {impact}{tip}"
+
+
+def pending_alerts(since: datetime) -> list:
+    """이번 실행(since 이후)에 새로 기록·변경됐는데 아직 안 알린 일정을 알림 1건으로 묶는다.
+
+    모델이 send_owner_alert 를 부르지 않고 끝나도, 알릴 일정이 있으면 사장님 승인 요청이 꼭 뜬다.
+    거절하면 다시 묻지 않는다 (그 일정이 또 바뀌면 그때 다시).
+    """
+    from restaurant_agent.core.feature import Followup
+
+    today = _today()
+    events = [
+        e
+        for e in get_store().query(start=today, include_cancelled=True)
+        if e.created_by == "event_scout"
+        and e.updated_at is not None
+        and e.updated_at >= since
+        and (e.notified_at is None or e.notified_at < e.updated_at)
+        # 취소는 이미 알렸던 일정만 (알린 적 없는 일정의 취소는 사장님께 의미 없음)
+        and (e.status != "cancelled" or e.notified_at is not None)
+    ]
+    if not events:
+        return []
+    events.sort(key=lambda e: e.start)
+    ids = [e.id for e in events]
+    title = f"매출 영향 일정 {len(events)}건" + (
+        " (변경 포함)" if any(e.status in ("changed", "cancelled") for e in events) else ""
+    )
+    body = "\n".join(_alert_line(e) for e in events)
+    return [
+        Followup(
+            name="send_owner_alert",
+            args={"title": title, "body": body, "event_ids": ids},
+            description="이번 스캔에서 새로 찾았거나 바뀐 일정을 사장님께 알립니다.",
+            execute=lambda: deliver_alert(title, body, ids),
+        )
+    ]
 
 
 TOOLS = [

@@ -21,6 +21,8 @@
 4. **캘린더**: 연관 있는 일정만 공용 캘린더(`core/calendar.py`)에 기록한다. 다시 기록하면 바뀐 것(날짜·장소·상태·영향)이
    변동 내역으로 남는다. 다른 기능은 `get_calendar_events`, `get_daily_demand_adjustment` 로 읽는다.
 5. **알림**: 새 일정이나 변동된 일정 중 아직 안 알린 것만 묶어서 알린다 (승인 필요).
+   모델이 `send_owner_alert` 를 부르지 않고 끝나도, 실행이 끝나면 `pending_alerts()`(core `Feature.followups`)가
+   이번 실행에서 기록·변경된 미알림 일정을 모아 사장님 승인을 요청한다. 거절한 일정은 다시 바뀌기 전까지 묻지 않는다.
 
 ## 검색 백엔드 (`search/`)
 

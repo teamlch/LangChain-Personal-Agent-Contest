@@ -11,12 +11,30 @@ import importlib
 import pkgutil
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from deepagents import SubAgent
 from langchain_core.tools import BaseTool
 
 from restaurant_agent.core.profile import OwnerProfile
+
+
+@dataclass(frozen=True)
+class Followup:
+    """실행이 끝난 뒤 코드가 확인해서 사장님 승인을 받는 후속 조치 (예: 새 일정 알림).
+
+    모델이 깜빡하거나 망설여도 꼭 해야 하는 일은 여기로 보장한다. 승인 요청은 실행 중 승인과 같은
+    모양({name, args, description})으로 CLI·화면에 뜨고, 승인되면 execute() 를 부른다.
+    """
+
+    name: str
+    args: dict[str, Any]
+    description: str
+    execute: Callable[[], Any]
+
+    def request(self) -> dict[str, Any]:
+        return {"name": self.name, "args": self.args, "description": self.description}
 
 
 @dataclass(frozen=True)
@@ -34,6 +52,9 @@ class Feature:
 
     approval_required: Sequence[str] = field(default_factory=tuple)
     """외부에 영향을 주는 도구 이름. 실행 전 사장님 승인을 받는다 (대회 '통제' 요건)."""
+
+    followups: Callable[[datetime], Sequence[Followup]] | None = None
+    """실행 시작 시각을 받아, 이번 실행으로 생긴 '꼭 해야 할 후속 조치'를 돌려준다 (없으면 빈 목록)."""
 
     def to_subagent(self, profile: OwnerProfile) -> SubAgent:
         spec: SubAgent = {

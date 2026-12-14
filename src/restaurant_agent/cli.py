@@ -114,7 +114,14 @@ def cmd_store(args: argparse.Namespace) -> None:
 def cmd_serve(args: argparse.Namespace) -> None:
     import uvicorn
 
-    uvicorn.run("restaurant_agent.web.api:app", host=args.host, port=args.port, reload=args.reload)
+    # 화면(Next.js) 프록시가 연결을 재사용하므로 keep-alive 를 넉넉히 (짧으면 ECONNRESET 이 간헐적으로 남)
+    uvicorn.run(
+        "restaurant_agent.web.api:app",
+        host=args.host,
+        port=args.port,
+        reload=args.reload,
+        timeout_keep_alive=75,
+    )
 
 
 def main() -> None:

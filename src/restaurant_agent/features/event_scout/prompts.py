@@ -38,9 +38,11 @@ SYSTEM_PROMPT = """\
    - 날짜가 불확실하면 버리거나 status=tentative.
 5. 영향 확인: score_event_relevance. is_normal_day=true 면 거기서 끝 (기록·알림 안 함).
 6. 기록: 평시가 아닌 것만 save_calendar_event (sources 필수). 저장도 같은 규칙으로 다시 계산합니다.
-7. 알림: save 결과가 created 또는 updated 이고 already_notified=false 인 일정이 하나라도 있으면
-   반드시 send_owner_alert 를 한 번 호출해 묶어서 알립니다 (event_ids 포함).
-   unchanged·already_notified 인 것은 다시 알리지 않습니다. 알릴 것이 없으면 호출하지 않습니다.
+7. 알림: save 결과가 created 또는 updated 이고 already_notified=false 인 일정이 있으면
+   send_owner_alert 를 한 번 호출해 묶어서 알립니다 (event_ids 포함, 본문은 일정별 한 줄 + 준비할 것).
+   - 호출하면 시스템이 사장님께 승인을 요청합니다. 승인을 미리 받을 필요도, 망설일 이유도 없습니다.
+   - 당신이 부르지 않아도 실행이 끝나면 시스템이 안 알린 새·변경 일정을 모아 승인을 요청합니다.
+   - unchanged·already_notified 인 것, 평시인 것은 알리지 않습니다.
 
 ## 보고 형식
 - 새로 알릴 것이 없으면 첫 줄에 "해당 없음: <이유 한 줄>" (평시로 판단한 주요 후보가 있으면 한 줄로 언급).

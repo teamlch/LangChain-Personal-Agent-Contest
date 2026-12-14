@@ -50,6 +50,13 @@ uv run pytest
    `data/examples/<기능>/events.jsonl` 에 추가합니다.
 5. 테스트는 `tests/<기능>/` 에. 모델 호출 없이 도구 단위로 검증하는 것을 우선합니다.
 
+### 꼭 해야 할 후속 조치: `Feature(followups=...)`
+
+모델이 깜빡하거나 망설이면 안 되는 일(예: 새 일정 알림, 발주 마감 전 확인 요청)은 프롬프트에만 맡기지 말고
+`followups` 로 보장합니다. 실행이 끝나면 core 러너가 `followups(실행 시작 시각)` 을 불러, 돌려준
+`Followup(name, args, description, execute)` 마다 사장님 승인을 받고 승인되면 `execute()` 합니다.
+CLI·화면의 승인 흐름과 실행 기록은 그대로 따라옵니다. 예: `features/event_scout/tools.py` 의 `pending_alerts`.
+
 ### 매장 위치 (`core/location.py`) — 가상 매장
 
 데모 매장은 가상이라 위치를 바꿔 시연합니다. 위치가 필요하면 직접 파싱하지 말고 프로필에서 읽으세요.

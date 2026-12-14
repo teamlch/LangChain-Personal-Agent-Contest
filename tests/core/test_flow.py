@@ -87,3 +87,31 @@ def test_final_answer_from_content_blocks(profile, order_event):
     record = run_event(build_agent(profile, model=model), order_event, auto_approve="y")
     assert record.final_answer == "[NO_ACTION] 중복"
     assert record.outcome == "no_action"
+
+
+def test_followup_asks_approval_after_agent_finishes(profile, order_event):
+    """모델이 알림 도구를 안 불러도, 기능의 followups 가 있으면 끝난 뒤 승인 요청이 뜬다."""
+    from restaurant_agent.core.feature import Feature, Followup
+    from restaurant_agent.core.runner import APPROVE, EventRun, reject
+
+    sent = []
+
+    def followups(since):
+        return (
+            []
+            if sent
+            else [Followup("send_owner_alert", {"title": "t"}, "알림", lambda: sent.append(1))]
+        )
+
+    feature = Feature("fake", "가짜", [], lambda p: "", followups=followups)
+    model = ScriptedModel(messages=iter([AIMessage(content="일정 2건 기록")]))
+    for decision, expected_sent, outcome in [(reject(), [], "rejected"), (APPROVE, [1], "acted")]:
+        run = EventRun(
+            build_agent(profile, model=model, features=[]), order_event, features=[feature]
+        )
+        model.messages = iter([AIMessage(content="일정 2건 기록")])
+        pending = run.start()
+        assert [p["name"] for p in pending] == ["send_owner_alert"]
+        assert run.resume([decision]) is None
+        assert sent == expected_sent
+        assert run.record().outcome == outcome

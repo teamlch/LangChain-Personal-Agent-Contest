@@ -1,6 +1,7 @@
 """기능 2 도구 테스트: 검색은 가짜 제공자, 캘린더·실행 기록은 임시 폴더."""
 
 import dataclasses
+from datetime import UTC
 
 import pytest
 
@@ -122,3 +123,31 @@ def test_bad_values_return_error_instead_of_crashing(env):
     assert "error" in T.score_event_relevance.invoke(
         {"title": "x", "kind": "spaceship_launch", "start": "2026-12-20"}
     )
+
+
+def test_pending_alerts_cover_new_and_changed_events_once(env):
+    from datetime import datetime, timedelta
+
+    since = datetime.now(UTC) - timedelta(seconds=1)
+    args = dict(
+        title="한국 vs 일본 A매치",
+        kind="national_team_match",
+        start="2026-12-20T20:00",
+        sources=["https://a.example"],
+        location="TV 중계",
+    )
+    saved = T.save_calendar_event.invoke(args)
+    [followup] = T.pending_alerts(since)
+    assert followup.name == "send_owner_alert" and followup.args["event_ids"] == [saved["event_id"]]
+    assert "배달 +28%" in followup.args["body"]
+
+    followup.execute()
+    assert T.pending_alerts(since) == []  # 알렸으면 다시 묻지 않음
+
+    # 이전 실행에서 기록된 일정은 대상 아님
+    later = datetime.now(UTC)
+    assert T.pending_alerts(later) == []
+    # 날짜가 바뀌면 다시 알림 대상
+    T.save_calendar_event.invoke({**args, "start": "2026-12-21T20:00"})
+    [changed] = T.pending_alerts(later)
+    assert "(변경)" in changed.args["body"]
