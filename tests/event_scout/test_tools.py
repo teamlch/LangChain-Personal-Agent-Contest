@@ -61,15 +61,15 @@ def test_search_upcoming_events_keeps_in_window(env):
 def test_save_change_and_alert_flow(env):
     args = dict(
         title="한국 vs 일본 A매치",
-        category="sports",
+        kind="national_team_match",
         start="2026-12-20T20:00",
         sources=["https://a.example"],
-        demand_impact_pct=30,
-        relevance_score=1.0,
-        location="전국 중계",
+        location="TV 중계",
     )
     first = T.save_calendar_event.invoke(args)
     assert first["action"] == "created"
+    # 영향은 도구가 규칙으로 계산 (예제 프로필: 보수적 ×0.8)
+    assert first["delivery_impact_pct"] == 28 and first["dine_in_impact_pct"] == 20
     assert T.save_calendar_event.invoke(args)["action"] == "unchanged"
 
     T.send_owner_alert.invoke({"title": "경기", "body": "준비", "event_ids": [first["event_id"]]})
@@ -82,34 +82,43 @@ def test_save_change_and_alert_flow(env):
     assert len(T.list_calendar_changes.invoke({"days": 1})["changed"]) == 1
 
 
+def test_normal_day_events_are_not_saved(env):
+    out = T.save_calendar_event.invoke(
+        {
+            "title": "뮤지컬 공연",
+            "kind": "musical_classical",
+            "start": "2026-12-19T19:30",
+            "location": "마포아트센터, 서울 마포구",
+            "sources": ["https://m.example"],
+        }
+    )
+    assert out["action"] == "skipped_normal_day"
+    assert T.get_store().query() == []
+
+
 def test_score_tool_uses_profile(env):
     out = T.score_event_relevance.invoke(
         {
             "title": "A매치",
-            "category": "sports",
+            "kind": "national_team_match",
             "start": "2026-12-20T20:00",
-            "location": "전국 중계",
+            "location": "TV 중계",
         }
     )
-    # 예제 프로필은 risk_tolerance=보수적 → 30 × 0.8
-    assert out["should_notify"] and out["demand_impact_pct"] == 24
+    # 예제 프로필: risk_tolerance=보수적 → ×0.8, channel_mix 배달 0.6 / 내방 0.4
+    assert out["should_notify"]
+    assert (out["delivery_impact_pct"], out["dine_in_impact_pct"]) == (28, 20)
+    assert out["demand_impact_pct"] == round(0.6 * 28 + 0.4 * 20)
 
 
 def test_bad_values_return_error_instead_of_crashing(env):
     bad = T.save_calendar_event.invoke(
-        {
-            "title": "x",
-            "category": "concert",  # 없는 카테고리
-            "start": "2026-12-20T20:00",
-            "sources": [],
-            "demand_impact_pct": 10,
-            "relevance_score": 0.5,
-        }
+        {"title": "x", "kind": "spaceship_launch", "start": "2026-12-20T20:00", "sources": []}
     )
     assert "error" in bad
     assert "error" in T.score_event_relevance.invoke(
-        {"title": "x", "category": "sports", "start": "내일"}
+        {"title": "x", "kind": "national_team_match", "start": "내일"}
     )
     assert "error" in T.score_event_relevance.invoke(
-        {"title": "x", "category": "concert", "start": "2026-12-20"}
+        {"title": "x", "kind": "spaceship_launch", "start": "2026-12-20"}
     )

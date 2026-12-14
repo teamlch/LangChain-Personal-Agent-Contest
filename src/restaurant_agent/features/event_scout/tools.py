@@ -93,8 +93,9 @@ def web_search(
 def search_upcoming_events(category: str, days_ahead: int | None = None) -> dict[str, Any]:
     """매장 프로필(지역·업종·메뉴)로 검색어를 만들어 앞으로 days_ahead 일 안의 이벤트 후보를 찾는다.
 
-    category: sports(경기) / festival(축제·공연·행사) / holiday(공휴일) /
-              local_change(도로 통제·공사·행사 취소 등 변동) / hype(유행·화제)
+    category: sports(국가대표·결승 중계) / concert(대형 콘서트·생중계) /
+              game(던파·메이플·파판 페스티벌, e스포츠 결승) / venue(매장 근처 경기장·공연장 일정) /
+              local(동네 축제·행사) / holiday(공휴일) / local_change(도로 통제·공사·취소) / hype(유행·화제)
     결과의 date_hints/time_hints 는 본문에서 뽑은 날짜·시각 단서. 기간 밖 날짜만 있는 결과는 제외된다.
     후보는 검색 결과일 뿐이니, 날짜·장소가 근거에서 확인되는 것만 이벤트로 정리할 것.
     """
@@ -174,41 +175,75 @@ def read_page(url: str, max_chars: int = 4000) -> dict[str, Any]:
 # ---- 분석 ---------------------------------------------------------------------
 
 
+def _score(
+    title: str,
+    kind: str,
+    start: str,
+    location: str,
+    end: str | None,
+    all_day: bool,
+    has_broadcast: bool | None,
+    expected_attendance: int | None,
+    hype_score: float | None,
+    source_count: int,
+) -> relevance.Relevance:
+    if kind not in relevance.KINDS:
+        raise ValueError(f"kind 는 {list(relevance.KINDS)} 중 하나")
+    return relevance.score_event(
+        _profile(),
+        title=title,
+        kind=kind,
+        start=_parse_dt(start),
+        end=_parse_dt(end) if end else None,
+        today=_today(),
+        location=location,
+        all_day=all_day,
+        has_broadcast=has_broadcast,
+        expected_attendance=expected_attendance,
+        hype_score=hype_score,
+        source_count=source_count,
+    )
+
+
 @tool
 def score_event_relevance(
     title: str,
-    category: str,
+    kind: str,
     start: str,
     location: str = "",
     end: str | None = None,
     all_day: bool = False,
+    has_broadcast: bool | None = None,
+    expected_attendance: int | None = None,
     hype_score: float | None = None,
     source_count: int = 1,
 ) -> dict[str, Any]:
-    """이벤트가 이 매장에 얼마나 중요한지 점수(0~1)와 예상 수요 증감(%)을 계산한다.
+    """이벤트가 이 매장의 배달·내방에 주는 영향(%)을 계산한다 (규칙 기반, 근거 포함).
 
-    start/end: ISO 형식 (예: 2026-12-20T20:00). 업종 친화도·거리·영업시간·남은 날짜·사장님 성향을 반영.
-    should_notify=False 면 알리지 말 것. reasons 는 근거로 그대로 보고에 써도 된다.
+    kind: 세부 종류 — national_team_match / pro_sports_postseason / pro_sports_game / esports_final /
+          game_festival / kpop_concert / concert / musical_classical / exhibition_program /
+          local_festival / public_holiday / weather_rain_snow / road_closure / menu_hype / other
+    location: 행사장 (현장 효과는 매장 근처일 때만). start/end: ISO (예: 2026-12-20T20:00)
+    has_broadcast: TV·온라인 생중계가 확인되면 true, 없으면 false, 모르면 생략(종류 기본값)
+    expected_attendance: 관객 수를 알면 (모르면 생략)
+    결과: delivery_impact_pct(배달), dine_in_impact_pct(내방), demand_impact_pct(매출 비중 가중 합계),
+          is_normal_day=true 면 평시와 같음 → 기록·알림하지 않음.
     """
-    if category not in relevance.BASE_IMPACT:
-        return {"error": f"category 는 {sorted(relevance.BASE_IMPACT)} 중 하나"}
     try:
-        start_dt, end_dt = _parse_dt(start), (_parse_dt(end) if end else None)
+        return _score(
+            title,
+            kind,
+            start,
+            location,
+            end,
+            all_day,
+            has_broadcast,
+            expected_attendance,
+            hype_score,
+            source_count,
+        ).to_dict()
     except ValueError as exc:
-        return {"error": f"start/end 는 ISO 형식(예: 2026-12-20T20:00): {exc}"}
-    result = relevance.score_event(
-        _profile(),
-        title=title,
-        category=category,
-        start=start_dt,
-        end=end_dt,
-        today=_today(),
-        location=location,
-        all_day=all_day,
-        hype_score=hype_score,
-        source_count=source_count,
-    )
-    return result.to_dict()
+        return {"error": str(exc)}
 
 
 # ---- 캘린더 쓰기 ----------------------------------------------------------------
@@ -217,50 +252,73 @@ def score_event_relevance(
 @tool
 def save_calendar_event(
     title: str,
-    category: str,
+    kind: str,
     start: str,
     sources: list[str],
-    demand_impact_pct: float,
-    relevance_score: float,
+    location: str = "",
     end: str | None = None,
     all_day: bool = False,
-    location: str = "",
-    peak_hours: str = "",
-    confidence: float = 0.5,
-    reasons: list[str] | None = None,
+    has_broadcast: bool | None = None,
+    expected_attendance: int | None = None,
+    hype_score: float | None = None,
     prep_notes: list[str] | None = None,
     status: str = "scheduled",
 ) -> dict[str, Any]:
-    """공용 캘린더에 일정을 기록한다 (다른 기능이 발주·근무표에 사용).
+    """공용 캘린더에 일정을 기록한다 (발주·근무표 담당이 배달/내방 영향을 그대로 씀).
 
-    같은 제목·카테고리는 같은 일정으로 보고 갱신하며, 바뀐 필드(날짜·장소·상태·영향)는 변동 내역에 남는다.
-    status: scheduled / tentative(미확정) / changed / cancelled
-    반환 action: created(새 일정) / updated(변동 있음) / unchanged(이미 알고 있음 → 다시 알릴 필요 없음)
+    영향(%)은 이 도구가 score_event_relevance 와 같은 규칙으로 직접 계산해 저장한다 (입력받지 않음).
+    평시와 같은 행사(is_normal_day)는 기록하지 않는다 — 단, 이미 캘린더에 있는 일정의 변경·취소는 기록.
+    같은 제목·종류는 같은 일정으로 보고 갱신하며, 바뀐 필드는 변동 내역에 남는다.
+    sources: 근거 URL (최소 1개). status: scheduled / tentative(미확정) / changed / cancelled
+    반환 action: created / updated(변동) / unchanged(이미 앎 → 다시 알리지 않음) / skipped_normal_day
     """
     try:
+        r = _score(
+            title,
+            kind,
+            start,
+            location,
+            end,
+            all_day,
+            has_broadcast,
+            expected_attendance,
+            hype_score,
+            len(sources) or 1,
+        )
         event = _build_event(
             title=title,
-            category=category,
+            category=r.category,
+            kind=r.kind,
             start=start,
             end=end,
             all_day=all_day,
             location=location,
-            demand_impact_pct=demand_impact_pct,
-            peak_hours=peak_hours,
-            confidence=confidence,
-            relevance_score=relevance_score,
-            reasons=reasons or [],
-            prep_notes=prep_notes or [],
+            demand_impact_pct=r.demand_impact_pct,
+            delivery_impact_pct=r.delivery_impact_pct,
+            dine_in_impact_pct=r.dine_in_impact_pct,
+            peak_hours=r.peak_hours,
+            confidence=r.confidence,
+            relevance_score=r.score,
+            reasons=r.reasons,
+            prep_notes=(prep_notes or []) or r.prep_hints,
             sources=sources,
             status=status,
         )
     except (ValueError, ValidationError) as exc:
         # 잘못된 값 하나로 실행 전체가 멈추지 않게, 에이전트가 고쳐서 다시 부르도록 돌려준다
         return {"error": f"저장 실패, 값을 고쳐 다시 호출: {exc}"[:500]}
-    result = get_store().upsert(event)
+
+    store = get_store()
+    known = store.get(event.id) is not None
+    if r.is_normal_day and not known and status != "cancelled":
+        return {"action": "skipped_normal_day", "reasons": r.reasons}
+    result = store.upsert(event)
     return {
         "action": result.action,
         "event_id": result.event.id,
+        "delivery_impact_pct": r.delivery_impact_pct,
+        "dine_in_impact_pct": r.dine_in_impact_pct,
+        "demand_impact_pct": r.demand_impact_pct,
         "changes": [c.model_dump(mode="json") for c in result.changes],
         "already_notified": result.event.notified_at is not None,
     }

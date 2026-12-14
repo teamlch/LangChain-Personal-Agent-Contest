@@ -1,13 +1,24 @@
-"""이벤트 ↔ 매장 연관성 점수와 예상 수요 영향.
+"""이벤트가 이 매장의 '배달'과 '내방(홀·포장)'에 주는 영향.
 
-같은 이벤트라도 사장님 프로필(업종·위치·영업시간·성향)에 따라 결과가 달라진다 (개인화).
-LLM 이 감으로 정하지 않도록 규칙으로 계산하고, 근거(reasons)를 함께 돌려준다.
+같은 행사라도 영향이 오는 길이 다르다.
+- 현장 효과: 관객이 매장 근처에 모이면 공연·경기 전후 내방·포장이 는다. 대신 교통 통제로 배달은 준다.
+  → 행사장이 멀면 0 (지방 콘서트는 상암 매장에 현장 효과 없음).
+- 중계 효과: TV·온라인 생중계를 집에서 보면 배달이, 호프집에서 함께 보면 내방이 는다.
+  → 지역 무관. 생중계가 있을 때만.
+- 생활 효과: 공휴일·비·눈처럼 지역 전체의 외출 패턴이 바뀐다.
 
-사용하는 프로필 preferences (없으면 기본값):
-  business_hours   "16:00-24:00"  영업시간. 이벤트 시각이 안 맞으면 영향 감소
-  scan_days_ahead  7              며칠 앞까지 볼지
-  min_relevance    0.4            이 점수 미만이면 알리지 않음
-  risk_tolerance   "보수적"/"보통"/"공격적"  예상 증감 폭 조정
+그리고 관객층이 이 업종을 먹느냐(관객 친화도), 행사 시간이 영업시간과 겹치느냐를 곱한다.
+뮤지컬·전시처럼 자극적이지 않은 행사는 영향이 작게 나오고, 기준(min_impact_pct) 미만이면 '평시'로 본다.
+
+LLM 이 감으로 정하지 않도록 규칙으로 계산하고 근거(reasons)를 함께 돌려준다.
+
+프로필 preferences (없으면 기본값)
+  channel_mix      {"delivery": 0.6, "dine_in": 0.4}  매출 중 배달/내방 비중
+  nearby_venues    ["서울월드컵경기장", ...]           매장 근처 경기장·공연장 (현장 효과 판단)
+  business_hours   "16:00-24:00"
+  scan_days_ahead  7
+  min_impact_pct   10     배달·내방 둘 다 이 값 미만이면 평시
+  risk_tolerance   "보수적"(×0.8) / "보통" / "공격적"(×1.2)
 """
 
 from __future__ import annotations
@@ -18,46 +29,169 @@ from datetime import date, datetime, time, timedelta
 from restaurant_agent.core.profile import OwnerProfile
 from restaurant_agent.features.event_scout.discovery import Region
 
-# 카테고리별 기본 수요 영향(%) — 업종 친화도 1.0, 같은 동네, 영업시간 안일 때
-BASE_IMPACT = {
-    "sports": 30.0,
-    "festival": 20.0,
-    "holiday": 15.0,
-    "weather": 10.0,
-    "hype": 40.0,
-    "local_change": -15.0,  # 도로 통제·공사는 보통 손님을 줄인다
-    "other": 10.0,
+
+@dataclass(frozen=True)
+class Kind:
+    category: str
+    audience: str
+    desc: str
+    venue_dine_in: float = 0.0  # 현장 관객(1만 명 안팎)이 매장 근처일 때 내방 증감 %
+    venue_delivery: float = 0.0  # 현장 근처 배달 증감 % (교통 통제 등)
+    broadcast_delivery: float = 0.0  # 생중계를 집에서 볼 때 배달 증감 %
+    broadcast_dine_in: float = 0.0  # 생중계를 매장에서 함께 볼 때 내방 증감 % (호프·펍)
+    home_delivery: float = 0.0  # 지역 전체 '집에 있음' 효과 → 배달
+    away_dine_in: float = 0.0  # 지역 전체 외출 변화 → 내방
+    broadcast_default: bool = False
+    crowd_default: int = 10_000
+
+
+KINDS: dict[str, Kind] = {
+    "national_team_match": Kind(
+        "sports",
+        "sports",
+        "국가대표 경기 (축구 A매치, WBC, 올림픽 결승 등)",
+        venue_dine_in=30,
+        venue_delivery=-5,
+        broadcast_delivery=35,
+        broadcast_dine_in=25,
+        broadcast_default=True,
+        crowd_default=40_000,
+    ),
+    "pro_sports_postseason": Kind(
+        "sports",
+        "sports",
+        "프로 포스트시즌·결승 (한국시리즈, 챔피언결정전)",
+        venue_dine_in=25,
+        venue_delivery=-5,
+        broadcast_delivery=15,
+        broadcast_dine_in=12,
+        broadcast_default=True,
+        crowd_default=20_000,
+    ),
+    "pro_sports_game": Kind(
+        "sports",
+        "sports",
+        "프로 정규시즌 경기 (중계 효과는 작음)",
+        venue_dine_in=20,
+        venue_delivery=-3,
+        broadcast_delivery=5,
+        broadcast_dine_in=5,
+        crowd_default=10_000,
+    ),
+    "esports_final": Kind(
+        "game",
+        "gamers",
+        "e스포츠 결승 (롤드컵, LCK 결승 등)",
+        venue_dine_in=15,
+        venue_delivery=-3,
+        broadcast_delivery=25,
+        broadcast_dine_in=10,
+        broadcast_default=True,
+        crowd_default=10_000,
+    ),
+    "game_festival": Kind(
+        "game",
+        "gamers",
+        "게임 팬 페스티벌 (던파·메이플·파판 페스티벌 등, 보통 온라인 생중계 병행)",
+        venue_dine_in=25,
+        venue_delivery=-5,
+        broadcast_delivery=15,
+        broadcast_default=True,
+        crowd_default=10_000,
+    ),
+    "kpop_concert": Kind(
+        "concert",
+        "fans",
+        "대형 K-POP 콘서트 (현장 관객 수만 명)",
+        venue_dine_in=40,
+        venue_delivery=-8,
+        broadcast_delivery=5,
+        crowd_default=40_000,
+    ),
+    "concert": Kind(
+        "concert",
+        "fans",
+        "일반 콘서트·페스티벌 공연",
+        venue_dine_in=15,
+        venue_delivery=-3,
+        crowd_default=3_000,
+    ),
+    "musical_classical": Kind(
+        "performance",
+        "culture",
+        "뮤지컬·연극·클래식·발레 (관객층이 다르고 공연 중엔 못 먹음)",
+        venue_dine_in=5,
+        crowd_default=1_000,
+    ),
+    "exhibition_program": Kind(
+        "other",
+        "culture",
+        "전시·체험·강좌·소규모 프로그램 (평시와 같음)",
+        venue_dine_in=2,
+        crowd_default=300,
+    ),
+    "local_festival": Kind(
+        "festival",
+        "locals",
+        "지역 축제·불꽃놀이·마라톤 등 현장 인파 행사",
+        venue_dine_in=20,
+        venue_delivery=-5,
+        crowd_default=10_000,
+    ),
+    "public_holiday": Kind(
+        "holiday",
+        "general",
+        "공휴일·연휴 (집에서 모임 → 배달)",
+        home_delivery=20,
+        away_dine_in=0,
+    ),
+    "weather_rain_snow": Kind(
+        "weather",
+        "general",
+        "비·눈 (외출 감소 → 배달 증가, 내방 감소)",
+        home_delivery=15,
+        away_dine_in=-15,
+    ),
+    "road_closure": Kind(
+        "local_change",
+        "general",
+        "매장 근처 도로 통제·공사",
+        venue_dine_in=-15,
+        venue_delivery=-10,
+        crowd_default=3_000,
+    ),
+    "menu_hype": Kind("hype", "general", "매장·대표 메뉴가 SNS·검색에서 화제 (hype_score 로 계산)"),
+    "other": Kind("other", "general", "기타", venue_dine_in=5, crowd_default=1_000),
 }
 
-# 업종 키워드 → 카테고리별 친화도 (0~1)
-AFFINITY_TABLE: list[tuple[tuple[str, ...], dict[str, float]]] = [
-    (
-        ("치킨", "호프", "맥주", "주점", "펍", "포차"),
-        {"sports": 1.0, "festival": 0.7, "holiday": 0.7, "weather": 0.6, "hype": 0.9},
-    ),
-    (
-        ("피자", "족발", "보쌈", "분식", "야식", "배달"),
-        {"sports": 0.8, "festival": 0.5, "holiday": 0.7, "weather": 0.7, "hype": 0.8},
-    ),
-    (
-        ("한식", "백반", "국밥", "찌개", "기사식당"),
-        {"sports": 0.3, "festival": 0.6, "holiday": 0.5, "weather": 0.6, "hype": 0.6},
-    ),
-    (
-        ("카페", "디저트", "베이커리", "빵"),
-        {"sports": 0.2, "festival": 0.8, "holiday": 0.8, "weather": 0.5, "hype": 1.0},
-    ),
+# 업종 그룹 → 관객층별 친화도 (그 관객이 이 업종을 먹을 가능성)
+CUISINE_GROUPS: list[tuple[str, tuple[str, ...]]] = [
+    ("chicken_pub", ("치킨", "호프", "맥주", "주점", "펍", "포차")),
+    ("delivery_food", ("피자", "족발", "보쌈", "분식", "야식", "배달")),
+    ("korean", ("한식", "백반", "국밥", "찌개", "기사식당")),
+    ("cafe", ("카페", "디저트", "베이커리", "빵")),
 ]
-DEFAULT_AFFINITY = 0.5
+AUDIENCE_AFFINITY: dict[str, dict[str, float]] = {
+    "chicken_pub": {"sports": 1.0, "gamers": 0.9, "fans": 0.6, "culture": 0.2, "locals": 0.7},
+    "delivery_food": {"sports": 0.8, "gamers": 0.9, "fans": 0.5, "culture": 0.2, "locals": 0.5},
+    "korean": {"sports": 0.3, "gamers": 0.3, "fans": 0.5, "culture": 0.4, "locals": 0.7},
+    "cafe": {"sports": 0.2, "gamers": 0.4, "fans": 1.0, "culture": 0.8, "locals": 0.8},
+}
+# 중계를 '매장에서 함께 보는' 문화가 있는 업종
+GROUP_VIEWING = {"chicken_pub": 1.0}
 RISK_MULTIPLIER = {"보수적": 0.8, "보통": 1.0, "공격적": 1.2}
-NATIONWIDE_MARKERS = ("전국", "중계", "국가대표", "A매치", "온라인")
 
 
 @dataclass
 class Relevance:
-    score: float
+    kind: str
+    category: str
+    delivery_impact_pct: float
+    dine_in_impact_pct: float
     demand_impact_pct: float
+    is_normal_day: bool
     should_notify: bool
+    score: float
     confidence: float
     peak_hours: str
     reasons: list[str] = field(default_factory=list)
@@ -67,131 +201,239 @@ class Relevance:
         return asdict(self)
 
 
+# ---- 프로필 값 ---------------------------------------------------------------------
+
+
 def _prefs(profile: OwnerProfile) -> dict:
     p = profile.preferences
+    mix = p.get("channel_mix") or {}
+    delivery = float(mix.get("delivery", 0.5))
+    dine_in = float(mix.get("dine_in", 1 - delivery))
+    total = delivery + dine_in or 1.0
     return {
         "business_hours": str(p.get("business_hours", "16:00-24:00")),
         "scan_days_ahead": int(p.get("scan_days_ahead", 7)),
-        "min_relevance": float(p.get("min_relevance", 0.4)),
+        "min_impact_pct": float(p.get("min_impact_pct", 10)),
         "risk_tolerance": str(p.get("risk_tolerance", "보통")),
+        "mix": {"delivery": delivery / total, "dine_in": dine_in / total},
+        "nearby_venues": [str(v) for v in p.get("nearby_venues", [])],
     }
 
 
-def affinity(cuisine: str, category: str) -> tuple[float, str]:
-    for keywords, table in AFFINITY_TABLE:
+def cuisine_group(cuisine: str) -> str:
+    for group, keywords in CUISINE_GROUPS:
         if any(k in cuisine for k in keywords):
-            if category in table:
-                hit = next(k for k in keywords if k in cuisine)
-                return table[category], f"업종({hit})과 {category} 친화도 {table[category]}"
-    return (
-        DEFAULT_AFFINITY if category != "local_change" else 1.0,
-        f"업종 친화도 기본값({category})",
-    )
+            return group
+    return "other"
 
 
-def region_factor(
-    profile: OwnerProfile, category: str, location: str, title: str
-) -> tuple[float, str]:
-    if category == "holiday":
-        return 1.0, "공휴일은 지역 무관"
+def audience_affinity(cuisine: str, audience: str) -> float:
+    if audience == "general":
+        return 1.0
+    return AUDIENCE_AFFINITY.get(cuisine_group(cuisine), {}).get(audience, 0.5)
+
+
+# ---- 요인 ------------------------------------------------------------------------
+
+
+def proximity(profile: OwnerProfile, location: str, title: str) -> tuple[float, str]:
+    """행사장이 매장에서 얼마나 가까운가 (현장 효과에만 쓴다)."""
     text = f"{location} {title}"
-    if category in ("sports", "hype") and any(m in text for m in NATIONWIDE_MARKERS):
-        return 1.0, "전국 단위(중계·온라인) 이벤트"
+    for venue in _prefs(profile)["nearby_venues"]:
+        if venue and venue.replace(" ", "") in text.replace(" ", ""):
+            return 1.0, f"매장 근처 행사장({venue})"
     region = Region.parse(profile.region)
     if region.neighborhood and (region.neighborhood in text or region.neighborhood_short in text):
         return 1.0, f"매장과 같은 동네({region.neighborhood})"
     if region.district and region.district in text:
-        return 0.8, f"같은 구({region.district})"
-    if region.city and region.city in text:
-        return 0.4, f"같은 시({region.city}), 거리 있음"
+        return 0.5, f"같은 구({region.district}), 조금 떨어짐"
     if not location.strip():
-        return 0.5, "위치 불명"
-    return 0.1, f"다른 지역({location})"
+        return 0.3, "행사장 불명"
+    if region.city and region.city in text:
+        return 0.1, f"같은 시({region.city})지만 멀어서 현장 효과 거의 없음"
+    return 0.0, f"다른 지역({location}) → 현장 효과 없음"
 
 
-def _parse_hours(spec: str) -> tuple[int, int]:
+def crowd_factor(attendance: int | None, kind: Kind) -> tuple[float, str]:
+    n = attendance if attendance is not None else kind.crowd_default
+    label = f"관객 약 {n:,}명" + ("" if attendance is not None else " (종류 기본값)")
+    if n >= 30_000:
+        return 1.5, label
+    if n >= 10_000:
+        return 1.2, label
+    if n >= 3_000:
+        return 1.0, label
+    if n >= 500:
+        return 0.6, label
+    return 0.3, label
+
+
+def _hours(spec: str) -> tuple[int, int]:
     a, b = spec.split("-")
     return int(a.split(":")[0]), int(b.split(":")[0]) or 24
 
 
-def hours_factor(profile: OwnerProfile, start: datetime, all_day: bool) -> tuple[float, str]:
+def _open_at(hour: float, open_h: int, close_h: int) -> bool:
+    return open_h <= hour < close_h
+
+
+def venue_hours_factor(
+    profile: OwnerProfile, start: datetime, end: datetime | None, all_day: bool
+) -> tuple[float, str]:
+    """관객은 행사 전 2시간·후 2시간에 먹는다. 그 시간이 영업시간과 겹치는 만큼."""
     if all_day or start.time() == time(0, 0):
-        return 1.0, "종일 이벤트"
+        return 1.0, "종일 행사"
     spec = _prefs(profile)["business_hours"]
-    try:
-        open_h, close_h = _parse_hours(spec)
-    except ValueError:
-        return 1.0, "영업시간 형식 오류, 보정 안 함"
-    h = start.hour
-    if open_h <= h < close_h:
-        return 1.0, f"{start:%H:%M} 시작 = 영업시간({spec}) 안"
-    if open_h - 2 <= h < open_h:
-        return 0.8, f"{start:%H:%M} 시작, 오픈 직전 → 이후 유입"
-    return 0.4, f"{start:%H:%M} 시작 = 영업시간({spec}) 밖 (포장·다음날 영향 정도)"
+    open_h, close_h = _hours(spec)
+    end = end or start + timedelta(hours=2)
+    before = start.hour - 1
+    after = end.hour + 1 + (24 if end.date() > start.date() else 0)
+    f = 0.5 * _open_at(before, open_h, close_h) + 0.5 * _open_at(after, open_h, close_h)
+    return f, f"행사 전후 시간 영업 겹침 {f:.1f} (영업 {spec})"
 
 
-def time_factor(days_ahead: int, window: int) -> tuple[float, str]:
-    if days_ahead < 0:
-        return 0.0, "이미 지난 일정"
-    if days_ahead <= window:
-        return 1.0, f"{days_ahead}일 후 (탐색 범위 {window}일 안)"
-    decay = max(0.3, 1 - (days_ahead - window) / (window * 2))
-    return round(decay, 2), f"{days_ahead}일 후 (범위 밖, 미리 알아두기)"
+def broadcast_hours_factor(
+    profile: OwnerProfile, start: datetime, end: datetime | None, all_day: bool
+) -> tuple[float, str]:
+    """중계를 보며 시켜 먹는 건 저녁·야식 시간(17시~마감)에 몰린다. 중계 시간이 그 구간과 겹치는지."""
+    if all_day or start.time() == time(0, 0):
+        return 1.0, "종일"
+    spec = _prefs(profile)["business_hours"]
+    open_h, close_h = _hours(spec)
+    end = end or start + timedelta(hours=2)
+    s = start.hour + start.minute / 60
+    e = s + max((end - start).total_seconds() / 3600, 0.5)
+    label = f"{start:%H:%M}-{end:%H:%M} 중계"
+
+    def overlaps(lo: float, hi: float) -> bool:
+        return s < hi and e > lo
+
+    if overlaps(max(open_h, 17), close_h):
+        return 1.0, f"{label} = 저녁·야식 영업시간과 겹침"
+    if overlaps(open_h, close_h):
+        return 0.5, f"{label} = 영업시간과 일부 겹침"
+    if open_h - 2 <= s < open_h:
+        return 0.6, f"{label}, 오픈 직전"
+    return 0.1, f"{label} = 영업시간 밖 (새벽 경기 등)"
+
+
+# ---- 계산 ------------------------------------------------------------------------
 
 
 def score_event(
     profile: OwnerProfile,
     title: str,
-    category: str,
+    kind: str,
     start: datetime,
     today: date,
     location: str = "",
     end: datetime | None = None,
     all_day: bool = False,
+    has_broadcast: bool | None = None,
+    expected_attendance: int | None = None,
     hype_score: float | None = None,
     source_count: int = 1,
 ) -> Relevance:
+    k = KINDS.get(kind, KINDS["other"])
     prefs = _prefs(profile)
-    reasons: list[str] = []
+    reasons = [f"종류: {k.desc}"]
+    group = cuisine_group(profile.cuisine)
+    aff = audience_affinity(profile.cuisine, k.audience)
+    if k.audience != "general":
+        reasons.append(f"관객층({k.audience})과 업종({profile.cuisine}) 친화도 {aff}")
 
-    aff, r = affinity(profile.cuisine, category)
-    reasons.append(r)
-    reg, r = region_factor(profile, category, location, title)
-    reasons.append(r)
-    hrs, r = hours_factor(profile, start, all_day)
-    reasons.append(r)
-    tf, r = time_factor((start.date() - today).days, prefs["scan_days_ahead"])
-    reasons.append(r)
+    days_ahead = (start.date() - today).days
+    delivery = dine_in = 0.0
 
-    score = aff * reg * hrs * tf
-    if category == "hype":
+    # 현장 효과
+    if k.venue_dine_in or k.venue_delivery:
+        prox, r = proximity(profile, location, title)
+        reasons.append(r)
+        if prox > 0:
+            crowd, rc = crowd_factor(expected_attendance, k)
+            hv, rh = venue_hours_factor(profile, start, end, all_day)
+            reasons += [rc, rh]
+            dine_in += k.venue_dine_in * aff * prox * crowd * hv
+            delivery += k.venue_delivery * prox * crowd * (1 if hv else 0.5)
+
+    # 중계 효과
+    broadcast = k.broadcast_default if has_broadcast is None else has_broadcast
+    if broadcast and (k.broadcast_delivery or k.broadcast_dine_in):
+        hb, rb = broadcast_hours_factor(profile, start, end, all_day)
+        reasons.append(
+            f"생중계 있음 → 집에서 시청(배달){'·매장 단체 관람' if group in GROUP_VIEWING else ''}, {rb}"
+        )
+        delivery += k.broadcast_delivery * aff * hb
+        dine_in += k.broadcast_dine_in * aff * GROUP_VIEWING.get(group, 0.3) * hb
+    elif k.broadcast_delivery:
+        reasons.append("생중계 확인 안 됨 → 중계 효과 없음")
+
+    # 생활 효과
+    delivery += k.home_delivery
+    dine_in += k.away_dine_in
+
+    # 화제
+    if kind == "menu_hype":
         hs = 0.5 if hype_score is None else hype_score
-        score *= 0.5 + hs  # 화제성이 높을수록 가산 (최대 1.5배)
+        delivery += 40 * hs
+        dine_in += 25 * hs
         reasons.append(f"화제성 점수 {hs}")
-    score = round(min(score, 1.0), 2)
 
     risk = RISK_MULTIPLIER.get(prefs["risk_tolerance"], 1.0)
-    impact = BASE_IMPACT.get(category, 10.0) * aff * reg * hrs * risk
-    if category == "hype" and hype_score is not None:
-        impact *= hype_score * 1.5
-    impact = round(impact, 0)
     if risk != 1.0:
-        reasons.append(f"성향 '{prefs['risk_tolerance']}' → 예상 증감 ×{risk}")
+        reasons.append(f"성향 '{prefs['risk_tolerance']}' → 증감 ×{risk}")
+    delivery, dine_in = delivery * risk, dine_in * risk
 
+    floor = prefs["min_impact_pct"]
+    # 채널별로 아주 작은 값은 0 (평시와 구분 안 됨)
+    delivery = round(delivery) if abs(delivery) >= floor / 2 else 0
+    dine_in = round(dine_in) if abs(dine_in) >= floor / 2 else 0
+    is_normal = max(abs(delivery), abs(dine_in)) < floor
+    if is_normal:
+        delivery = dine_in = 0
+        reasons.append(f"배달·내방 모두 {floor:.0f}% 미만 → 평시와 같음")
+
+    past = days_ahead < 0
+    if past:
+        reasons.append("이미 지난 일정")
+    elif days_ahead > prefs["scan_days_ahead"]:
+        reasons.append(f"{days_ahead}일 후 (탐색 범위 밖, 미리 알아두기)")
+
+    mix = prefs["mix"]
+    total = round(mix["delivery"] * delivery + mix["dine_in"] * dine_in)
+    should_notify = not is_normal and not past
+    score = 0.0 if past else round(min(max(abs(delivery), abs(dine_in)) / 40, 1.0), 2)
     confidence = round(min(0.4 + 0.15 * source_count, 0.95), 2)
-    should_notify = score >= prefs["min_relevance"] and abs(impact) >= 5
-    if not should_notify:
-        reasons.append(f"알림 기준 미달 (점수 {score} < {prefs['min_relevance']} 또는 영향 미미)")
 
     peak = ""
     if not all_day and start.time() != time(0, 0):
-        peak_end = (end or start + timedelta(hours=2)) + timedelta(hours=1)
-        peak = f"{(start - timedelta(hours=1)):%H:%M}-{peak_end:%H:%M}"
+        e = end or start + timedelta(hours=2)
+        if broadcast and k.broadcast_delivery:
+            peak = f"{(start - timedelta(hours=1)):%H:%M}-{(e + timedelta(hours=1)):%H:%M}"
+        elif dine_in:
+            peak = f"{(start - timedelta(hours=2)):%H:%M}-{start:%H:%M}, {e:%H:%M}-{(e + timedelta(hours=2)):%H:%M}"
 
     hints = []
-    if impact >= 15:
-        hints += [f"주요 식자재 평소 대비 {impact:+.0f}% 발주 검토", "피크 시간 인력 보강 검토"]
-    elif impact <= -10:
-        hints += [f"발주량 {impact:+.0f}% 축소 검토", "해당 시간대 배달·포장 홍보 검토"]
+    if delivery >= 15:
+        hints += [f"배달 {delivery:+.0f}%: 배달 인력·포장재 보강", "주요 식자재 추가 발주 검토"]
+    if dine_in >= 15:
+        hints += [f"내방 {dine_in:+.0f}%: 홀 인원·좌석, 포장 대기 동선 준비"]
+    if delivery <= -10:
+        hints.append(f"배달 {delivery:+.0f}%: 배달 지연 예상 시간 공지")
+    if dine_in <= -10:
+        hints.append(f"내방 {dine_in:+.0f}%: 홀 인원·발주 축소 검토")
 
-    return Relevance(score, impact, should_notify, confidence, peak, reasons, hints)
+    return Relevance(
+        kind=kind if kind in KINDS else "other",
+        category=k.category,
+        delivery_impact_pct=float(delivery),
+        dine_in_impact_pct=float(dine_in),
+        demand_impact_pct=float(total),
+        is_normal_day=is_normal,
+        should_notify=should_notify,
+        score=score,
+        confidence=confidence,
+        peak_hours=peak,
+        reasons=reasons,
+        prep_hints=hints,
+    )

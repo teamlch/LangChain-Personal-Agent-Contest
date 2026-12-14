@@ -13,19 +13,34 @@ from datetime import date, timedelta
 from restaurant_agent.core.profile import OwnerProfile
 from restaurant_agent.features.event_scout.search import MultiSearch, SearchResult
 
-CATEGORIES = ("sports", "festival", "holiday", "local_change", "hype")
+# 검색 묶음. 여기서 찾은 후보는 relevance.KINDS 의 세부 종류로 분류해 영향을 계산한다.
+CATEGORIES = ("sports", "concert", "game", "venue", "local", "holiday", "local_change", "hype")
+
+# 게임 팬 행사: 매년 비슷한 시기에 열리는 대형 팬 페스티벌 (필요하면 추가)
+GAME_FESTIVALS = ("던전앤파이터 페스티벌", "메이플스토리 페스티벌", "파이널판타지14 팬페스티벌")
 
 QUERY_TEMPLATES: dict[str, list[str]] = {
     "sports": [
         "축구 국가대표 경기 일정 {months}",
         "야구 국가대표 경기 일정 {months}",
-        "한국 경기 중계 일정 {months}",
-        "{city} 프로스포츠 경기 일정 {months}",
+        "{months} 스포츠 중계 일정 결승",
     ],
-    "festival": [
+    "concert": [
+        "{months} 대형 콘서트 일정 아이돌",
+        "{months} 콘서트 온라인 생중계",
+        "{city} {months} 스타디움 콘서트",
+    ],
+    "game": [
+        "{months} 게임 페스티벌 일정",
+        "{game_festival} {year}",
+        "{months} e스포츠 결승 일정",
+    ],
+    "venue": [
+        "{venue} {months} 일정",
+    ],
+    "local": [
         "{district} 축제 {months}",
         "{neighborhood} 행사 {months}",
-        "{district} 공연 일정 {months}",
     ],
     "holiday": [
         "{year}년 {months} 공휴일 연휴",
@@ -92,10 +107,19 @@ def plan_queries(profile: OwnerProfile, category: str, start: date, end: date) -
         "cuisine": profile.cuisine.split("·")[0],
         "restaurant": profile.restaurant_name,
     }
+    venues = [str(v) for v in profile.preferences.get("nearby_venues", [])][:3]
+    # 템플릿 안의 목록 자리표시자 → 펼칠 값들
+    expand = {
+        "{menu}": ("menu", profile.signature_menu[:2]),
+        "{venue}": ("venue", venues),
+        "{game_festival}": ("game_festival", list(GAME_FESTIVALS)),
+    }
     out: list[str] = []
     for template in QUERY_TEMPLATES.get(category, []):
-        if "{menu}" in template:
-            out += [template.format(menu=m, **values) for m in profile.signature_menu[:2]]
+        hit = next((v for k, v in expand.items() if k in template), None)
+        if hit:
+            name, items = hit
+            out += [template.format(**{name: item}, **values) for item in items]
         else:
             out.append(template.format(**values))
     return [" ".join(q.split()) for q in dict.fromkeys(out) if q.strip()]
