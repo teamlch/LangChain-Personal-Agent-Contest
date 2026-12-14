@@ -34,6 +34,8 @@ src/restaurant_agent/
 │   ├── profile.py         #   사장님 프로필 (개인화)
 │   ├── events.py          #   이벤트 모델, JSONL 재생, 중복 제거
 │   ├── runlog.py          #   실행 기록 (제출용)
+│   ├── calendar.py        #   공용 캘린더 (이벤트·수요 영향·변동 이력, ICS 내보내기)
+│   ├── calendar_tools.py  #   모든 기능이 쓰는 캘린더 읽기 도구
 │   └── config.py
 └── features/
     ├── sales_ordering/    # 기능 1 (__init__.py 의 FEATURE, tools.py, prompts.py)

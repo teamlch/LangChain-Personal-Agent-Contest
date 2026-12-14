@@ -50,7 +50,18 @@ uv run pytest
    `data/examples/<기능>/events.jsonl` 에 추가합니다.
 5. 테스트는 `tests/<기능>/` 에. 모델 호출 없이 도구 단위로 검증하는 것을 우선합니다.
 
-### 기능 간 연결 (병합 후)
+### 기능 간 연결: 공용 캘린더 (`core/calendar.py`)
+
+매출에 영향을 줄 일정(경기, 축제, 공휴일, SNS 화제, 지역 변동)은 공용 캘린더 하나에 모읍니다.
+기능 2가 쓰고, 다른 기능은 읽기만 합니다.
+
+- 에이전트 도구로 읽기: 자기 `tools.py` 의 `TOOLS` 에 `*CALENDAR_READ_TOOLS` 를 추가
+  (`from restaurant_agent.core.calendar_tools import CALENDAR_READ_TOOLS`)
+  - `get_calendar_events(start_date, end_date, min_impact_pct, categories)`
+  - `get_daily_demand_adjustment(start_date, end_date)` → 날짜별 예상 수요 증감(%)
+- 코드에서 읽기: `get_store().daily_demand_adjustment(date)` / `get_store().query(...)`
+- 개발할 때는 예제 캘린더를 쓰면 됩니다: `.env` 에 `CALENDAR_PATH=data/examples/calendar_events.json`
+- 확인: `uv run restaurant-agent calendar list`, 휴대폰 캘린더용 `uv run restaurant-agent calendar export`
 
 - 기능 2가 찾은 이벤트의 예상 수요 증감(%) → 기능 1 `recommend_order(demand_adjustment_pct=...)`,
   기능 3 `estimate_staffing_needs(demand_adjustment_pct=...)`.

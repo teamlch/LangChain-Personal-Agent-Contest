@@ -16,6 +16,7 @@ class Settings:
     model: str
     profile_path: Path
     runs_dir: Path
+    calendar_path: Path
 
     @classmethod
     def load(cls) -> Settings:
@@ -25,4 +26,5 @@ class Settings:
             profile_path=PROJECT_ROOT
             / os.getenv("OWNER_PROFILE_PATH", "data/examples/owner_profile.json"),
             runs_dir=PROJECT_ROOT / "runs",
+            calendar_path=PROJECT_ROOT / os.getenv("CALENDAR_PATH", "data/calendar/events.json"),
         )

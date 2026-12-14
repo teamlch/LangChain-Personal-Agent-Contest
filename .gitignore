@@ -17,6 +17,9 @@ build/
 # 개인 실데이터는 커밋하지 않음 (예제 데이터만 data/examples 에 둔다)
 data/private/
 
+# 실행 중 쌓이는 공용 캘린더 (예제는 data/examples/calendar_events.json)
+data/calendar/
+
 # 실행 기록 (제출용 기록은 runs/submitted/ 로 옮겨 커밋)
 runs/*
 !runs/.gitkeep

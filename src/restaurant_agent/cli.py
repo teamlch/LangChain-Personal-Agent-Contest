@@ -2,12 +2,15 @@
 
 restaurant-agent replay data/examples/*/events.jsonl
 restaurant-agent features          # 등록된 기능 확인
+restaurant-agent calendar list     # 공용 캘린더 보기
+restaurant-agent calendar export runs/calendar.ics
 """
 
 from __future__ import annotations
 
 import argparse
 import uuid
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +18,7 @@ from langchain_core.messages import AIMessage
 from langgraph.types import Command
 
 from restaurant_agent.core.agent import NO_ACTION_MARKER, build_agent
+from restaurant_agent.core.calendar import CalendarStore
 from restaurant_agent.core.config import Settings
 from restaurant_agent.core.events import Event, dedupe, load_events
 from restaurant_agent.core.feature import discover_features
@@ -108,6 +112,20 @@ def cmd_features(_: argparse.Namespace) -> None:
         print(f"    approval_required: {list(f.approval_required)}")
 
 
+def cmd_calendar(args: argparse.Namespace) -> None:
+    store = CalendarStore(Path(args.path) if args.path else Settings.load().calendar_path)
+    if args.action == "export":
+        out = store.export_ics(Path(args.out))
+        print(f"ICS 저장: {out}")
+        return
+    start = date.today()
+    for e in store.query(start, start + timedelta(days=args.days), include_cancelled=True):
+        print(
+            f"{e.start:%m/%d %H:%M} [{e.category}] {e.title} "
+            f"({e.demand_impact_pct:+.0f}%, {e.status}) {e.location}"
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="restaurant-agent")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -126,6 +144,13 @@ def main() -> None:
 
     p = sub.add_parser("features", help="등록된 기능 목록")
     p.set_defaults(func=cmd_features)
+
+    p = sub.add_parser("calendar", help="공용 캘린더 보기/내보내기")
+    p.add_argument("action", choices=["list", "export"])
+    p.add_argument("out", nargs="?", default="runs/calendar.ics", help="export 저장 경로")
+    p.add_argument("--days", type=int, default=14, help="list: 오늘부터 며칠")
+    p.add_argument("--path", help="캘린더 JSON 경로 (기본: CALENDAR_PATH)")
+    p.set_defaults(func=cmd_calendar)
 
     args = parser.parse_args()
     args.func(args)
