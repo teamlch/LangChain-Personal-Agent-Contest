@@ -1,0 +1,4 @@
+# 기능 1 예제 이벤트 (가상 데이터). 한 줄에 이벤트 하나.
+{"id": "so-001", "type": "sales_ordering.daily_sales_closed", "occurred_at": "2026-12-15T23:30:00+09:00", "payload": {"date": "2026-12-15", "total_sales": 1840000}}
+{"id": "so-002", "type": "sales_ordering.order_placed", "occurred_at": "2026-12-15T23:40:00+09:00", "payload": {"order_id": "PO-20261215-01", "supplier": "한빛축산", "items": [{"item": "닭(10호)", "qty": 400, "unit": "마리"}]}}
+{"id": "so-002", "type": "sales_ordering.order_placed", "occurred_at": "2026-12-15T23:41:00+09:00", "payload": {"order_id": "PO-20261215-01", "supplier": "한빛축산", "items": [{"item": "닭(10호)", "qty": 400, "unit": "마리"}]}}

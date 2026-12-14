@@ -1,0 +1,87 @@
+# 사장님 비서 — 자영업 식당 사장님을 위한 개인화 에이전트
+
+[2026 LangChain Personal Agent Hackathon](https://aifactory.space/ko/competitions/9326) 출품작.
+LangChain **Deep Agents** 로 만든, 동네 식당 사장님 한 분을 위한 에이전트입니다.
+
+> 사장님이 매번 묻지 않아도 매출·발주·주변 이벤트를 보고 지금 할 일을 알아차리고,
+> 바로 쓸 수 있는 발주표나 준비 체크리스트까지 만들어 둡니다.
+
+## 기능
+
+| # | 기능 | 패키지 | 하는 일 |
+|---|------|--------|---------|
+| 1 | 매출·발주 비서 | [`features/sales_ordering`](src/restaurant_agent/features/sales_ordering) | 매출·발주 이력 분석 → 발주 추천 → 입력된 발주의 실수 확인 |
+| 2 | 이벤트 탐색 비서 | [`features/event_scout`](src/restaurant_agent/features/event_scout) | 웹 검색으로 국가대표 경기·지역 행사·SNS 화제 등 매출 영향 이벤트 탐지 및 알림 |
+
+## 구조
+
+```
+이벤트(JSONL 재생) ─▶ 메인 Deep Agent (오케스트레이터)
+                       ├─ 개입할 이유 없음 → [NO_ACTION] + 보류 사유
+                       ├─ task → sales_ordering 서브에이전트 ─ 도구들 (발주 제출은 승인 필요)
+                       └─ task → event_scout   서브에이전트 ─ 도구들 (알림 발송은 승인 필요)
+                     ─▶ 결과물 1개 + 근거   ─▶ runs/*.jsonl, LangSmith trace
+```
+
+```
+src/restaurant_agent/
+├── cli.py                 # 실행 진입점 (replay, features)
+├── core/                  # 공통 코어 — 두 기능이 함께 씀 (변경은 별도 PR)
+│   ├── agent.py           #   메인 Deep Agent 조립
+│   ├── feature.py         #   Feature 인터페이스 + 자동 등록
+│   ├── profile.py         #   사장님 프로필 (개인화)
+│   ├── events.py          #   이벤트 모델, JSONL 재생, 중복 제거
+│   ├── runlog.py          #   실행 기록 (제출용)
+│   └── config.py
+└── features/
+    ├── sales_ordering/    # 기능 1 (__init__.py 의 FEATURE, tools.py, prompts.py)
+    └── event_scout/       # 기능 2
+data/examples/             # 예제 데이터 (가상) — 프로필, 기능별 events.jsonl, CSV
+tests/                     # core/, sales_ordering/, event_scout/
+```
+
+기능은 `features/<이름>/__init__.py` 에서 `FEATURE` 를 노출하면 **자동 등록**됩니다.
+그래서 두 기능 브랜치가 공통 파일을 건드리지 않고 각자 개발한 뒤 병합할 수 있습니다.
+
+## 실행
+
+Python 3.11+ 와 [uv](https://docs.astral.sh/uv/) 를 씁니다.
+
+```bash
+uv sync
+```
+
+```bash
+cp .env.example .env   # API 키 입력
+```
+
+```bash
+uv run restaurant-agent features
+```
+
+```bash
+uv run restaurant-agent replay data/examples/*/events.jsonl
+```
+
+승인 요청이 나오면 터미널에서 `y/N` 으로 답합니다. 데모/테스트에서는 `--auto-approve y` 또는 `n`.
+결과는 `runs/YYYYMMDD.jsonl` 에 이벤트당 한 줄(acted / no_action / rejected / duplicate)로 남고,
+`LANGSMITH_TRACING=true` 이면 LangSmith 에도 trace 가 남습니다.
+
+테스트 (API 키 불필요):
+
+```bash
+uv run pytest
+```
+
+## 대회 요구사항 대응표
+
+| 요구사항 | 위치 |
+|----------|------|
+| 사용자(대상·목표·선호) | `core/profile.py`, `data/examples/owner_profile.json` |
+| 입력 이벤트 1개 이상 (로컬 재생) | `core/events.py`, `data/examples/*/events.jsonl` |
+| 핵심 판단에 Deep Agents, 읽기 도구 1개 이상 | `core/agent.py`, 각 기능 `tools.py` |
+| 바로 쓸 수 있는 결과물 1개 | 오케스트레이터 프롬프트 (발주표 / 준비 체크리스트) |
+| 개입할 이유 없으면 아무것도 안 함, 외부 영향은 승인 후 | `[NO_ACTION]`, `Feature.approval_required` |
+| 입력·근거·도구 호출·최종 행동 추적 | LangSmith + `core/runlog.py` |
+
+제출물 체크리스트와 팀 작업 방식은 [CONTRIBUTING.md](CONTRIBUTING.md) 참고.

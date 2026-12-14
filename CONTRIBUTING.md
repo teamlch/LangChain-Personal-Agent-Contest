@@ -1,0 +1,65 @@
+# 팀 작업 가이드
+
+## 브랜치
+
+| 브랜치 | 담당 | 건드리는 곳 |
+|--------|------|-------------|
+| `main` | 공동 | 항상 실행 가능한 상태. 직접 push 하지 않고 PR 로만 병합 |
+| `feature/sales-ordering` | 기능 1 담당 | `src/restaurant_agent/features/sales_ordering/`, `tests/sales_ordering/`, `data/examples/sales_ordering/` |
+| `feature/event-scout` | 기능 2 담당 | `src/restaurant_agent/features/event_scout/`, `tests/event_scout/`, `data/examples/event_scout/` |
+| `chore/core-<내용>` | 누구나 | `core/`, `cli.py`, `pyproject.toml` 등 공통 부분 — 작게 나눠서 빨리 병합 |
+
+**규칙: 기능 브랜치에서는 자기 기능 폴더만 수정합니다.** 공통 코어를 바꿔야 하면
+`chore/core-*` 브랜치로 따로 PR 을 올리고, 병합되면 기능 브랜치에 `main` 을 rebase/merge 합니다.
+이렇게 하면 두 기능 브랜치가 서로 충돌하지 않습니다.
+
+## 시작하기
+
+```bash
+git fetch origin
+```
+
+```bash
+git switch feature/sales-ordering   # 또는 feature/event-scout
+```
+
+```bash
+uv sync
+```
+
+```bash
+uv run pytest
+```
+
+## 기능 개발 방법
+
+1. `tools.py` 의 스텁 도구를 하나씩 구현합니다. **docstring 은 LLM 이 보는 도구 설명**이니
+   실제 동작에 맞게 고칩니다. 도구를 추가하면 `TOOLS` 목록에 넣습니다.
+2. 외부에 영향을 주는 도구(발주 전송, 알림 발송 등)는 `APPROVAL_REQUIRED` 에 이름을 넣습니다.
+   실행 직전에 사장님 승인을 받게 됩니다.
+3. `prompts.py` 에 판단 기준과 출력 형식을 구체화합니다. 프로필(`OwnerProfile`)을 꼭 반영하세요
+   (평가: 프로필을 바꾸면 행동이 달라져야 함).
+4. 이벤트 type 은 `<기능이름>.<동작>` 형식으로 하고, 예제는 자기 기능의
+   `data/examples/<기능>/events.jsonl` 에 추가합니다.
+5. 테스트는 `tests/<기능>/` 에. 모델 호출 없이 도구 단위로 검증하는 것을 우선합니다.
+
+### 두 기능의 연결 (병합 후)
+
+- 기능 2가 찾은 이벤트의 예상 수요 증감(%) → 기능 1 `recommend_order(demand_adjustment_pct=...)`.
+- 연결은 메인 오케스트레이터가 task 로 두 서브에이전트를 차례로 부르는 방식으로 합니다.
+  필요하면 병합 후 `chore/core-*` 에서 오케스트레이터 프롬프트를 다듬습니다.
+
+## PR 체크리스트
+
+- [ ] `uv run pytest` 통과
+- [ ] `uv run ruff check .` 통과
+- [ ] 자기 기능 폴더 밖을 건드렸다면 이유를 PR 설명에 적음
+- [ ] API 키, 실제 매장 데이터는 커밋하지 않음 (`.env`, `data/private/` 는 무시됨)
+
+## 제출물 체크리스트 (마감 2026-12-21 20:00 KST)
+
+- [ ] 10쪽 설명서: 작품명, 팀명, 해결하는 문제와 사용 전후
+- [ ] 3분 이내 영상: 사용자와 문제, 정상 작동, 중복·정정·거절 중 한 장면, 결과
+- [ ] 저장소 고정 커밋, README, 예제 데이터, 실행 방법
+- [ ] 핵심 실행 기록 5건 이상 → `runs/submitted/` (행동 / 침묵·보류 / 승인 거절 사례 포함)
+- [ ] Deep Agents 가 수행한 단계, 기존 자산과 새로 구현한 범위, 알려진 한계

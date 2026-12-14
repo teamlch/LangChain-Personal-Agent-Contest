@@ -1,0 +1,49 @@
+[project]
+name = "restaurant-agent"
+version = "0.1.0"
+description = "자영업 식당 사장님을 위한 개인화 에이전트 (2026 LangChain Personal Agent Hackathon)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "deepagents>=0.7",
+    "langchain>=1.0",
+    "langchain-anthropic>=1.0",
+    "langgraph>=1.0",
+    "langsmith>=0.4",
+    "pydantic>=2.7",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+openai = ["langchain-openai>=1.0"]
+# 기능 2(event_scout) 담당자가 실제 검색 API를 붙일 때 사용
+search = ["tavily-python>=0.5"]
+
+[project.scripts]
+restaurant-agent = "restaurant_agent.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/restaurant_agent"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+# 한글 docstring/주석은 폭 계산이 달라 줄 길이는 formatter 에 맡긴다
+ignore = ["E501"]

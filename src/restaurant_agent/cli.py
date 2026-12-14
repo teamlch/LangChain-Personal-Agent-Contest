@@ -1,0 +1,135 @@
+"""실행 진입점.
+
+restaurant-agent replay data/examples/*/events.jsonl
+restaurant-agent features          # 등록된 기능 확인
+"""
+
+from __future__ import annotations
+
+import argparse
+import uuid
+from pathlib import Path
+from typing import Any
+
+from langchain_core.messages import AIMessage
+from langgraph.types import Command
+
+from restaurant_agent.core.agent import NO_ACTION_MARKER, build_agent
+from restaurant_agent.core.config import Settings
+from restaurant_agent.core.events import Event, dedupe, load_events
+from restaurant_agent.core.feature import discover_features
+from restaurant_agent.core.profile import OwnerProfile
+from restaurant_agent.core.runlog import RunRecord, write_record
+
+
+def ask_approval(action_requests: list[dict[str, Any]], auto: str | None) -> list[dict[str, Any]]:
+    """승인 요청을 사장님(터미널 사용자)에게 묻는다. auto 가 있으면 그 결정으로 자동 응답."""
+    decisions = []
+    for req in action_requests:
+        print(f"\n[승인 요청] {req['name']}({req['args']})")
+        answer = auto or input("  승인할까요? [y/N] ").strip().lower()
+        if answer in ("y", "yes", "approve"):
+            decisions.append({"type": "approve"})
+        else:
+            decisions.append({"type": "reject", "message": "사장님이 승인을 거절했습니다."})
+    return decisions
+
+
+def run_event(agent, event: Event, auto_approve: str | None) -> RunRecord:
+    thread_id = f"{event.id}-{uuid.uuid4().hex[:8]}"
+    config = {
+        "configurable": {"thread_id": thread_id},
+        "metadata": {"event_id": event.id, "event_type": event.type},
+        "tags": [event.feature],
+    }
+    approvals: list[dict[str, Any]] = []
+    result = agent.invoke({"messages": [{"role": "user", "content": event.to_prompt()}]}, config)
+
+    while result.get("__interrupt__"):
+        request = result["__interrupt__"][0].value
+        decisions = ask_approval(request["action_requests"], auto_approve)
+        approvals.extend(
+            {"action": r, "decision": d}
+            for r, d in zip(request["action_requests"], decisions, strict=True)
+        )
+        result = agent.invoke(Command(resume={"decisions": decisions}), config)
+
+    messages = result["messages"]
+    final = messages[-1].content if messages else ""
+    final = final if isinstance(final, str) else str(final)
+    tool_calls = [
+        {"name": c["name"], "args": c["args"]}
+        for m in messages
+        if isinstance(m, AIMessage)
+        for c in m.tool_calls
+    ]
+    if any(a["decision"]["type"] == "reject" for a in approvals):
+        outcome = "rejected"
+    elif final.strip().startswith(NO_ACTION_MARKER):
+        outcome = "no_action"
+    else:
+        outcome = "acted"
+    return RunRecord(
+        event_id=event.id,
+        event_type=event.type,
+        thread_id=thread_id,
+        outcome=outcome,
+        final_answer=final,
+        tool_calls=tool_calls,
+        approvals=approvals,
+    )
+
+
+def cmd_replay(args: argparse.Namespace) -> None:
+    settings = Settings.load()
+    profile = OwnerProfile.load(Path(args.profile) if args.profile else settings.profile_path)
+    agent = build_agent(profile, model=settings.model)
+
+    events = sorted(
+        (e for path in args.events for e in load_events(Path(path))),
+        key=lambda e: e.occurred_at,
+    )
+    passed = list(dedupe(events))
+    passed_ids = {id(e) for e in passed}
+    for event in events:
+        if id(event) not in passed_ids:
+            record = RunRecord(event.id, event.type, "-", "duplicate", "중복 이벤트, 처리 생략")
+        else:
+            print(f"\n=== {event.type} ({event.id}) ===")
+            record = run_event(agent, event, args.auto_approve)
+        print(f"→ {record.outcome}: {record.final_answer[:300]}")
+        write_record(settings.runs_dir, record)
+
+
+def cmd_features(_: argparse.Namespace) -> None:
+    for f in discover_features():
+        print(f"- {f.name}: {f.description}")
+        print(f"    tools: {[getattr(t, 'name', t) for t in f.tools]}")
+        print(f"    approval_required: {list(f.approval_required)}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="restaurant-agent")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("replay", help="이벤트 JSONL 파일을 시간순으로 재생")
+    p.add_argument(
+        "events", nargs="+", help="이벤트 JSONL 경로 (여러 개 가능, 시간순으로 합쳐 재생)"
+    )
+    p.add_argument("--profile", help="프로필 JSON 경로 (기본: OWNER_PROFILE_PATH)")
+    p.add_argument(
+        "--auto-approve",
+        choices=["y", "n"],
+        help="승인 요청에 자동 응답 (데모/테스트용). 생략하면 터미널에서 묻는다.",
+    )
+    p.set_defaults(func=cmd_replay)
+
+    p = sub.add_parser("features", help="등록된 기능 목록")
+    p.set_defaults(func=cmd_features)
+
+    args = parser.parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

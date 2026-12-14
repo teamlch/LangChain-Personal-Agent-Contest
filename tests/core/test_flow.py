@@ -1,0 +1,77 @@
+"""전체 흐름 테스트: 이벤트 → 메인 에이전트 → 서브에이전트 → 승인(interrupt) → 기록.
+
+LLM 대신 정해진 순서로 답하는 가짜 모델을 쓰므로 API 키 없이 돈다.
+"""
+
+from pathlib import Path
+
+import pytest
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage
+
+from restaurant_agent.cli import run_event
+from restaurant_agent.core.agent import build_agent
+from restaurant_agent.core.events import load_events
+from restaurant_agent.core.profile import OwnerProfile
+
+EXAMPLES = Path(__file__).resolve().parents[2] / "data" / "examples"
+
+
+class ScriptedModel(GenericFakeChatModel):
+    """bind_tools 를 지원하는 가짜 모델 (도구 바인딩은 무시하고 스크립트대로 답함)."""
+
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+
+def _call(name, args, call_id):
+    return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": call_id}])
+
+
+@pytest.fixture
+def profile():
+    return OwnerProfile.load(EXAMPLES / "owner_profile.json")
+
+
+@pytest.fixture
+def order_event():
+    return load_events(EXAMPLES / "sales_ordering" / "events.jsonl")[1]
+
+
+def _order_script():
+    return iter(
+        [
+            # 메인 에이전트 → 기능1 서브에이전트에 위임
+            _call(
+                "task",
+                {"description": "발주 확인", "subagent_type": "sales_ordering"},
+                "c1",
+            ),
+            # 서브에이전트 → 발주 제출 시도 (승인 필요)
+            _call(
+                "submit_order_draft",
+                {"supplier": "한빛축산", "items": [{"item": "닭", "qty": 70}]},
+                "c2",
+            ),
+            AIMessage(content="서브에이전트 완료"),
+            AIMessage(content="발주표: 닭 70마리"),
+        ]
+    )
+
+
+@pytest.mark.parametrize(("answer", "expected"), [("y", "acted"), ("n", "rejected")])
+def test_approval_flow(profile, order_event, answer, expected, tmp_path):
+    agent = build_agent(profile, model=ScriptedModel(messages=_order_script()))
+    record = run_event(agent, order_event, auto_approve=answer)
+
+    assert record.outcome == expected
+    assert [a["action"]["name"] for a in record.approvals] == ["submit_order_draft"]
+    assert any(c["name"] == "task" for c in record.tool_calls)
+
+
+def test_no_action(profile, order_event):
+    model = ScriptedModel(messages=iter([AIMessage(content="[NO_ACTION] 이미 확인한 발주")]))
+    record = run_event(build_agent(profile, model=model), order_event, auto_approve="y")
+
+    assert record.outcome == "no_action"
+    assert record.approvals == []

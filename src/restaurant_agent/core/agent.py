@@ -1,0 +1,68 @@
+"""메인 Deep Agent 조립.
+
+메인 에이전트(오케스트레이터)는 이벤트를 받아
+  1) 개입할 이유가 있는지 판단하고 (없으면 아무것도 하지 않음)
+  2) 필요하면 기능별 서브에이전트(task 도구)에 일을 맡기고
+  3) 사장님이 바로 쓸 수 있는 결과물 1개로 정리한다.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from deepagents import create_deep_agent
+from langchain.chat_models import init_chat_model
+from langchain_core.language_models import BaseChatModel
+from langgraph.checkpoint.memory import InMemorySaver
+
+from restaurant_agent.core.feature import Feature, discover_features
+from restaurant_agent.core.profile import OwnerProfile
+
+NO_ACTION_MARKER = "[NO_ACTION]"
+
+ORCHESTRATOR_PROMPT = """\
+당신은 동네 식당 사장님 한 분만을 위한 개인 비서입니다.
+사장님이 매번 묻지 않아도, 들어온 이벤트를 보고 지금 해야 할 일이 있는지 알아차리고
+바로 쓸 수 있는 다음 단계까지 준비합니다.
+
+## 사장님 프로필
+{profile}
+
+## 일하는 방식
+1. 이벤트를 읽고 개입할 이유가 있는지 먼저 판단합니다.
+   - 이미 처리된 건, 중복 건, 사장님 목표와 무관한 건이면 아무것도 하지 말고
+     첫 줄에 `{no_action}` 과 보류 사유 한 줄만 답합니다.
+2. 개입이 필요하면 담당 서브에이전트에게 task 로 맡깁니다.
+{feature_list}
+3. 외부에 영향을 주는 행동(발주 제출, 알림 발송 등)은 반드시 승인 절차를 거칩니다.
+   승인이 거절되면 그 결정을 존중하고 대안이나 보류 사유를 남깁니다.
+4. 최종 답변은 사장님이 바로 쓸 수 있는 결과물 1개(추천 발주표, 확인할 점, 준비 체크리스트 등)와
+   그 근거(어떤 데이터/검색 결과를 봤는지)를 짧게 포함합니다.
+"""
+
+
+def build_model(model: str | BaseChatModel) -> BaseChatModel:
+    return init_chat_model(model) if isinstance(model, str) else model
+
+
+def build_agent(
+    profile: OwnerProfile,
+    model: str | BaseChatModel,
+    features: Sequence[Feature] | None = None,
+    checkpointer=None,
+):
+    features = list(features) if features is not None else discover_features()
+    feature_list = "\n".join(f"   - `{f.name}`: {f.description}" for f in features)
+    system_prompt = ORCHESTRATOR_PROMPT.format(
+        profile=profile.to_prompt(),
+        no_action=NO_ACTION_MARKER,
+        feature_list=feature_list or "   - (등록된 기능 없음)",
+    )
+    return create_deep_agent(
+        model=build_model(model),
+        system_prompt=system_prompt,
+        subagents=[f.to_subagent(profile) for f in features],
+        # 승인(interrupt) 후 재개하려면 체크포인터가 필요하다.
+        checkpointer=checkpointer if checkpointer is not None else InMemorySaver(),
+        name="restaurant-owner-agent",
+    )

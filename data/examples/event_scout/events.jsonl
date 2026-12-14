@@ -1,0 +1,2 @@
+# 기능 2 예제 이벤트 (가상 데이터). 한 줄에 이벤트 하나.
+{"id": "es-001", "type": "event_scout.daily_scan", "occurred_at": "2026-12-16T10:00:00+09:00", "payload": {"scan_days_ahead": 7}}

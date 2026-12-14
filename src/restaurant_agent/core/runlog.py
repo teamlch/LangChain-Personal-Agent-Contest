@@ -1,0 +1,36 @@
+"""실행 기록.
+
+대회 제출물: 핵심 실행 기록 5건 이상 (행동한 사례, 침묵·보류·승인 거절 사례).
+LangSmith trace 와 별개로, 이벤트 1건당 1줄을 runs/<날짜>.jsonl 에 남긴다.
+제출할 기록은 runs/submitted/ 로 옮겨 커밋한다.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Literal
+
+Outcome = Literal["acted", "no_action", "rejected", "duplicate", "error"]
+
+
+@dataclass
+class RunRecord:
+    event_id: str
+    event_type: str
+    thread_id: str
+    outcome: Outcome
+    final_answer: str = ""
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    approvals: list[dict[str, Any]] = field(default_factory=list)
+    recorded_at: str = field(default_factory=lambda: datetime.now().isoformat())
+
+
+def write_record(runs_dir: Path, record: RunRecord) -> Path:
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    path = runs_dir / f"{datetime.now():%Y%m%d}.jsonl"
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(asdict(record), ensure_ascii=False, default=str) + "\n")
+    return path
