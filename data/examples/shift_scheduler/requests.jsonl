@@ -1,3 +1,7 @@
-# 직원 요청 (가상 데이터). type: day_off / availability_change / swap
-{"request_id": "R-001", "staff_id": "S03", "type": "day_off", "date": "2026-12-26", "reason": "개인 일정", "status": "pending", "submitted_at": "2026-12-17T21:10:00+09:00"}
-{"request_id": "R-002", "staff_id": "S04", "type": "swap", "date": "2026-12-24", "with_staff_id": "S01", "status": "pending", "submitted_at": "2026-12-18T11:00:00+09:00"}
+# 직원 요청 (가상 데이터). type: day_off / availability_change / swap, status: pending / applied / rejected
+{"request_id": "R-001", "staff_id": "S03", "type": "day_off", "date": "2026-12-27", "reason": "개인 일정", "status": "pending", "submitted_at": "2026-12-17T21:10:00+09:00"}
+{"request_id": "R-002", "staff_id": "S01", "type": "swap", "date": "2026-12-23", "with_staff_id": "S04", "reason": "가족 모임", "status": "pending", "submitted_at": "2026-12-18T11:00:00+09:00"}
+{"request_id": "R-003", "staff_id": "S07", "type": "availability_change", "effective_from": "2026-12-28", "effective_to": "2027-01-10", "new_availability": "월-수 15:00-20:00", "reason": "계절학기", "status": "pending", "submitted_at": "2026-12-18T15:30:00+09:00"}
+{"request_id": "R-004", "staff_id": "S05", "type": "day_off", "date": "2026-12-20", "reason": "가족 행사", "status": "applied", "submitted_at": "2026-12-10T09:00:00+09:00"}
+{"request_id": "R-005", "staff_id": "S02", "type": "day_off", "date": "2026-12-25", "reason": "개인 일정", "status": "pending", "submitted_at": "2026-12-18T20:05:00+09:00"}
+{"request_id": "R-006", "staff_id": "S08", "type": "swap", "date": "2026-12-26", "with_staff_id": "S09", "reason": "토요일 저녁 근무 희망", "status": "pending", "submitted_at": "2026-12-22T13:40:00+09:00"}

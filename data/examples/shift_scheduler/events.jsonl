@@ -1,3 +1,16 @@
 # 기능 3 예제 이벤트 (가상 데이터). 한 줄에 이벤트 하나.
+# 12/21 주 근무표는 12/13 에 이미 공지됨 (schedules/2026-12-21.json).
+# ss-001 휴무 요청(S03, 12/27) → 공지된 근무표에서 그 칸만 바꾼 수정안 + 공지 승인 요청
 {"id": "ss-001", "type": "shift_scheduler.staff_request_submitted", "occurred_at": "2026-12-17T21:10:00+09:00", "payload": {"request_id": "R-001"}}
-{"id": "ss-002", "type": "shift_scheduler.weekly_schedule_due", "occurred_at": "2026-12-19T10:00:00+09:00", "payload": {"week_start": "2026-12-21"}}
+# ss-002 교대 요청(S01↔S04, 12/23) → 마감조 숙련자가 남는지 확인 후 반영
+{"id": "ss-002", "type": "shift_scheduler.staff_request_submitted", "occurred_at": "2026-12-18T11:00:00+09:00", "payload": {"request_id": "R-002"}}
+# (중복) ss-002 와 같은 id 로 한 번 더 들어옴 → 개입하지 않음
+{"id": "ss-002", "type": "shift_scheduler.staff_request_submitted", "occurred_at": "2026-12-18T11:01:00+09:00", "payload": {"request_id": "R-002"}}
+# ss-003 이미 반영된(applied) 요청 알림 → 변경 없음
+{"id": "ss-003", "type": "shift_scheduler.staff_request_submitted", "occurred_at": "2026-12-18T12:00:00+09:00", "payload": {"request_id": "R-004"}}
+# ss-004 성탄절 휴무 요청(S02) → 대신 들어갈 홀 숙련자가 없어 그대로는 불가, 다른 날 휴무 제안
+{"id": "ss-004", "type": "shift_scheduler.staff_request_submitted", "occurred_at": "2026-12-18T20:05:00+09:00", "payload": {"request_id": "R-005"}}
+# ss-005 주간 근무표 작성 시점 → 연말 주 초안 (가능 시간 변경 R-003 반영, 12/31 수요 +50%) + 검사 + 공지 승인 요청
+{"id": "ss-005", "type": "shift_scheduler.weekly_schedule_due", "occurred_at": "2026-12-19T10:00:00+09:00", "payload": {"week_start": "2026-12-28"}}
+# ss-006 교대 요청(S08↔S09, 12/26) → 연소자 22시 이후 근무가 되므로 반영 불가, 대타 후보 제시
+{"id": "ss-006", "type": "shift_scheduler.staff_request_submitted", "occurred_at": "2026-12-22T13:40:00+09:00", "payload": {"request_id": "R-006"}}

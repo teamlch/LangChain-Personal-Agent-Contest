@@ -8,6 +8,17 @@
 - 초안 검사: 인원 공백, 주간 근로시간 상한·휴게시간·연속 근무, 관리자 제약 위반
 - 요청을 못 들어주면 이유와 대안(다른 날 휴무, 교대 후보) 제시
 
+## 구조
+| 파일 | 역할 |
+|------|------|
+| `tools.py` | LLM 이 부르는 도구 9개 (얇은 래퍼) |
+| `engine.py` | 필요 인원 추정 · 초안 배정 · 검사. LLM 없이 결정적으로 동작 |
+| `data.py` | 데이터 폴더 읽기, 초안·공지 상태 저장 |
+| `prompts.py` | 이벤트별 처리 순서, 출력 형식, 관리자 영역 규칙 |
+
+계산은 엔진이 하고 LLM 은 결과를 읽고 설명·제안만 합니다. 그래서 같은 입력이면 같은 근무표가
+나오고, 도구 단위 테스트로 검증할 수 있습니다.
+
 ## 사장님(관리자)이 직접 하는 것
 직원 평가, 근태 평가, 직원 간 불화 판단은 **사장님이 직접** 합니다.
 에이전트는 그 결과를 배치 규칙으로만 받아서 따릅니다 (`manager_constraints.json`).
@@ -19,23 +30,67 @@
 ## 이벤트
 | type | 언제 | 기대 행동 |
 |------|------|-----------|
-| `shift_scheduler.staff_request_submitted` | 직원이 요청을 넣었을 때 | 반영한 수정안 또는 반영 불가 사유와 대안 |
-| `shift_scheduler.weekly_schedule_due` | 매주 근무표 작성 시점 | 다음 주 근무표 초안 + 검사 결과 |
+| `shift_scheduler.staff_request_submitted` | 직원이 요청을 넣었을 때 | 반영한 수정안(바뀐 칸만) + 공지 승인 요청, 또는 반영 불가 사유와 대안. 이미 반영된 요청이면 "변경 없음" |
+| `shift_scheduler.weekly_schedule_due` | 매주 근무표 작성 시점 | 다음 주 근무표 초안 + 검사 결과 + 공지 승인 요청 |
+
+예제 `events.jsonl` 7건: 휴무 반영, 교대 반영, 중복 이벤트, 이미 반영된 요청, 대타 없는 휴무(대안 제시),
+연말 주간 근무표(가능 시간 변경 + 수요 +50%), 연소자 야간 교대(반영 불가).
 
 ## 도구 (`tools.py`)
-| 도구 | 종류 | 상태 |
-|------|------|------|
-| `load_staff_roster` | 읽기 | TODO |
-| `load_staff_requests` | 읽기 | TODO |
-| `load_manager_constraints` | 읽기 (관리자 입력) | TODO |
-| `load_current_schedule` | 읽기 | TODO |
-| `estimate_staffing_needs` | 분석 | TODO |
-| `generate_shift_draft` | 작성 | TODO |
-| `validate_schedule` | 검사 | TODO |
-| `publish_schedule` | 외부 영향 (승인 필요) | TODO |
+| 도구 | 종류 | 하는 일 |
+|------|------|---------|
+| `load_staff_roster` | 읽기 | 역할·숙련도·고용 형태·최소/최대 시간·가능 시간·연소자 여부 |
+| `load_staff_requests` | 읽기 | 주간 요청 (pending / applied / rejected / all) |
+| `get_staff_request` | 읽기 | 요청 ID 하나 + 해당 주 월요일 |
+| `load_manager_constraints` | 읽기 (관리자 입력) | 근무조, 기본 필요 인원, do_not_pair, 숙련자 조건, 개인 상한 |
+| `load_current_schedule` | 읽기 | 공지된 근무표 (표 + 직원별) |
+| `estimate_staffing_needs` | 분석 | 기본 인원 × (1 + 수요 예측% + 이벤트%) |
+| `generate_shift_draft` | 작성 | 초안. `keep_existing=True` 면 공지본에서 필요한 칸만 변경. `as_of` 로 그 시각까지 접수된 요청만 |
+| `validate_schedule` | 검사 | 공백·숙련자·주 52시간·개인 상한·연소자·휴무·가능 시간·7일 연속·관리자 제약·미반영 요청, 예상 인건비(주휴 포함) |
+| `publish_schedule` | 외부 영향 (승인 필요) | error 있으면 차단. 공지본 저장, 요청 상태 applied/rejected, 공지문 생성 |
+
+### 배정 순서
+1. 법정 기준·관리자 제약을 어기는 후보는 제외 (주 52시간, 연소자 1일 7시간·주 35시간·22시 이후, 7일 연속, do_not_pair)
+2. 휴무 요청·근무 가능 시간 밖 제외
+3. 숙련자가 필요한 칸(주방 숙련자 1명, 마감조 숙련자)은 숙련자 우선
+4. 희망·계약 최소시간 대비 부족 비율이 큰 사람 우선
+5. 운영 방침 점수가 낮은 사람 우선: 같은 날 이어 붙이기, 상한 대비 누적시간(공정성),
+   직원 선호(오픈·마감·주말·기피 포지션, 최근 만족도가 낮을수록 더 무겁게), 최근 주말 근무 횟수,
+   궁합 점수, 계약 15시간 미만 직원의 15시간 넘김(주휴수당). 가중치는 `policy_weights`
+6. 본래 역할로 못 채우면 겸직(`secondary_roles`, 예: 카운터 가능한 주방 직원)으로 채움.
+   같은 근무조의 겸직 가능자를 옮기고 그 자리를 다른 직원으로 메우는 맞교환도 시도
+7. 계약시간 보충: 최소시간에 못 미친 직원에게 이어지는 시간(오픈 준비·마감 정리 `work_window` 포함)을
+   붙이고 30분 단위로 잘라 정확히 맞춤. 근무조 일부만 근무하는 칸은 `start`/`end` 로 표시하고
+   필요 인원 계산에는 넣지 않음. 공지된 근무표를 고칠 때(`keep_existing`)는 보충하지 않음
+8. 남은 공백은 `call_suggestions`: 일용직 호출(예상 비용, `on_call`)과 본인 동의 시 가능한 직원
+
+휴무 요청으로 빈 자리를 아무도 못 채우면 휴무를 반영하지 않고 `unmet_requests` 에 이유와 대안 날짜를 넣습니다.
+단, 사장님이 이미 승인한 휴무(`"owner_approved": true`)는 그대로 반영하고 인원 공백 경고만 냅니다.
+교대는 바꾼 뒤에도 모든 조건을 지키는지 확인하고, 안 되면 대타 후보를 돌려줍니다.
 
 ## 데이터
-`data/examples/shift_scheduler/` — `staff.csv`, `requests.jsonl`, `manager_constraints.json`, `events.jsonl` (모두 가상 데이터)
+기본 폴더 `data/examples/shift_scheduler/` (가상 데이터). 다른 매장 데이터는
+`SHIFT_SCHEDULER_DATA_DIR` 로 폴더를 바꾸면 됩니다 (실매장 데이터는 `data/private/` 에, 커밋 금지).
+
+| 파일 | 내용 |
+|------|------|
+| `staff.csv` | `staff_id,name,role,skill_level,employment,min_weekly_hours,max_weekly_hours,usual_availability,hourly_wage,is_minor`, (선택) `secondary_roles`. 가능 시간 예: `월-금,일 17:00-24:00; 토 15:00-22:00` |
+| `staff_preferences.csv` | (선택) `staff_id,open_shift,close_shift,weekend`(선호/가능/불가)`,avoid_roles,max_consecutive_pref,recent_satisfaction` |
+| `fairness_history.csv` | (선택) `staff_id,weekend_shifts,open_shifts,close_shifts` 최근 근무 횟수 |
+| `requests.jsonl` | `day_off`(date) / `swap`(date, with_staff_id) / `availability_change`(effective_from, effective_to, new_availability). status, submitted_at, (선택) owner_approved |
+| `manager_constraints.json` | `shifts`, `base_staffing`(weekday/weekend × 근무조 × 역할), `holiday_dates`, `do_not_pair`, `min_senior_per_shift`, `closing_shift_requires`, `weekly_hour_caps`, `max_consecutive_days`, (선택) `policy_weights`, `pair_scores`, `work_window`, `on_call` |
+| `demand_forecast.csv` | (선택) `date,adjustment_pct,reason` |
+| `schedules/<월요일>.json` | 이미 공지된 근무표 |
+
+초안·공지 결과는 `runs/shift_scheduler/` 에 쌓입니다 (`SHIFT_SCHEDULER_STATE_DIR` 로 변경, git 무시).
+예제 데이터 파일은 고치지 않으므로 재생을 처음부터 다시 하려면 이 폴더를 지우면 됩니다.
 
 ## 다른 기능과 연결
-기능 2(이벤트)나 기능 1(매출 예측)이 내놓은 예상 수요 증감(%) → `estimate_staffing_needs(demand_adjustment_pct=...)`.
+기능 2(이벤트)나 기능 1(매출 예측)이 내놓은 예상 수요 증감(%) → `estimate_staffing_needs(demand_adjustment_pct=...)`,
+`generate_shift_draft(demand_adjustment_pct=...)`.
+
+## 알려진 한계
+- 그리디 배정이라 전역 최적은 아닙니다 (보충·겸직 단계로 많이 줄였지만 더 나은 해가 있을 수 있음). 필요하면 OR-Tools 로 교체.
+- 승인 휴무로 근무일이 줄면 계약시간을 다 못 채울 수 있습니다 (`contract_top_up[].reason`). 유급 처리 여부는 사장님 판단.
+- 노동 기준은 근로기준법 일반 원칙만 반영합니다. 5인 미만 사업장 예외, 연장·야간 가산수당은 계산하지 않습니다. 실제 적용 전 노무사 확인이 필요합니다.
+- 공지는 파일(`runs/shift_scheduler/outbox/`)로만 남깁니다. 단톡방·문자 연동은 아직 없습니다.
