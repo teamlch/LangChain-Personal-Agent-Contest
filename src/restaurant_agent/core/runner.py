@@ -162,11 +162,17 @@ class EventRun:
         if self._followups_checked:
             return None
         self._followups_checked = True
+        # 이번 실행에서 사장님이 이미 거절한 도구는 후속 조치로 다시 묻지 않는다
+        # (예: 모델이 올린 근무표 공지를 거절했는데 끝나고 또 "공지할까요?"가 뜨는 것 방지)
+        rejected = {
+            a["action"]["name"] for a in self.approvals if a["decision"]["type"] == "reject"
+        }
         self._followups = [
             f
             for feature in self.features
             if feature.followups
             for f in feature.followups(self.started_at)
+            if f.name not in rejected
         ]
         if not self._followups:
             return None
