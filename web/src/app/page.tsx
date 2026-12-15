@@ -1,11 +1,10 @@
 "use client";
 
-import { ArrowRight, Loader2, Play } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
-import { toast } from "sonner";
 
 import { ApiErrorAlert, ImpactBar, KindBadge, OutcomeBadge, Pct, StatusBadge } from "@/components/common";
+import { AutopilotPanel } from "@/components/autopilot";
 import { PageBody, PageHeader } from "@/components/page-header";
 import { AlertTile } from "@/components/tiles";
 import { Button } from "@/components/ui/button";
@@ -14,12 +13,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   type Alert,
+  type Autopilot as AutopilotState,
   type CalendarEvent,
   type DayAdjustment,
   type LiveRun,
   type RunRecord,
   type Store,
-  api,
   dayLabel,
   eventLabel,
   plain,
@@ -37,7 +36,7 @@ export default function Dashboard() {
   const alerts = useApi<{ alerts: Alert[] }>("/api/alerts?limit=4", 10000);
 
   const waiting = live.data?.runs.filter((r) => r.status === "waiting_approval") ?? [];
-  const running = live.data?.runs.some((r) => r.status === "running") ?? false;
+  const auto = useApi<AutopilotState>("/api/autopilot", 2000);
   const busiest = adj.data?.days.reduce<DayAdjustment | null>(
     (best, d) => (best === null || Math.abs(d.total) > Math.abs(best.total) ? d : best),
     null,
@@ -49,10 +48,11 @@ export default function Dashboard() {
       <PageHeader
         title="대시보드"
         description={store.data ? `${store.data.owner_name} 사장님, 이번 주 매장에 영향을 줄 일정입니다.` : undefined}
-        actions={<ScanButton busy={running} onStarted={live.reload} />}
       />
       <PageBody>
         <ApiErrorAlert error={store.error ?? adj.error} />
+
+        <AutopilotPanel data={auto.data} reload={auto.reload} />
 
         <div className="grid gap-4 @3xl/main:grid-cols-3">
           <Card>
@@ -216,30 +216,5 @@ export default function Dashboard() {
         </Card>
       </PageBody>
     </>
-  );
-}
-
-function ScanButton({ busy, onStarted }: { busy: boolean; onStarted: () => void }) {
-  const [starting, setStarting] = useState(false);
-  async function start() {
-    setStarting(true);
-    try {
-      await api("/api/live-runs", {
-        method: "POST",
-        body: JSON.stringify({ type: "event_scout.daily_scan", payload: { trigger: "ui" } }),
-      });
-      toast("이벤트 스캔을 시작했습니다", { description: "검색에 1~3분 걸립니다. 실행·승인 화면에서 진행을 볼 수 있어요." });
-      onStarted();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setStarting(false);
-    }
-  }
-  return (
-    <Button onClick={start} disabled={starting || busy}>
-      {starting || busy ? <Loader2 className="animate-spin" /> : <Play />}
-      {busy ? "실행 중" : "이벤트 스캔"}
-    </Button>
   );
 }

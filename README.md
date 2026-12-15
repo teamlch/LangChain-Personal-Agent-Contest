@@ -17,7 +17,9 @@ LangChain **Deep Agents** 로 만든, 동네 식당 사장님 한 분을 위한 
 ## 구조
 
 ```
-이벤트(JSONL 재생) ─▶ 메인 Deep Agent (오케스트레이터)
+정기 일정(프로필 영업시간) ┐
+받은편지함 runs/inbox.jsonl ┼─▶ 자동 실행기(서버 백그라운드) ─▶ 메인 Deep Agent (오케스트레이터)
+이벤트 JSONL 재생(CLI)     ┘
                        ├─ 개입할 이유 없음 → [NO_ACTION] + 보류 사유
                        ├─ task → sales_ordering 서브에이전트 ─ 도구들 (발주 제출은 승인 필요)
                        ├─ task → event_scout   서브에이전트 ─ 도구들 (알림 발송은 승인 필요)
@@ -108,6 +110,19 @@ cd web && npm install && npm run dev
 
 http://localhost:3000 에서 대시보드·캘린더·승인·매장 위치 설정을 볼 수 있습니다.
 
+#### 자동 실행 (사장님이 시키지 않아도)
+
+API 서버가 켜져 있으면 자동 실행기([`web/autopilot.py`](src/restaurant_agent/web/autopilot.py))가 백그라운드에서 돕니다.
+사장님은 버튼으로 에이전트를 부르지 않고, 밖으로 나가는 일(알림·발주·근무표 공지)만 승인·거절합니다.
+
+- **정기 일정** ([`core/schedule.py`](src/restaurant_agent/core/schedule.py)): 프로필의 영업시간·정기 휴무로 정합니다.
+  282브런치는 영업일 07:00 아침 동네 일정 점검, 14:40 마감 후 매출 정리·발주 추천, 목요일 10:00 다음 주 근무표.
+- **받은편지함** `runs/inbox.jsonl`: 바깥에서 생긴 일(손님 제보, 직원 요청, 발주 입력)을 한 줄씩 붙이면 몇 초 안에 처리합니다.
+  POS·직원 앱 연동 자리이며, 화면의 데모 카드('이 일이 일어나게 하기')도 여기로 넣습니다. 같은 id 는 '중복'으로만 기록합니다.
+- **빨리감기 데모**: 대시보드의 '빨리감기 데모'는 282브런치의 이틀(12/16~17)을 가상 시계로 흘려보냅니다
+  (정기 일정 + [`data/examples/demo_timeline.jsonl`](data/examples/demo_timeline.jsonl) 의 바깥 일).
+- 대시보드에서 끄고 켤 수 있고(상태는 `runs/autopilot.json`), 서버 시작 때부터 끄려면 `.env` 에 `AUTOPILOT=off`.
+
 테스트 (API 키 불필요):
 
 ```bash
@@ -119,7 +134,7 @@ uv run pytest
 | 요구사항 | 위치 |
 |----------|------|
 | 사용자(대상·목표·선호) | `core/profile.py`, `data/examples/owner_profile.json` (282브런치), 비교용 `owner_profile_chicken.json` |
-| 입력 이벤트 1개 이상 (로컬 재생) | `core/events.py`, `data/examples/*/events.jsonl` |
+| 입력 이벤트 1개 이상 | 자동 실행: 정기 일정 `core/schedule.py` + 받은편지함 `web/autopilot.py`, 로컬 재생: `core/events.py`, `data/examples/*/events.jsonl` |
 | 핵심 판단에 Deep Agents, 읽기 도구 1개 이상 | `core/agent.py`, 각 기능 `tools.py` |
 | 바로 쓸 수 있는 결과물 1개 | 오케스트레이터 프롬프트 (발주표 / 준비 체크리스트) |
 | 개입할 이유 없으면 아무것도 안 함, 외부 영향은 승인 후 | `[NO_ACTION]`, `Feature.approval_required` |

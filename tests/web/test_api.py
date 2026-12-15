@@ -30,6 +30,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "_settings", lambda: settings)
     api._AGENT_CACHE.clear()
     api._LIVE.clear()
+    api._AUTO.clear()
     return TestClient(api.app)
 
 
@@ -151,3 +152,30 @@ def test_shift_scenarios_use_282_requests(client):
         rid = s["event"]["payload"].get("request_id")
         if s["feature"] == "shift_scheduler" and rid:
             assert f'"request_id": "{rid}"' in requests, rid
+
+
+def test_inbox_event_is_picked_up_by_autopilot(client, monkeypatch):
+    agent = build_agent(api._profile(), model=ScriptedModel(messages=_order_script()))
+    monkeypatch.setattr(api, "_agent", lambda: agent)
+    queued = client.post(
+        "/api/inbox",
+        json={"type": "sales_ordering.order_placed", "title": "발주 점검", "label": "발주 앱"},
+    ).json()
+    assert queued["enabled"] is True
+    api._autopilot().step()  # 서버에선 백그라운드 스레드가 몇 초마다 부른다
+    [entry] = client.get("/api/autopilot").json()["activity"]
+    assert (entry["title"], entry["label"], entry["event_id"]) == (
+        "발주 점검",
+        "발주 앱",
+        queued["queued"],
+    )
+    run = _wait(client, entry["run_id"], {"waiting_approval", "error"})
+    assert run["status"] == "waiting_approval" and run["title"] == "발주 점검"
+
+
+def test_demo_endpoint_sets_virtual_clock(client, monkeypatch):
+    monkeypatch.setattr(api.Autopilot, "start", lambda self: None)  # 스레드 없이 상태만
+    snap = client.post("/api/autopilot/demo").json()
+    assert snap["mode"] == "demo" and snap["now"].startswith("2026-12-16T06:00")
+    assert snap["upcoming"][0]["title"] == "아침 동네 일정 점검"
+    assert client.delete("/api/autopilot/demo").json()["mode"] == "live"

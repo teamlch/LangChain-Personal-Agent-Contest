@@ -39,7 +39,6 @@ export default function RunsPage() {
   const scenarios = useApi<{ scenarios: Scenario[] }>("/api/scenarios");
   const active = live.data?.runs.filter((r) => r.status !== "done") ?? [];
   const finished = live.data?.runs.filter((r) => r.status === "done").slice(0, 3) ?? [];
-  const busy = active.some((r) => r.status === "running");
   const groups = FEATURE_ORDER.map((f) => ({
     feature: f,
     items: scenarios.data?.scenarios.filter((s) => s.feature === f) ?? [],
@@ -47,7 +46,7 @@ export default function RunsPage() {
 
   return (
     <>
-      <PageHeader title="실행·승인" description="상황 카드를 눌러 에이전트를 실행하고, 밖으로 나가는 일(알림·발주·근무표 공지)은 여기서 승인합니다." />
+      <PageHeader title="실행·승인" description="에이전트는 정해진 시각과 들어온 일에 맞춰 스스로 일합니다. 밖으로 나가는 일(알림·발주·근무표 공지)은 여기서 승인합니다." />
       <PageBody>
         <ApiErrorAlert error={live.error ?? scenarios.error} />
 
@@ -63,7 +62,7 @@ export default function RunsPage() {
         <section className="flex flex-col gap-4">
           <div>
             <h2 className="text-sm font-medium">데모 상황</h2>
-            <p className="text-sm text-muted-foreground">282브런치(구미동, 07:40~14:30, 월요일 휴무)에서 일어날 법한 일입니다. 카드를 누르면 자세한 내용과 실행 버튼이 나옵니다.</p>
+            <p className="text-sm text-muted-foreground">282브런치(구미동, 07:40~14:30, 월요일 휴무)에서 일어날 법한 일입니다. 카드를 눌러 &lsquo;이 일이 일어나게&rsquo; 하면 받은편지함에 들어가고, 에이전트가 알아서 처리합니다.</p>
           </div>
           {groups.map((g) => (
             <div key={g.feature} className="flex flex-col gap-2">
@@ -73,7 +72,7 @@ export default function RunsPage() {
               </div>
               <div className="grid gap-2 @2xl/main:grid-cols-2 @5xl/main:grid-cols-4">
                 {g.items.map((s) => (
-                  <ScenarioTile key={s.id} scenario={s} busy={busy} onStarted={live.reload} />
+                  <ScenarioTile key={s.id} scenario={s} onStarted={live.reload} />
                 ))}
               </div>
             </div>
@@ -124,17 +123,21 @@ export default function RunsPage() {
   );
 }
 
-function ScenarioTile({ scenario: s, busy, onStarted }: { scenario: Scenario; busy: boolean; onStarted: () => void }) {
+function ScenarioTile({ scenario: s, onStarted }: { scenario: Scenario; onStarted: () => void }) {
   const [open, setOpen] = useState(false);
   const [starting, setStarting] = useState(false);
   async function start() {
     setStarting(true);
     try {
-      await api("/api/live-runs", {
+      const res = await api<{ enabled: boolean; running: boolean }>("/api/inbox", {
         method: "POST",
-        body: JSON.stringify({ ...s.event, title: s.title }),
+        body: JSON.stringify({ ...s.event, title: s.title, label: s.label || "데모" }),
       });
-      toast(`'${s.title}' 실행을 시작했습니다`, { description: "검색이 들어가면 1~3분 걸립니다. 위 '진행 중'에서 볼 수 있어요." });
+      if (res.enabled && res.running) {
+        toast(`'${s.title}' 이(가) 들어왔습니다`, { description: "에이전트가 몇 초 안에 알아서 처리합니다. 위 '진행 중'에서 볼 수 있어요." });
+      } else {
+        toast.warning(`'${s.title}' 을(를) 받은편지함에 넣었습니다`, { description: "자동 실행이 꺼져 있어 대기 중입니다. 대시보드에서 켜 주세요." });
+      }
       setOpen(false);
       onStarted();
     } catch (e) {
@@ -164,7 +167,7 @@ function ScenarioTile({ scenario: s, busy, onStarted }: { scenario: Scenario; bu
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{s.title}</DialogTitle>
-            <DialogDescription>{FEATURE_LABEL[s.feature] ?? s.feature}</DialogDescription>
+            <DialogDescription>{FEATURE_LABEL[s.feature] ?? s.feature}{s.label ? ` · ${s.label}에서 들어오는 일` : ""}</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-1">
             <div className="text-xs font-medium text-muted-foreground">상황</div>
@@ -183,9 +186,9 @@ function ScenarioTile({ scenario: s, busy, onStarted }: { scenario: Scenario; bu
           )}
           <DialogFooter>
             {!s.ready && <span className="mr-auto self-center text-xs text-muted-foreground">{s.note || "이 기능은 아직 만드는 중이라 실행할 수 없습니다."}</span>}
-            <Button onClick={start} disabled={!s.ready || starting || busy}>
+            <Button onClick={start} disabled={!s.ready || starting}>
               {starting ? <Loader2 className="animate-spin" /> : <Play />}
-              {busy ? "다른 실행이 진행 중" : "이 상황으로 실행"}
+              이 일이 일어나게 하기
             </Button>
           </DialogFooter>
         </DialogContent>

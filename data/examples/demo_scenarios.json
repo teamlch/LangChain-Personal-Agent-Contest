@@ -1,5 +1,5 @@
 {
-  "_comment": "데모 시나리오 (가상 상황). 화면(실행·승인)에 작은 카드로 보이고, 눌러서 실행한다. 매장: 282브런치 (구미동, 07:40~14:30, 월 휴무). 근무표 상황은 282 근무표 데이터 기준이라 .env 에 SHIFT_SCHEDULER_DATA_DIR=data/examples/282brunch/agent/shift_scheduler , 발주 상황은 SALES_ORDERING_DATA_DIR=data/examples/282brunch/agent/sales_ordering/demo_1216 (12/16 마감 시점)이 필요하다. ready=false 는 실행 버튼을 막고 note 로 이유를 보여 준다.",
+  "_comment": "데모 시나리오 (가상 상황). 화면(실행·승인)에 작은 카드로 보이고, 누르면 받은편지함에 들어가고 자동 실행기가 처리한다. label 은 어디서 온 일인지. 매장: 282브런치 (구미동, 07:40~14:30, 월 휴무). 근무표 상황은 282 근무표 데이터 기준이라 .env 에 SHIFT_SCHEDULER_DATA_DIR=data/examples/282brunch/agent/shift_scheduler , 발주 상황은 SALES_ORDERING_DATA_DIR=data/examples/282brunch/agent/sales_ordering/demo_1216 (12/16 마감 시점)이 필요하다. ready=false 는 실행 버튼을 막고 note 로 이유를 보여 준다.",
   "scenarios": [
     {
       "id": "scan-week",
@@ -16,7 +16,8 @@
         "payload": {
           "scan_days_ahead": 7
         }
-      }
+      },
+      "label": "정기 일정"
     },
     {
       "id": "tip-market",
@@ -34,7 +35,8 @@
           "tip": "이번 주 토요일(12/19) 오전 구미동에서 연말 장터가 열린다",
           "reported_by": "단골 손님"
         }
-      }
+      },
+      "label": "손님 제보"
     },
     {
       "id": "tip-night-match",
@@ -52,7 +54,8 @@
           "tip": "12/17(목) 밤 9시 국가대표 축구 경기 TV 생중계",
           "reported_by": "직원"
         }
-      }
+      },
+      "label": "직원 제보"
     },
     {
       "id": "tip-closed-day",
@@ -70,7 +73,8 @@
           "tip": "12/21(월) 낮 탄천종합운동장 대형 행사",
           "reported_by": "이웃 가게 사장님"
         }
-      }
+      },
+      "label": "이웃 제보"
     },
     {
       "id": "staff-swap",
@@ -87,7 +91,8 @@
         "payload": {
           "request_id": "R0017"
         }
-      }
+      },
+      "label": "직원 앱"
     },
     {
       "id": "staff-rejected",
@@ -103,7 +108,8 @@
         "payload": {
           "request_id": "LV-1217-E03"
         }
-      }
+      },
+      "label": "직원 앱"
     },
     {
       "id": "owner-day-off",
@@ -120,7 +126,8 @@
         "payload": {
           "request_id": "R0022"
         }
-      }
+      },
+      "label": "사장님 메모"
     },
     {
       "id": "weekly-schedule",
@@ -137,7 +144,8 @@
         "payload": {
           "week_start": "2026-12-21"
         }
-      }
+      },
+      "label": "정기 일정"
     },
     {
       "id": "weekly-newyear",
@@ -154,7 +162,8 @@
         "payload": {
           "week_start": "2026-12-28"
         }
-      }
+      },
+      "label": "정기 일정"
     },
     {
       "id": "sales-closed",
@@ -172,7 +181,8 @@
           "date": "2026-12-16"
         },
         "occurred_at": "2026-12-16T15:00:00+09:00"
-      }
+      },
+      "label": "정기 일정"
     },
     {
       "id": "order-typo",
@@ -200,7 +210,8 @@
           ]
         },
         "occurred_at": "2026-12-16T15:50:00+09:00"
-      }
+      },
+      "label": "발주 앱"
     }
   ]
 }

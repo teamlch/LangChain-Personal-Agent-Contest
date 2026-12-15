@@ -111,8 +111,36 @@ export type Alert = Record<string, unknown> & {
   events?: CalendarEvent[];
 };
 
+export type AutopilotItem = {
+  at: string;
+  title: string;
+  source: "schedule" | "inbox";
+  /** 어디서 온 일인지: 정기 일정, 손님 제보, 직원 앱 … */
+  label: string;
+  event_id: string;
+  event_type: string;
+  run_id?: string | null;
+  status?: LiveRun["status"];
+  outcome?: RunRecord["outcome"];
+};
+
+export type Autopilot = {
+  enabled: boolean;
+  running: boolean;
+  mode: "live" | "demo";
+  /** 지금 시각 (빨리감기 데모면 가상 시각) */
+  now: string;
+  demo_end: string | null;
+  demo_done: boolean;
+  busy: boolean;
+  upcoming: AutopilotItem[];
+  activity: AutopilotItem[];
+};
+
 export type Scenario = {
   id: string;
+  /** 어디서 온 일인지 (손님 제보, 직원 앱 …) */
+  label?: string;
   feature: string;
   title: string;
   situation: string;

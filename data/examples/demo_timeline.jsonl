@@ -1,0 +1,9 @@
+# 빨리감기 데모: 282브런치의 이틀 (12/16 수 ~ 12/17 목) 동안 바깥에서 생기는 일.
+# 정기 일정(아침 일정 점검 07:00, 마감 후 발주 14:40, 목요일 10:00 근무표)은 core/schedule.py 가 프로필로 정해 섞는다.
+# 한 줄: {"at", "title", "label", "event": {"id", "type", "payload"}}. 근무표·발주 데이터는 .env.example 의 282 폴더 기준.
+{"at": "2026-12-16T09:20:00+09:00", "title": "토요일 동네 장터 소식", "label": "손님 제보", "event": {"id": "tl-tip-market", "type": "event_scout.tip_received", "payload": {"tip": "이번 주 토요일(12/19) 오전 구미동에서 연말 장터가 열린다", "reported_by": "단골 손님"}}}
+{"at": "2026-12-16T11:05:00+09:00", "title": "일요일 근무 교환 요청", "label": "직원 앱", "event": {"id": "tl-swap-R0017", "type": "shift_scheduler.staff_request_submitted", "payload": {"request_id": "R0017"}}}
+{"at": "2026-12-16T11:06:00+09:00", "title": "같은 교환 요청이 한 번 더 옴", "label": "직원 앱", "event": {"id": "tl-swap-R0017", "type": "shift_scheduler.staff_request_submitted", "payload": {"request_id": "R0017"}}}
+{"at": "2026-12-16T15:50:00+09:00", "title": "계란 160판 발주 입력", "label": "발주 앱", "event": {"id": "tl-order-egg", "type": "sales_ordering.order_placed", "payload": {"order_id": "PO1216-DEMO1", "supplier": "이천계란농장", "delivery_date": "2026-12-19", "items": [{"item": "계란(특란)", "qty": 160, "unit": "30구 판", "unit_price": 8690}]}}}
+{"at": "2026-12-17T08:30:00+09:00", "title": "오늘 밤 축구 중계 소식", "label": "직원 제보", "event": {"id": "tl-tip-match", "type": "event_scout.tip_received", "payload": {"tip": "12/17(목) 밤 9시 국가대표 축구 경기 TV 생중계", "reported_by": "직원"}}}
+{"at": "2026-12-17T12:00:00+09:00", "title": "사장님 격주 일요일 휴무 메모", "label": "사장님 메모", "event": {"id": "tl-owner-R0022", "type": "shift_scheduler.staff_request_submitted", "payload": {"request_id": "R0022"}}}

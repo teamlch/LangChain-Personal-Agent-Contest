@@ -7,9 +7,11 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import traceback
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -26,8 +28,21 @@ from restaurant_agent.core.feature import discover_features
 from restaurant_agent.core.profile import OwnerProfile, clear_local_location, save_local_location
 from restaurant_agent.core.runlog import RunRecord, write_record
 from restaurant_agent.core.runner import APPROVE, EventRun, reject
+from restaurant_agent.core.schedule import plan
+from restaurant_agent.web.autopilot import Autopilot, Item, load_timeline
 
-app = FastAPI(title="restaurant-agent", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # 서버가 켜져 있는 동안 자동 실행기가 백그라운드에서 돈다 (AUTOPILOT=off 면 끔)
+    if os.getenv("AUTOPILOT", "on").lower() not in ("off", "0", "false"):
+        _autopilot().start()
+    yield
+    if _AUTO:
+        _autopilot().stop()
+
+
+app = FastAPI(title="restaurant-agent", version="0.1.0", lifespan=lifespan)
 
 
 def _settings() -> Settings:
@@ -306,3 +321,118 @@ def _live(run_id: str) -> LiveRun:
     if not live:
         raise HTTPException(404, "실행을 찾을 수 없음 (서버를 재시작하면 진행 중 실행은 사라짐)")
     return live
+
+
+# ---- 자동 실행 (백그라운드) ------------------------------------------------------------
+
+_AUTO: dict[str, Autopilot] = {}
+DEMO_TIMELINE = PROJECT_ROOT / "data" / "examples" / "demo_timeline.jsonl"
+DEMO_START = datetime.fromisoformat("2026-12-16T06:00:00+09:00")
+DEMO_END = datetime.fromisoformat("2026-12-17T23:00:00+09:00")
+
+
+def _launch(event: Event, title: str) -> str:
+    live = LiveRun(event, title)
+    with _LIVE_LOCK:
+        _LIVE[live.id] = live
+    live.start()
+    return live.id
+
+
+def _run_status(run_id: str) -> str:
+    with _LIVE_LOCK:
+        live = _LIVE.get(run_id)
+    return live.status if live else "done"
+
+
+def _record_duplicate(event: Event, title: str) -> None:
+    write_record(
+        _settings().runs_dir,
+        RunRecord(
+            event.id,
+            event.type,
+            "-",
+            "duplicate",
+            "같은 일이 다시 들어와 처리하지 않았습니다 (이벤트 id 중복).",
+            title=title,
+        ),
+    )
+
+
+def _autopilot() -> Autopilot:
+    if "auto" not in _AUTO:
+        runs = _settings().runs_dir
+        _AUTO["auto"] = Autopilot(
+            launch=_launch,
+            status=_run_status,
+            record_duplicate=_record_duplicate,
+            profile=_profile,
+            state_path=runs / "autopilot.json",
+            inbox_path=runs / "inbox.jsonl",
+        )
+    return _AUTO["auto"]
+
+
+@app.get("/api/autopilot")
+def get_autopilot() -> dict[str, Any]:
+    """자동 실행 상태: 켜짐 여부, 지금(데모면 가상) 시각, 다음 할 일, 최근 활동(실행 상태 포함)."""
+    snap = _autopilot().snapshot()
+    for a in snap["activity"]:
+        run_id = a.get("run_id")
+        with _LIVE_LOCK:
+            live = _LIVE.get(run_id) if run_id else None
+        if live:
+            a["status"] = live.status
+            if live.record:
+                a["outcome"] = live.record.outcome
+    return snap
+
+
+class AutopilotIn(BaseModel):
+    enabled: bool
+
+
+@app.post("/api/autopilot")
+def set_autopilot(body: AutopilotIn) -> dict[str, Any]:
+    auto = _autopilot()
+    auto.set_enabled(body.enabled)
+    if body.enabled:
+        auto.start()
+    return get_autopilot()
+
+
+@app.post("/api/autopilot/demo")
+def start_demo() -> dict[str, Any]:
+    """빨리감기 데모: 282브런치 12/16~12/17 의 정기 일정과 바깥 일을 가상 시계로 흘려보낸다."""
+    items = load_timeline(DEMO_TIMELINE) + [
+        Item(p.at, p.event, p.title, p.source) for p in plan(_profile(), DEMO_START, DEMO_END)
+    ]
+    auto = _autopilot()
+    auto.start_demo(items, DEMO_START, DEMO_END)
+    auto.start()
+    return get_autopilot()
+
+
+@app.delete("/api/autopilot/demo")
+def stop_demo() -> dict[str, Any]:
+    _autopilot().stop_demo()
+    return get_autopilot()
+
+
+class InboxIn(BaseModel):
+    type: str
+    payload: dict[str, Any] = Field(default_factory=dict)
+    id: str | None = None
+    title: str = ""
+    label: str = Field(default="", description="어디서 온 일인지 (손님 제보, 직원 앱 …)")
+    occurred_at: datetime | None = None
+
+
+@app.post("/api/inbox")
+def post_inbox(body: InboxIn) -> dict[str, Any]:
+    """바깥에서 생긴 일을 받은편지함에 넣는다. 자동 실행기가 알아서 집어 처리한다."""
+    raw = body.model_dump(mode="json", exclude_none=True)
+    raw.setdefault("id", f"inbox-{uuid.uuid4().hex[:8]}")
+    auto = _autopilot()
+    auto.submit(raw)
+    return {"queued": raw["id"], "enabled": auto.enabled, "running": auto.running}
