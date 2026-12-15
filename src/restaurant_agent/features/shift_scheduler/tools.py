@@ -9,7 +9,7 @@ LLM 은 결과를 읽고 사장님께 설명·제안하는 역할만 한다.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from langchain_core.tools import tool
@@ -20,6 +20,59 @@ from restaurant_agent.features.shift_scheduler import engine as E
 
 def _error(tool_name: str, exc: Exception) -> dict[str, Any]:
     return {"status": "error", "tool": tool_name, "message": str(exc)}
+
+
+# ---- 직원 요청 처리 방향 (모델 판단 전에 코드가 정한다) -----------------------------
+
+
+def _request_next_step(r: dict[str, Any], week_start: str) -> tuple[str, str]:
+    status = r.get("status", "pending")
+    if status in ("applied", "rejected", "cancelled"):
+        return "no_change", f"{r['request_id']}는 이미 {status}입니다. 근무표를 바꾸지 않습니다."
+    dates = D.request_dates(r)
+    submitted = r.get("submitted_at")
+    if submitted and dates and max(dates) < datetime.fromisoformat(submitted).date():
+        return (
+            "past_date",
+            "요청 날짜가 이미 지났습니다. 근무표를 고치거나 공지하지 않습니다. "
+            "사장님께 근태 기록(병결 인정 여부 등)만 안내합니다.",
+        )
+    if not D.load_schedule(week_start):
+        same_day = [
+            o["request_id"]
+            for o in D.load_requests()
+            if o["request_id"] != r["request_id"]
+            and o.get("type") == "day_off"
+            and o.get("status", "pending") in ("pending", "applied")
+            and r.get("date")
+            and o.get("date") == r.get("date")
+        ]
+        note = (
+            f"{week_start} 주 근무표가 아직 없습니다. 지금은 초안·공지를 만들지 않고, "
+            "주간 근무표를 만들 때 반영합니다."
+        )
+        if r.get("type") == "swap":
+            note += " 교대(swap)는 맞바꿀 근무가 아직 없어 지금 반영할 수 없습니다. 근무 가능 시간 안이면 주간 초안 때 다시 봅니다."
+        if same_day:
+            note += f" 같은 날 휴무 요청이 더 있습니다({', '.join(same_day)}): 인원이 모자랄 수 있습니다."
+        return "wait_for_weekly_draft", note
+    return "draft_change", "공지된 근무표에서 바뀌어야 하는 칸만 고친 수정안을 만듭니다."
+
+
+def _hold_week(week_start: str, request_id: str, reason: str) -> None:
+    """이 주는 지금 공지하지 않기로 했다고 남긴다. 후속 조치(pending_publish)가 공지를 다시 묻지 않게."""
+    holds = D.load_holds()
+    holds[week_start] = {
+        "held_at": datetime.now(UTC).isoformat(),
+        "request_id": request_id,
+        "reason": reason,
+    }
+    D.save_holds(holds)
+
+
+def _held_since(week_start: str, since: datetime) -> bool:
+    hold = D.load_holds().get(week_start)
+    return bool(hold) and datetime.fromisoformat(hold["held_at"]) >= since
 
 
 # ---- 읽기 도구 ----------------------------------------------------------------
@@ -57,13 +110,30 @@ def load_staff_requests(week_start: str, status: str = "pending") -> dict[str, A
 @tool
 def get_staff_request(request_id: str) -> dict[str, Any]:
     """요청 하나를 ID(예: R-001)로 조회한다. 이벤트에 request_id 만 있을 때 쓴다.
-    결과의 week_start 로 다른 도구를 부르면 된다."""
+    결과의 week_start 로 다른 도구를 부르면 된다.
+
+    next_step 을 꼭 따른다 (코드가 정한 처리 방향):
+    - draft_change: 공지된 근무표가 있는 주 → 수정안을 만들고 검사한다.
+    - no_change: 이미 applied/rejected/cancelled → 근무표를 다시 만들지 않는다.
+    - past_date: 요청 날짜가 접수 시각보다 이미 지났음 → 근무표를 고치거나 공지하지 않고 근태 기록만 안내.
+    - wait_for_weekly_draft: 그 주 근무표가 아직 없음 → 지금 초안·공지를 만들지 않고, 주간 근무표를
+      만들 때 반영된다고 안내한다 (같은 날 겹치는 휴무가 있으면 메모로 알린다).
+    """
     try:
         for r in D.load_requests():
             if r["request_id"] == request_id:
                 anchor = D.request_dates(r)[0]
                 week_start = anchor.fromordinal(anchor.toordinal() - anchor.weekday()).isoformat()
-                return {"status": "ok", "request": r, "week_start": week_start}
+                step, note = _request_next_step(r, week_start)
+                if step in ("past_date", "wait_for_weekly_draft"):
+                    _hold_week(week_start, request_id, step)
+                return {
+                    "status": "ok",
+                    "request": r,
+                    "week_start": week_start,
+                    "next_step": step,
+                    "next_step_note": note,
+                }
         return {"status": "not_found", "request_id": request_id}
     except Exception as exc:  # noqa: BLE001
         return _error("get_staff_request", exc)
@@ -332,6 +402,8 @@ def pending_publish(since: datetime) -> list:
 
     out = []
     for draft in _unpublished_drafts(since):
+        if _held_since(draft["week_start"], since):
+            continue  # 이번 실행에서 '지금은 공지 안 함'으로 정한 주 (직원 요청: 근무표 없는 주·지난 날짜)
         if E.publish_blockers(draft):
             continue
         report = E.validate(draft)
