@@ -171,6 +171,38 @@ def validate_schedule(draft_id: str) -> dict[str, Any]:
         return _error("validate_schedule", exc)
 
 
+@tool
+def handle_urgent_absence(
+    staff_id: str,
+    date: str,
+    shift_id: str | None = None,
+    reason: str = "",
+    reported_at: str | None = None,
+) -> dict[str, Any]:
+    """공지된 근무표가 있는데 직원이 당일·전날 갑자기 못 나올 때(긴급 휴무), 그 칸만 대타를 찾는다.
+
+    date: 못 나오는 날(YYYY-MM-DD). shift_id: 그 근무조만 빠지면 지정(없으면 그날 근무 전부).
+    reported_at: 연락받은 시각(ISO, 이벤트 시각). 다른 칸은 건드리지 않는다.
+    대타 후보는 쉬는 직원 중 가능 시간·법정 기준(연소자 22시·1일 7시간, 주 52시간, 7일 연속)·
+    계약 상한·관리자 제약을 지키는 사람이고, 본래 역할 → 겸직 순으로 고른다.
+
+    status:
+    - covered / partially_covered: draft_id 가 있다. publish_schedule(draft_id) 로 바뀐 사람에게만
+      알리는 공지 승인을 요청한다. cover_requests 는 대타에게 보낼 요청 문장.
+      partially_covered 면 gaps(못 채운 칸)도 같이 보고한다.
+    - no_cover: 대타 없음. gaps 의 호출 비용(estimated_cost_krw), ask_if_agreed(본인 동의 시 가능),
+      owner_fill_in(사장님이 직접 들어가는 안)을 보고하고 공지하지 않는다.
+    - no_published_schedule: 공지된 근무표가 없다 → 일반 요청처럼 주간 초안 흐름으로 처리.
+    - not_scheduled: 그날 근무가 없다 → 변경 없음.
+    - duplicate: 같은 직원·같은 날짜를 이미 처리했다 → 다시 처리하지 않는다.
+    absence.reason_private(사유)는 직원 공지·대타 요청 문장에 쓰지 않는다.
+    """
+    try:
+        return E.plan_urgent_absence(staff_id, date, shift_id, reason, reported_at)
+    except Exception as exc:  # noqa: BLE001
+        return _error("handle_urgent_absence", exc)
+
+
 # ---- 외부 영향 도구 (승인 필요) ---------------------------------------------------
 
 
@@ -178,9 +210,11 @@ def _publish(draft_id: str, message_to_staff: str = "") -> dict[str, Any]:
     draft = D.load_draft(draft_id)
     if not draft:
         return {"status": "not_found", "draft_id": draft_id}
-    report = E.validate(draft)
-    if not report["ok"]:
-        return {"status": "blocked", "draft_id": draft_id, "issues": report["issues"]}
+    errors = E.publish_blockers(draft)
+    if errors:
+        return {"status": "blocked", "draft_id": draft_id, "issues": errors}
+    if draft.get("kind") == "urgent_absence":
+        return _publish_urgent(draft, message_to_staff)
     published = {
         "week_start": draft["week_start"],
         "status": "published",
@@ -209,10 +243,46 @@ def _publish(draft_id: str, message_to_staff: str = "") -> dict[str, Any]:
     }
 
 
+def _publish_urgent(draft: dict[str, Any], message_to_staff: str) -> dict[str, Any]:
+    """긴급 휴무 수정안 공지: 근무표 전체가 아니라 바뀐 사람(빠진 직원 + 대타)에게만 알린다."""
+    urgent = draft["urgent"]
+    published = {
+        "week_start": draft["week_start"],
+        "status": "published",
+        "published_at": datetime.now().isoformat(timespec="seconds"),
+        "source_draft_id": draft["draft_id"],
+        "assignments": draft["assignments"],
+    }
+    path = D.save_published(published)
+    notice = "\n".join(
+        [urgent["head"]]
+        + ([message_to_staff.strip()] if message_to_staff.strip() else [])
+        + urgent["notice_lines"]
+    )
+    staff_id, day = urgent["key"].split("|")
+    outbox = D.state_dir() / "outbox" / f"{draft['week_start']}-urgent-{staff_id}-{day}.txt"
+    outbox.parent.mkdir(parents=True, exist_ok=True)
+    outbox.write_text(notice, encoding="utf-8")
+    D.record_urgent(
+        urgent["key"], {"status": "published", "published_at": published["published_at"]}
+    )
+    return {
+        "status": "published",
+        "week_start": draft["week_start"],
+        "saved_to": str(path),
+        "applied_requests": [],
+        "rejected_requests": [],
+        "notice_to": urgent["notify_only"],
+        "notice": notice,
+    }
+
+
 @tool
 def publish_schedule(draft_id: str, message_to_staff: str = "") -> dict[str, Any]:
     """근무표를 확정하고 직원들에게 공지한다. 실행 전 사장님 승인이 필요하다.
 
+    긴급 휴무 수정안(handle_urgent_absence 의 draft_id)이면 근무표 전체가 아니라 바뀐 사람
+    (빠진 직원 + 대타)에게만 알리고, 공지된 근무표에 원래 있던 error 는 막지 않는다.
     검사에서 error 가 있으면 공지하지 않고 blocked 를 돌려준다. 공지되면 반영된 요청은 applied,
     들어줄 수 없던 요청은 rejected 로 바뀐다. message_to_staff 에는 관리자 제약의 이유나
     직원 평가를 쓰지 않는다.
@@ -262,9 +332,9 @@ def pending_publish(since: datetime) -> list:
 
     out = []
     for draft in _unpublished_drafts(since):
-        report = E.validate(draft)
-        if not report["ok"]:
+        if E.publish_blockers(draft):
             continue
+        report = E.validate(draft)
         draft_id, week = draft["draft_id"], draft["week_start"]
         days = D.week_dates(week)
         message = f"{_md(days[0].isoformat())}~{_md(days[-1].isoformat())} 근무표입니다. 확인 부탁드립니다."
@@ -280,10 +350,18 @@ def pending_publish(since: datetime) -> list:
             checks.append(f"반영 못 한 요청 {len(draft['unmet_requests'])}건")
         if draft.get("changes"):
             checks.append(f"공지된 근무표에서 바뀐 칸 {len(draft['changes'])}개")
-        description = (
-            f"{_md(days[0].isoformat())} 주 근무표 초안({draft_id})이 아직 공지되지 않았습니다. "
-            "직원 단톡방에 공지할까요?" + (" 확인할 점: " + ", ".join(checks) if checks else "")
-        )
+        if draft.get("kind") == "urgent_absence":
+            u = draft["urgent"]
+            message = ""
+            description = (
+                f"긴급 휴무 대타 수정안({draft_id})이 아직 공지되지 않았습니다. "
+                f"{', '.join(u['notify_only'])}에게만 알릴까요? " + " / ".join(u["notice_lines"])
+            )
+        else:
+            description = (
+                f"{_md(days[0].isoformat())} 주 근무표 초안({draft_id})이 아직 공지되지 않았습니다. "
+                "직원 단톡방에 공지할까요?" + (" 확인할 점: " + ", ".join(checks) if checks else "")
+            )
         out.append(
             Followup(
                 name="publish_schedule",
@@ -304,6 +382,7 @@ TOOLS = [
     estimate_staffing_needs,
     generate_shift_draft,
     validate_schedule,
+    handle_urgent_absence,
     publish_schedule,
 ]
 

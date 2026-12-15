@@ -13,6 +13,7 @@
   drafts/<draft_id>.json     초안
   published/<월요일>.json     에이전트가 공지한 근무표 (데이터 폴더보다 우선)
   request_status.json        공지로 반영된 요청의 상태 덮어쓰기
+  urgent_absences.json       긴급 휴무 처리 기록 (같은 직원·날짜 중복 방지)
 
 예제 데이터 파일은 읽기만 하고 고치지 않는다.
 """
@@ -344,6 +345,18 @@ def list_drafts() -> list[dict[str, Any]]:
     if not folder.exists():
         return []
     return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(folder.glob("*.json"))]
+
+
+def load_urgent_log() -> dict[str, dict[str, Any]]:
+    """긴급 휴무 처리 기록 (직원|날짜 → 처리 결과). 같은 긴급 휴무를 두 번 처리하지 않으려고 쓴다."""
+    path = state_dir() / "urgent_absences.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def record_urgent(key: str, entry: dict[str, Any]) -> None:
+    log = load_urgent_log()
+    log[key] = {**log.get(key, {}), **entry}
+    _write_json(state_dir() / "urgent_absences.json", log)
 
 
 def _write_json(path: Path, obj: Any) -> None:

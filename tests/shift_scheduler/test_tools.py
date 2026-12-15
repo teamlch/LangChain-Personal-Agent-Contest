@@ -391,7 +391,7 @@ def test_pending_publish_skips_error_and_unchanged_drafts(state_dir, monkeypatch
     assert T.pending_publish(since) == []
     # 검사 error 가 있으면 공지하지 않는다
     E.generate_draft("2026-12-28", True, 0.0, None)
-    monkeypatch.setattr(T.E, "validate", lambda d: {"ok": False, "issues": []})
+    monkeypatch.setattr(T.E, "publish_blockers", lambda d: [{"severity": "error"}])
     assert T.pending_publish(since) == []
 
 
@@ -406,3 +406,87 @@ def test_pending_publish_282_weekly_draft(monkeypatch, state_dir):
     E.generate_draft("2026-12-21", True, 0.0, "2026-12-17T10:00:00+09:00")
     [f] = pending_publish(since)
     assert "호출 제안" in f.description
+
+
+# ---- 공지 뒤 긴급 휴무 (이슈 #9-2) -----------------------------------------------------
+
+
+@pytest.fixture
+def brunch(monkeypatch):
+    monkeypatch.setenv("SHIFT_SCHEDULER_DATA_DIR", str(BRUNCH))
+
+
+def _keys(assignments):
+    return {(a["date"], a["shift_id"], a["role"], a["staff_id"]) for a in assignments}
+
+
+def test_urgent_absence_covers_only_that_cell(brunch, state_dir):
+    before = D.load_schedule("2026-12-14")["assignments"]
+    out = T.handle_urgent_absence.invoke(
+        {
+            "staff_id": "E06",
+            "date": "2026-12-17",
+            "reason": "몸살",
+            "reported_at": "2026-12-16T21:40:00+09:00",
+        }
+    )
+    assert out["status"] == "covered"
+    assert {c["staff_id"] for c in out["covers"]} == {"E02"}
+    assert out["absence"]["same_day"] is False
+    draft = D.load_draft(out["draft_id"])
+    assert draft["kind"] == "urgent_absence"
+    removed = _keys(before) - _keys(draft["assignments"])
+    added = _keys(draft["assignments"]) - _keys(before)
+    assert {k[3] for k in removed} == {"E06"} and {k[0] for k in removed} == {"2026-12-17"}
+    assert {k[3] for k in added} == {"E02"} and len(added) == len(removed)
+
+    # 공지된 근무표에 원래 있던 error(미반영 휴무)는 긴급 수정안 공지를 막지 않는다
+    assert not E.validate(D.load_schedule("2026-12-14"))["ok"]
+    assert E.publish_blockers(draft) == []
+    pub = T.publish_schedule.invoke({"draft_id": out["draft_id"]})
+    assert pub["status"] == "published"
+    assert pub["notice"].startswith("[근무 변경]")
+    assert "12/17(목) 10:00-15:00 홀" in pub["notice"]
+    assert len([x for x in pub["notice"].splitlines() if x.startswith("- ")]) == 2
+    assert "몸살" not in pub["notice"]
+    assert set(pub["notice_to"]) == {"정유나", "윤서연"}
+
+
+def test_urgent_absence_no_cover_reports_gap_and_cost(brunch, state_dir):
+    out = T.handle_urgent_absence.invoke(
+        {"staff_id": "E07", "date": "2026-12-20", "reported_at": "2026-12-20T07:00:00+09:00"}
+    )
+    assert out["status"] == "no_cover"
+    assert "draft_id" not in out  # 공지할 수정안 없음
+    [gap] = out["gaps"]
+    assert gap["cell"] == "12/20(일) 10:00-13:00 홀"
+    assert gap["estimated_cost_krw"] == 31000
+    assert gap["owner_fill_in"]["staff_id"] == "E00"
+    assert out["absence"]["same_day"] is True
+    assert out["absence"]["hours_until_start"] == 3.0
+
+
+def test_urgent_absence_duplicate_and_edge_cases(brunch, state_dir):
+    args = {"staff_id": "E06", "date": "2026-12-17", "reported_at": "2026-12-16T21:40:00+09:00"}
+    assert T.handle_urgent_absence.invoke(args)["status"] == "covered"
+    again = T.handle_urgent_absence.invoke({**args, "reported_at": "2026-12-16T21:55:00+09:00"})
+    assert again["status"] == "duplicate"
+    # 그날 근무가 없는 직원
+    off = T.handle_urgent_absence.invoke({"staff_id": "E08", "date": "2026-12-16"})
+    assert off["status"] == "not_scheduled"
+    # 공지된 근무표가 없는 주 → 일반 요청 흐름
+    none = T.handle_urgent_absence.invoke({"staff_id": "E06", "date": "2027-02-04"})
+    assert none["status"] == "no_published_schedule"
+
+
+def test_urgent_draft_followup_asks_publish_for_changed_people_only(brunch, state_dir):
+    from datetime import UTC, datetime
+
+    since = datetime.now(UTC)
+    out = T.handle_urgent_absence.invoke(
+        {"staff_id": "E06", "date": "2026-12-17", "reported_at": "2026-12-16T21:40:00+09:00"}
+    )
+    [f] = T.pending_publish(since)
+    assert f.args["draft_id"] == out["draft_id"]
+    assert "정유나, 윤서연에게만" in f.description
+    assert f.execute()["status"] == "published"

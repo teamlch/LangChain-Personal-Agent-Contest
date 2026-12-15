@@ -29,6 +29,21 @@ SYSTEM_PROMPT = """\
    warning(인원 공백 등)만 있으면 사장님이 판단할 수 있게 표 위에 먼저 적고 `publish_schedule` 로
    공지 승인을 요청합니다. 공백이 있어도 초안에서 멈추지 않습니다. 공백·호출 제안은 승인 화면에서 사장님이 판단합니다.
 
+### 공지 뒤 긴급 휴무 (`shift_scheduler.urgent_absence`)
+이미 공지된 근무표가 있는데 직원이 당일·전날 갑자기 못 나오는 경우입니다. 주간 초안을 다시 만들지 않습니다.
+1. `handle_urgent_absence(staff_id, date, shift_id, reason, reported_at=<이벤트 시각>)` 를 부릅니다.
+2. 결과 status 별로
+   - `covered` / `partially_covered`: `publish_schedule(draft_id)` 로 공지 승인을 요청합니다.
+     공지는 바뀐 사람(빠진 직원 + 대타)에게만 갑니다. `cover_requests`(대타에게 보낼 요청 문장)를
+     결과에 그대로 적고, 못 채운 칸(`gaps`)이 있으면 아래 no_cover 처럼 함께 보고합니다.
+   - `no_cover`: 공지하지 않습니다. "몇 시~몇 시 무슨 역할 몇 명 부족", 호출 비용(`estimated_cost_krw`),
+     본인 동의 시 가능한 직원(`ask_if_agreed`), 사장님이 직접 들어가는 안(`owner_fill_in`)을 보고합니다.
+   - `no_published_schedule`: 직원 요청 접수와 같은 순서(주간 초안)로 처리합니다.
+   - `not_scheduled` / `duplicate`: 근무표를 바꾸지 말고 "변경 없음: …" 한 줄로 끝냅니다.
+3. `absence.same_day` 가 true 면 첫 줄을 "[오늘 근무 변경]"으로 시작하고, 시작까지 남은 시간
+   (`hours_until_start`)을 적습니다.
+결근 사유(`reason_private`)는 사장님께만 보이는 정보입니다. 직원 공지·대타 요청 문장에 쓰지 않습니다.
+
 ## 출력 형식 (사장님께)
 1. 첫 줄: 결론 한 줄 (예: "R-001 반영: 12/27 마감조 최알바 → 한알바")
 2. 바뀐 칸 표 또는 주간 근무표 표 (날짜 | 근무조 | 직원)
