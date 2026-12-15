@@ -1,0 +1,71 @@
+# 매장 트윈: 근무표 ↔ 발주 연결 (`store_twin`)
+
+담당: 경찬 · 기능 1(발주)·기능 3(근무표)을 잇는 연결부. **기능 1 코드는 고치지 않고** 공개 함수만 부른다.
+
+## 한 장면으로 보면
+> 금요일 15:10, 주방 숙련자 강민준 님이 "내일 독감이라 못 나가요".
+> 기능 3이 대타를 찾았지만 없음 → 매장 트윈이 토요일을 30분 단위로 돌려 봄
+> → 11:00~13:00 주방 3→2명, 메인 메뉴가 밀려 **예상 매출 손실 4만~24만원**
+> → 일용직 호출 7.2만원 < 호출로 지킬 이익 약 17만원 → **"호출할까요?"** (발주는 그대로)
+> → 일용직을 안 부르는 사장님이면 → **"놓칠 매출만큼 줄인 발주서 만들까요?"**
+
+| 대타 결과 | 트윈 판단 | 사장님께 묻는 것 |
+|---|---|---|
+| 대타 구함 (`covered`) | 인원 그대로 → 발주 그대로 | 없음 |
+| 빈 칸 있음, 손실 작음 | 발주 그대로 (`no_change`) | 없음 |
+| 빈 칸 있음, 호출 이득 | 호출 권장, 발주 그대로 (`call`) | 일용직 호출 요청 승인 (`request_on_call_staff`) |
+| 빈 칸 있음, 호출 손해·불가·안 부름 | 발주 줄이기 (`cut_order`) | 줄인 발주서 승인 (`apply_absence_order_cut`) |
+
+모델이 트윈을 깜빡해도 `Feature.followups` 가 실행 끝에 위 승인을 **꼭** 묻는다 (`pending_absence_followups`).
+같은 결근은 한 번만 적용하고, 같은 실행에서 거절한 도구는 다시 묻지 않는다 (core).
+
+## 계산 (`twin.py`, 모델 없음)
+1. **손님**: 그날 30분 칸마다 최근 4주 같은 요일 평균 주문수·메인메뉴·메뉴별 수량 × (1 + 근무표 수요 예측 %)
+   - 연락받은 날 이후 기록은 쓰지 않는다 (미래 데이터 누출 방지)
+2. **일손**: 근무표 칸 → 30분 칸별 주방·홀 인원. 결근 반영 전(원래)과 후(대타 포함)를 각각 센다.
+   같은 날 여러 명이 빠지면 앞선 결근이 반영된 근무표 위에서 이번 결근만의 영향을 잰다.
+3. **한 사람이 30분에 처리하는 양**: 지난 6개월 `09_slot_staffing_outcome.csv` 에서
+   (메인메뉴 ÷ 주방 인원), (주문 ÷ 홀 인원)의 상위 90%(보통)·95%(잘 버팀) 값. 282 기준 주방 3.75·4.67접시, 홀 4·5주문
+4. **줄 서기**: 처리 못 한 손님은 30분 기다려 주고, 그래도 못 받으면 놓친다. 주방·홀 중 하나라도 막히면 못 받는다.
+5. **돈**: 놓친 메뉴 × 판매가 = 매출 손실, 놓친 메뉴 × 레시피 × 재료 단가 = 덜 쓰는 재료비, 차이 = 놓친 이익
+6. **판단**: 호출 가능한 칸(시작 2시간 전 이상)만 호출 비용에 넣고, 호출했을 때 지키는 이익과 비교
+7. **발주**: 덜 쓰는 재료를 아직 주문 마감 전인 첫 납품분에 반영 (그 납품분이 결근일을 덮으면 예상 소진이 줄고,
+   뒤 납품이면 납품일 재고가 는다. 그 사이 상하는 품목은 건너뜀). 기능 1 `build_recommendation` 의 같은 줄
+   (예상 소진·납품일 재고·여유분)을 그대로 쓰고 부족분에서 덜 쓰는 양만 뺀 뒤 포장 단위로 올린다. **기능 1 추천보다 늘리지 않는다.**
+
+## 개인화 (프로필 → 판단)
+| 프로필 | 효과 |
+|---|---|
+| `risk_tolerance`·`goal` 에 "품절" (기본 282 프로필) | 발주는 '잘 버팀'(손실 하한) 기준으로 **적게** 줄인다 |
+| `preferences.on_call_staff: "안 부름"` ([예시](../../../../data/examples/282brunch/agent/store_twin/owner_profile_no_call.json)) | 호출을 고려하지 않고 발주 줄이기 |
+| `safety_stock_pct`·`max_waste_pct` | 기능 1과 같은 규칙(`sales_ordering.prompts.ordering_policy`)으로 추천 계산 |
+
+## 데이터
+- `STORE_TWIN_DATA_DIR` (기본 `data/examples/282brunch`): `09_slot_staffing_outcome.csv`, `01_sales_menu_by_timeslot.csv`, `02_menu_master.csv`
+- 근무표·결근 기록: 기능 3 (`SHIFT_SCHEDULER_DATA_DIR`, `SHIFT_SCHEDULER_STATE_DIR/urgent_absences.json` — 이 PR 에서 `gaps`·`name` 을 함께 저장)
+- 재료·레시피·추천: 기능 1 (`SALES_ORDERING_DATA_DIR`) — 282 데모는 `data/examples/282brunch/agent/sales_ordering/demo_1216`
+- 적용 기록: `STORE_TWIN_STATE_DIR` (기본 `<기능 3 상태 폴더>/store_twin/applied.json`)
+- 시간대별 데이터가 없는 매장(치킨집 예제)은 `no_data` 로 조용히 넘어간다.
+
+## 예제·채점
+- 이벤트: [`data/examples/282brunch/agent/store_twin/events.jsonl`](../../../../data/examples/282brunch/agent/store_twin/events.jsonl)
+  (st282-001 주방 결근 → 호출 승인, st282-002 같은 날 홀 결근 → 주방이 병목이라 추가 손실 0원, 재전송 → 중복)
+- 정답지: [`data/examples/282brunch/eval/twin/answer_key.csv`](../../../../data/examples/282brunch/eval/twin/answer_key.csv) — `score_runs.py --set eval` 이 자동으로 읽는다
+- 화면 데모 카드: `absence-to-order` (실행·승인 화면 '근무표' 묶음)
+
+```bash
+uv run restaurant-agent replay data/examples/282brunch/agent/store_twin/events.jsonl --auto-approve y
+uv run restaurant-agent replay data/examples/282brunch/agent/store_twin/events.jsonl --auto-approve y \
+  --profile data/examples/282brunch/agent/store_twin/owner_profile_no_call.json   # 개인화 비교 (아래 한계 참고)
+uv run pytest tests/store_twin
+```
+
+## 알려진 한계
+- 손님 수는 4주 평균, 처리량은 과거 상위값이라 **추정**이다. 그래서 손실을 범위(잘 버팀~보통)로 보여 준다.
+- 직원 숙련도(senior/junior)는 처리량에 아직 반영하지 않는다 (모두 1명으로 셈).
+- 후속 조치(followups)는 core 가 프로필을 넘겨주지 않아 `.env` 의 `OWNER_PROFILE_PATH` 프로필을 읽는다.
+  `--profile` 로 바꾼 프로필은 서브에이전트 프롬프트에만 반영된다 → 개인화 비교는 `OWNER_PROFILE_PATH` 를 바꿔서 돌릴 것.
+- 줄인 발주서는 기능 1 `submit_order_draft` 로 따로 만든다. 같은 날 기능 1 마감 추천이 만든 발주서와 둘 다 남으므로
+  사장님은 '긴급 휴무' 메모가 붙은 쪽을 쓰면 된다. 근본 해결은 기능 1 `recommend_order` 에 품목별 보정 인자를 두는 것
+  (동혁님께 제안할 것, 이 PR 에서는 기능 1 을 고치지 않음).
+- 호출 요청·발주서는 실제로 보내지 않고 파일(outbox, order_drafts)만 만든다.

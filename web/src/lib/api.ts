@@ -289,6 +289,7 @@ export const FEATURE_LABEL: Record<string, string> = {
   sales_ordering: "매출·발주",
   event_scout: "이벤트 탐색",
   shift_scheduler: "근무표",
+  store_twin: "근무표↔발주",
 };
 
 /** 이벤트 종류(type) → 사장님이 읽을 말 */
@@ -343,6 +344,10 @@ export const TOOL_LABEL: Record<string, string> = {
   validate_schedule: "근무표 점검",
   publish_schedule: "근무표 공지",
   handle_urgent_absence: "긴급 휴무 대타 찾기",
+  // 근무표↔발주 (매장 트윈)
+  assess_absence_impact: "결근 날 매출·발주 영향 계산",
+  apply_absence_order_cut: "줄인 발주서 만들기",
+  request_on_call_staff: "일용직 호출 요청",
 };
 
 export function toolLabel(name: string): string {
@@ -374,6 +379,7 @@ export const ARG_LABEL: Record<string, string> = {
   original_items: "입력된 발주",
   proposed_items: "고친 발주",
   delivery_date: "납품일",
+  staff_id: "직원",
 };
 
 /** 매장 정보가 바뀌었을 때 다른 화면(사이드바 등)이 다시 불러오도록 알린다. */
