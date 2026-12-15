@@ -138,7 +138,11 @@ function ArgValue({ value }: { value: unknown }) {
 
 /** {item: 계란, qty: 3, unit: 판} → "계란 3판", 그 밖은 "항목: 값" 나열 */
 function objectLine(o: Record<string, unknown>): string {
-  if ("item" in o && "qty" in o) return `${o.item} ${o.qty}${o.unit ?? ""}`;
+  if ("item" in o && "qty" in o) {
+    const unit = String(o.unit ?? "");
+    // '30구 판'·'1L 팩' 같은 포장 단위는 숫자와 붙지 않게 띄운다
+    return `${o.item} ${o.qty}${/^\d/.test(unit) ? " " : ""}${unit}`;
+  }
   return Object.entries(o)
     .map(([k, v]) => `${ARG_LABEL[k] ?? k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
     .join(" · ");

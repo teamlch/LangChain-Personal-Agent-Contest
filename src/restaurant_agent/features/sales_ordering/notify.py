@@ -14,6 +14,7 @@ from restaurant_agent.features.sales_ordering.tools import (
     _items,
     _orders_by_item,
     _try_num,
+    _u,
 )
 
 MAX_CHANGE_KEYWORDS = 2
@@ -85,7 +86,7 @@ def _unusual(items: list[dict[str, Any]]) -> list[str]:
         if qty and typical and qty >= typical * UNUSUAL_RATIO:
             unit = _unit(name, it.get("unit"))
             out.append(
-                f"{name} {_qty(qty)}{unit}는 평소({_qty(typical)}{unit})의 {_compact(round(qty / typical))}배"
+                f"{name} {_qty(qty)}{_u(unit)}는 평소({_qty(typical)}{_u(unit)})의 {_compact(round(qty / typical))}배"
             )
     return out
 
@@ -131,12 +132,12 @@ def _changes(
 def _change_keyword(c: dict[str, Any]) -> str:
     name, unit = _short(c["item"]), c["unit"]
     if c["from"] is None:  # 숫자로 못 읽은 수량
-        return f"{name} {c['raw_from']}→{_qty(c['to'])}{unit}"
+        return f"{name} {c['raw_from']}→{_qty(c['to'])}{_u(unit)}"
     if not c["from"]:
-        return f"{name} +{_qty(c['to'])}{unit}"
+        return f"{name} +{_qty(c['to'])}{_u(unit)}"
     if not c["to"]:
         return f"{name} 빼기"
-    return f"{name} {_qty(c['from'])}→{_qty(c['to'])}{unit}"
+    return f"{name} {_qty(c['from'])}→{_qty(c['to'])}{_u(unit)}"
 
 
 def _risk(reasons: list[str], changes: list[dict[str, Any]]) -> str | None:
@@ -185,7 +186,7 @@ def correction_notification(args: dict[str, Any]) -> Notification:
     for c in changes:
         start = c["raw_from"] if c["from"] is None else _qty(c["from"] or 0)
         note = " (추가)" if c["from"] == 0 else (" (빼기)" if not c["to"] else "")
-        lines.append(f"  - {c['item']}: {start} → {_qty(c['to'] or 0)}{c['unit']}{note}")
+        lines.append(f"  - {c['item']}: {start} → {_qty(c['to'] or 0)}{_u(c['unit'])}{note}")
     if not changes:
         lines.append("  - (수량 변화 없음)")
     if reasons:
@@ -236,7 +237,7 @@ def draft_notification(args: dict[str, Any]) -> Notification:
     ]
     for it in items:
         name = str(it.get("item", ""))
-        lines.append(f"  - {name}: {_qty(it.get('qty'))}{_unit(name, it.get('unit'))}")
+        lines.append(f"  - {name}: {_qty(it.get('qty'))}{_u(_unit(name, it.get('unit')))}")
     if cost is not None:
         lines += ["", f"예상 금액: {_compact(round(cost))}원"]
     if unusual:

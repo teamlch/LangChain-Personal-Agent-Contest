@@ -174,9 +174,23 @@ class Brunch:
             vals.append(shrink + self._ops_waste.get((d, iid), 0.0))
         return round(max(0.0, sum(vals) / len(vals)), 2) if vals else 0.0
 
-    def write_snapshot(self, out: Path, as_of: date) -> None:
-        """as_of 마감 시점까지 알 수 있는 데이터만 기능 1 형식으로 쓴다."""
+    def write_snapshot(self, out: Path, as_of: date, pack_units: bool = False) -> None:
+        """as_of 마감 시점까지 알 수 있는 데이터만 기능 1 형식으로 쓴다.
+
+        pack_units=False: 기본 단위(g·ml·ea)로 쓴다 (백테스트가 이 형식을 쓴다).
+        pack_units=True: 거래처에 주문하는 포장 단위(30구 판, 1L 팩, 4kg 박스 …)로 쓴다.
+          282 발주 이벤트가 포장 단위로 들어오므로, 화면 데모·실패 사례 검사는 이 형식을 쓴다
+          (단위·단가가 이벤트와 같아야 단위 착오·단가 급변을 잘못 잡지 않는다).
+        """
         out.mkdir(parents=True, exist_ok=True)
+
+        def per(i: str) -> float:  # 기본 단위 수량 → 이 폴더의 단위 수량으로 나눌 값
+            return self.pack[i] if pack_units else 1.0
+
+        def unit(i: str) -> str:
+            return self.ing[i]["포장단위"] if pack_units else self.ing[i]["단위"]
+
+        by_name = {v: k for k, v in self.name.items()}
         _write(
             out / "suppliers.csv",
             ["supplier", "min_order", "delivery_fee", "lead_days", "order_cutoff"],
@@ -206,19 +220,23 @@ class Brunch:
             [
                 [
                     self.name[i],
-                    r["단위"],
+                    unit(i),
                     self.supplier[i],
-                    round(self.pack_price[i] / self.pack[i], 4),
+                    round(self.pack_price[i] / self.pack[i] * per(i), 4),
                     r["입고후유통기한_일"],
                     1,
-                    self.pack[i],
+                    1 if pack_units else self.pack[i],
                     self.delivery_days[i],
-                    self.daily_loss(i, as_of),
+                    round(self.daily_loss(i, as_of) / per(i), 4),
                 ]
                 for i, r in self.ing.items()
             ],
         )
-        _write(out / "recipes.csv", ["menu", "item", "qty_per_menu"], self.recipes)
+        _write(
+            out / "recipes.csv",
+            ["menu", "item", "qty_per_menu"],
+            [[m, it, round(q / per(by_name[it]), 6)] for m, it, q in self.recipes],
+        )
         _write(
             out / "sales.csv",
             ["date", "menu", "qty", "unit_price", "amount"],
@@ -243,10 +261,10 @@ class Brunch:
                     r["발주일"],
                     r["입고예정일"],
                     r["거래처"],
-                    self.name[r["식재료ID"]],
-                    _f(r["발주수량"]) * self.pack[r["식재료ID"]],
-                    self.ing[r["식재료ID"]]["단위"],
-                    round(_f(r["예상단가"]) / self.pack[r["식재료ID"]], 4),
+                    self.name[(i := r["식재료ID"])],
+                    _f(r["발주수량"]) * self.pack[i] / per(i),
+                    unit(i),
+                    round(_f(r["예상단가"]) / self.pack[i] * per(i), 4),
                     r["발주시각"],
                 ]
                 for r in self.po
@@ -256,7 +274,10 @@ class Brunch:
         _write(
             out / "inventory.csv",
             ["as_of", "item", "on_hand", "unit"],
-            [[as_of, self.name[i], self.stock(as_of, i), self.ing[i]["단위"]] for i in self.ing],
+            [
+                [as_of, self.name[i], round(self.stock(as_of, i) / per(i), 4), unit(i)]
+                for i in self.ing
+            ],
         )
 
 
@@ -778,8 +799,14 @@ def summarize(rec_rows: list[dict[str, Any]], check_rows: list[dict[str, Any]]) 
 
 def main() -> None:
     """변환:  python -m ...brunch282 <원본 폴더> [출력 폴더]
+    데모용: python -m ...brunch282 demo <원본 폴더> <출력 폴더> <기준일>   (포장 단위, 기준일 마감 시점)
     보고서: python -m ...brunch282 report <원본 폴더> [출력 폴더] [시작일] [종료일]
     """
+    if sys.argv[1] == "demo":
+        raw, out, as_of = Path(sys.argv[2]), Path(sys.argv[3]), date.fromisoformat(sys.argv[4])
+        Brunch(raw).write_snapshot(out, as_of, pack_units=True)
+        print(f"변환 완료: {out} (기준일 {as_of}, 포장 단위)")
+        return
     if sys.argv[1] == "report":
         raw = Path(sys.argv[2])
         out = Path(sys.argv[3]) if len(sys.argv) > 3 else PROJECT_ROOT / "runs" / "brunch282"

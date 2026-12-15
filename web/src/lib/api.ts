@@ -121,7 +121,8 @@ export type Scenario = {
   ready: boolean;
   /** ready=false 일 때 이유 */
   note?: string;
-  event: { type: string; payload: Record<string, unknown> };
+  /** occurred_at: 데이터 기준일에 맞춘 이벤트 시각 (없으면 지금) */
+  event: { type: string; payload: Record<string, unknown>; occurred_at?: string };
 };
 
 // ---- 호출 --------------------------------------------------------------------
@@ -289,6 +290,7 @@ export const TOOL_LABEL: Record<string, string> = {
   recommend_order: "발주량 추천",
   check_order_mistakes: "발주 실수 점검",
   submit_order_draft: "발주서 전송",
+  request_order_correction: "발주 수정 요청",
   // 근무표
   load_staff_roster: "직원 명단 조회",
   load_staff_requests: "근무 요청 조회",
@@ -325,6 +327,10 @@ export const ARG_LABEL: Record<string, string> = {
   message: "메시지",
   changes: "바뀐 내용",
   reason: "이유",
+  reasons: "이유",
+  original_items: "입력된 발주",
+  proposed_items: "고친 발주",
+  delivery_date: "납품일",
 };
 
 /** 매장 정보가 바뀌었을 때 다른 화면(사이드바 등)이 다시 불러오도록 알린다. */

@@ -132,7 +132,7 @@ function ScenarioTile({ scenario: s, busy, onStarted }: { scenario: Scenario; bu
     try {
       await api("/api/live-runs", {
         method: "POST",
-        body: JSON.stringify({ type: s.event.type, payload: s.event.payload, title: s.title }),
+        body: JSON.stringify({ ...s.event, title: s.title }),
       });
       toast(`'${s.title}' 실행을 시작했습니다`, { description: "검색이 들어가면 1~3분 걸립니다. 위 '진행 중'에서 볼 수 있어요." });
       setOpen(false);

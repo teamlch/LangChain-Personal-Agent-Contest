@@ -251,6 +251,9 @@ class RunIn(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
     id: str | None = None
     title: str = Field(default="", description="화면에 보일 이름 (예: 데모 시나리오 제목)")
+    occurred_at: datetime | None = Field(
+        default=None, description="이벤트 시각. 데모처럼 데이터 기준일에 맞출 때만 (없으면 지금)"
+    )
 
 
 @app.post("/api/live-runs")
@@ -258,7 +261,7 @@ def start_run(body: RunIn) -> dict[str, Any]:
     event = Event(
         id=body.id or f"ui-{uuid.uuid4().hex[:8]}",
         type=body.type,
-        occurred_at=datetime.now(),
+        occurred_at=body.occurred_at or datetime.now(),
         payload=body.payload,
         source="ui",
     )
