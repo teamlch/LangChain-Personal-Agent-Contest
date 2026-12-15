@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import importlib
 import pkgutil
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -17,6 +17,7 @@ from typing import Any
 from deepagents import SubAgent
 from langchain_core.tools import BaseTool
 
+from restaurant_agent.core.notify import Notification
 from restaurant_agent.core.profile import OwnerProfile
 
 
@@ -55,6 +56,10 @@ class Feature:
 
     followups: Callable[[datetime], Sequence[Followup]] | None = None
     """실행 시작 시각을 받아, 이번 실행으로 생긴 '꼭 해야 할 후속 조치'를 돌려준다 (없으면 빈 목록)."""
+
+    notifiers: Mapping[str, Callable[[dict[str, Any]], Notification]] = field(default_factory=dict)
+    """승인 도구 이름 → 그 도구 인자로 사장님께 보낼 알림(키워드 한 줄 + 상세)을 만드는 함수.
+    없으면 core.notify.default_notification 을 쓴다."""
 
     def to_subagent(self, profile: OwnerProfile) -> SubAgent:
         spec: SubAgent = {

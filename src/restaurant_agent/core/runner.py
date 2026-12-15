@@ -25,6 +25,7 @@ from langgraph.types import Command
 from restaurant_agent.core.agent import NO_ACTION_MARKER
 from restaurant_agent.core.events import Event
 from restaurant_agent.core.feature import Feature, Followup, discover_features
+from restaurant_agent.core.notify import from_text
 from restaurant_agent.core.runlog import RunRecord
 from restaurant_agent.core.trace import ToolTrace
 
@@ -133,6 +134,7 @@ class EventRun:
             thread_id=self.thread_id,
             outcome=outcome,
             final_answer=final,
+            headline="" if outcome in ("no_action", "duplicate") else from_text(final).headline(),
             tool_calls=tool_calls,
             approvals=self.approvals,
         )

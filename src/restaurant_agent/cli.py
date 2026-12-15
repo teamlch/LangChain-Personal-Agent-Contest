@@ -9,6 +9,7 @@ restaurant-agent calendar export runs/calendar.ics
 from __future__ import annotations
 
 import argparse
+import sys
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from restaurant_agent.core.calendar import CalendarStore
 from restaurant_agent.core.config import Settings
 from restaurant_agent.core.events import Event, dedupe, load_events
 from restaurant_agent.core.feature import discover_features
+from restaurant_agent.core.notify import Notification, default_notification, from_text
 from restaurant_agent.core.profile import (
     OwnerProfile,
     clear_local_location,
@@ -28,12 +30,61 @@ from restaurant_agent.core.runlog import RunRecord, write_record
 from restaurant_agent.core.runner import APPROVE, EventRun, reject
 
 
+def notification_for(request: dict[str, Any]) -> Notification:
+    """승인 요청 → 알림. 그 도구를 가진 기능이 등록한 알림 함수를 쓰고, 없거나 실패하면 기본 형식."""
+    for feature in discover_features():
+        make = feature.notifiers.get(request["name"])
+        if make is not None:
+            try:
+                return make(request["args"])
+            except Exception:  # 알림 모양 때문에 승인 절차가 멈추면 안 된다
+                break
+    return default_notification(request["name"], request["args"])
+
+
+# 한글 자판 상태에서 y/n/d 를 누르면 ㅛ/ㅜ/ㅇ 이 들어온다
+_KEY_ALIASES = {"ㅛ": "y", "ㅜ": "n", "ㅇ": "d"}
+
+
+def _ask(prompt: str) -> str:
+    """입력이 끊기면(EOF, 파이프 끝) 빈 답 = 기본값(거절/넘기기)."""
+    try:
+        answer = input(prompt).strip().lower()
+    except EOFError:
+        print()
+        return ""
+    return _KEY_ALIASES.get(answer, answer)
+
+
+def _indent(text: str) -> str:
+    return "\n".join("    " + line if line else "" for line in text.splitlines())
+
+
+def show_notification(note: Notification, *, expand: bool, ask: bool = False) -> None:
+    """알림 한 줄을 보여주고, expand 면 상세까지, ask 면 'd' 를 눌렀을 때 상세를 펼친다."""
+    print(f"\n{note.headline()}")
+    if expand and note.detail:
+        print(_indent(note.detail))
+    elif ask and note.detail and _ask("  상세 보기 [d] / 넘기기 [Enter] ") == "d":
+        print(_indent(note.detail))
+
+
 def ask_approval(action_requests: list[dict[str, Any]], auto: str | None) -> list[dict[str, Any]]:
-    """승인 요청을 사장님(터미널 사용자)에게 묻는다. auto 가 있으면 그 결정으로 자동 응답."""
+    """승인 요청을 사장님(터미널 사용자)에게 알림으로 보여주고 결정을 받는다.
+
+    알림 한 줄만 먼저 보이고, `d` 를 누르면 상세가 펼쳐진다.
+    auto 가 있으면(데모/테스트) 상세까지 출력하고 그 결정으로 자동 응답.
+    """
     decisions = []
     for req in action_requests:
-        print(f"\n[승인 요청] {req['name']}({req['args']})")
-        answer = auto or input("  승인할까요? [y/N] ").strip().lower()
+        note = notification_for(req)
+        show_notification(note, expand=auto is not None)
+        answer = auto
+        while answer is None:
+            answer = _ask("  상세 [d] / 승인 [y] / 거절 [N] ")
+            if answer == "d":
+                print(_indent(note.detail or "(상세 내용 없음)"))
+                answer = None
         decisions.append(APPROVE if answer in ("y", "yes", "approve") else reject())
     return decisions
 
@@ -63,7 +114,15 @@ def cmd_replay(args: argparse.Namespace) -> None:
         else:
             print(f"\n=== {event.type} ({event.id}) ===")
             record = run_event(agent, event, args.auto_approve)
-        print(f"→ {record.outcome}: {record.final_answer[:300]}")
+        if record.outcome in ("acted", "rejected"):
+            show_notification(
+                from_text(record.final_answer),
+                expand=args.auto_approve is not None,
+                ask=args.auto_approve is None,
+            )
+        print(f"→ {record.outcome}")
+        if record.outcome not in ("acted", "rejected"):
+            print(_indent(record.final_answer[:300]))
         write_record(settings.runs_dir, record)
 
 
@@ -139,7 +198,15 @@ def cmd_search(args: argparse.Namespace) -> None:
         print(f"스냅샷 저장: {cache.save_snapshot(day)}")
 
 
+def safe_console(*streams) -> None:
+    """윈도우 콘솔(cp949)에 이모지 같은 글자가 와도 멈추지 않게: 못 쓰는 글자는 ? 로."""
+    for stream in streams or (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+
+
 def main() -> None:
+    safe_console()
     parser = argparse.ArgumentParser(prog="restaurant-agent")
     sub = parser.add_subparsers(dest="command", required=True)
 
