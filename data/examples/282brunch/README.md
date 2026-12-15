@@ -54,4 +54,5 @@ SHIFT_SCHEDULER_DATA_DIR=data/examples/282brunch/agent/shift_scheduler \
 | 1 | 12/14~12/20 주에는 발주 실수 7종이 일부러 들어 있습니다. 정답은 `10_order_check_answer_key.csv` |
 | 2 | `08_order_staff_map`(주문↔담당 직원)은 12/13까지만 있습니다 |
 | 3 | 일부 발주는 거래처 주문마감 시각 뒤에 들어가 있습니다. 점검 기능의 소재로 쓰면 됩니다 |
-| 4 | 근무 규칙(휴게·주휴·연장)은 데모용 단순화입니다. 실제 운영 전에는 노무사 확인이 필요합니다 |
+| 4 | `08_staff_master.계약주당시간` = 주당 **최대** 근무시간(상한)입니다. 보장 시간이 아니라서 근무표는 이 시간을 넘지 않게만 짭니다. `agent/shift_scheduler/staff.csv` 에서는 `max_weekly_hours`, 직원 희망 최소는 `min_weekly_hours`(참고용) |
+| 5 | 근무 규칙(휴게·주휴·연장)은 데모용 단순화입니다. 실제 운영 전에는 노무사 확인이 필요합니다 |

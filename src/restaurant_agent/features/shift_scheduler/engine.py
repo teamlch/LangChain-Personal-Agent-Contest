@@ -7,14 +7,16 @@
 배정 단위는 '근무조 칸'(날짜 × 근무조 × 역할)이다. 같은 직원이 같은 날 이어지는 두 근무조에
 들어가면 한 번의 근무(예: 15:00~24:00)로 합쳐 휴게시간과 근로시간을 계산한다.
 
-칸에는 start/end 를 따로 줄 수 있다(근무조 일부만 근무). 이런 '부분 칸'은 계약시간을 맞추려고
-필요 인원 위에 더 넣는 보충 근무에만 쓰고, 필요 인원 충족 여부는 근무조 전체를 덮는 칸만 센다.
+칸에는 start/end 를 따로 줄 수 있다(근무조 일부만 근무, 사장님이 직접 고친 칸 등).
+필요 인원 충족 여부는 근무조 전체를 덮는 칸만 센다.
+
+시간 기준: max_weekly_hours(계약 주당시간)는 넘지 않는 상한이다. min_weekly_hours 는 직원이 바라는
+최소 시간으로, 배정 우선순위에만 쓰고 채우려고 근무를 더 붙이지 않는다.
 
 배정 순서
 1) 빈칸 채우기: 본래 역할 → 겸직 역할(secondary_roles) 순. 같은 조건이면 선호·공정성·궁합 점수로 고른다.
 2) 휴무·교대 요청 반영
-3) 계약시간 보충: 최소 계약시간에 못 미친 직원을 이어지는 시간에 붙여 넣고, 넘치는 만큼 잘라 낸다.
-4) 그래도 남는 공백은 호출 제안(일용직·본인 동의 시 가능한 직원)으로 돌려준다.
+3) 그래도 남는 공백은 호출 제안(일용직·본인 동의 시 가능한 직원)으로 돌려준다.
 """
 
 from __future__ import annotations
@@ -32,8 +34,6 @@ MINOR_DAILY_MAX = 7.0  # 제69조: 1일 7시간
 MINOR_NIGHT_START, MINOR_NIGHT_END = 22 * 60, 6 * 60  # 제70조: 22:00~06:00 원칙적 금지
 WEEKLY_HOLIDAY_PAY_HOURS = 15.0  # 주 15시간 이상이면 주휴수당 대상 (제55조, 제18조 제3항)
 DEFAULT_MAX_CONSECUTIVE = 6  # 주 1회 유급휴일 → 7일 연속 근무 불가
-STEP_MIN = 30  # 보충 근무를 자르는 단위
-MIN_EXTRA_DAY_MIN = 120  # 보충을 위해 새로 출근시키는 날은 최소 2시간
 
 # 운영 방침 가중치 기본값 (manager_constraints.json 의 policy_weights 로 덮어씀)
 DEFAULT_WEIGHTS = {
@@ -41,7 +41,7 @@ DEFAULT_WEIGHTS = {
     "weekend_fairness": 4.0,  # 최근 주말 근무가 많은 사람은 주말 칸에서 뒤로
     "consecutive_pref": 5.0,  # 본인이 원하는 최대 연속근무일 넘기지 않기
     "pairing": 4.0,  # 궁합 점수(+ 함께, - 떨어뜨리기)
-    "holiday_pay_creep": 6.0,  # 계약 15시간 미만 직원이 15시간을 넘지 않게
+    "holiday_pay_creep": 6.0,  # 희망 최소 15시간 미만 직원이 15시간을 넘지 않게
 }
 
 Assignment = dict[str, Any]
@@ -92,10 +92,6 @@ class Context:
         }
         self.op_start = min(sh["start_min"] for sh in self.shifts.values())
         self.op_end = max(sh["end_min"] for sh in self.shifts.values())
-        # 보충 근무를 붙일 수 있는 시간 범위 (오픈 준비·마감 정리 포함). 기본은 근무조 범위.
-        window = self.constraints.get("work_window", {})
-        self.win_start = D.to_min(window["start"]) if window.get("start") else self.op_start
-        self.win_end = D.to_min(window["end"]) if window.get("end") else self.op_end
 
     def is_open(self, d: date) -> bool:
         business = self.constraints.get("business_days", D.WEEKDAYS)
@@ -477,7 +473,9 @@ def _score(
     return (keep_senior_free, -round(deficit_ratio, 1), round(policy, 3), sid)
 
 
-def _fill_slot(ctx: Context, assignments: list[Assignment], need: dict[str, Any]) -> list[str]:
+def _fill_slot(
+    ctx: Context, assignments: list[Assignment], need: dict[str, Any], allow_cross: bool = False
+) -> list[str]:
     ds, shift_id, role = need["date"], need["shift_id"], need["role"]
     d = D.parse_date(ds)
     notes = []
@@ -490,7 +488,7 @@ def _fill_slot(ctx: Context, assignments: list[Assignment], need: dict[str, Any]
         candidates = [
             sid for sid in ctx.staff if not blockers(ctx, assignments, sid, d, shift_id, role)
         ]
-        if not candidates:
+        if not candidates and allow_cross:
             # 본래 역할로 못 채우면 겸직 가능한 직원(예: 카운터 가능한 주방 직원)
             candidates = [
                 sid
@@ -500,7 +498,7 @@ def _fill_slot(ctx: Context, assignments: list[Assignment], need: dict[str, Any]
             ]
         if need_senior:
             candidates = [sid for sid in candidates if ctx.staff[sid].is_senior] or candidates
-        if not candidates and _release_for_cross_role(ctx, assignments, need):
+        if not candidates and allow_cross and _release_for_cross_role(ctx, assignments, need):
             continue
         if not candidates:
             notes.append(f"{ds} {need['shift']} {role}: 배정 가능한 직원 없음")
@@ -645,152 +643,7 @@ def _apply_swap(ctx: Context, assignments: list[Assignment], needs: list[dict], 
     return True, "", []
 
 
-# ---- 계약시간 보충 · 호출 제안 ---------------------------------------------------------------
-
-
-def _paid_hours(ctx: Context, assignments: list[Assignment], sid: str) -> float:
-    return weekly_hours(ctx, assignments).get(sid, 0.0)
-
-
-def _trim(
-    ctx: Context, assignments: list[Assignment], cell: Assignment, target: float, keep_end: bool
-) -> Assignment:
-    """cell 을 넣었을 때 target 시간을 넘으면, target 을 채우는 가장 짧은 길이로 자른다.
-    keep_end=True 면 끝을 고정하고 시작을 늦춘다(앞에 붙는 보충), 아니면 끝을 당긴다."""
-    s0, e0 = span(ctx, cell)
-    best = cell
-    length = e0 - s0 - STEP_MIN
-    while length >= STEP_MIN:
-        sp = (e0 - length, e0) if keep_end else (s0, s0 + length)
-        trial = _cell(ctx, cell["date"], cell["shift_id"], cell["staff_id"], cell["role"], sp)
-        if _paid_hours(ctx, assignments + [trial], cell["staff_id"]) + 1e-9 < target:
-            break
-        best = trial
-        length -= STEP_MIN
-    return best
-
-
-def _free_segments(
-    ctx: Context, sid: str, d: date, shift_id: str, mine: list[tuple[int, int]]
-) -> list[tuple[int, int]]:
-    """근무조 구간(첫·마지막 근무조는 work_window 까지 늘림) ∩ 근무 가능 시간 − 이미 근무 중인 구간."""
-    sh = ctx.shifts[shift_id]
-    start = ctx.win_start if sh["start_min"] == ctx.op_start else sh["start_min"]
-    end = ctx.win_end if sh["end_min"] == ctx.op_end else sh["end_min"]
-    out = []
-    for a, b in ctx.availability(sid, d):
-        lo, hi = max(start, a), min(end, b)
-        pieces = [(lo, hi)] if hi - lo >= STEP_MIN else []
-        for m0, m1 in sorted(mine):
-            nxt = []
-            for p0, p1 in pieces:
-                if m1 <= p0 or p1 <= m0:
-                    nxt.append((p0, p1))
-                    continue
-                if m0 - p0 >= STEP_MIN:
-                    nxt.append((p0, m0))
-                if p1 - m1 >= STEP_MIN:
-                    nxt.append((m1, p1))
-            pieces = nxt
-        out += pieces
-    return out
-
-
-def _top_up_contract_hours(
-    ctx: Context, assignments: list[Assignment], needs: list[dict], only: set[str] | None = None
-) -> list[dict[str, Any]]:
-    """최소 계약시간에 못 미친 직원에게 보충 근무를 붙인다.
-
-    - 같은 날 이어지는 시간을 먼저 붙이고(오픈 준비·마감 정리 포함), 없으면 새 날(최소 2시간)을 연다.
-    - 근무 가능 시간이 근무조 일부만 겹치면 그 부분만 넣는다(예: 09:00~10:00).
-    - 붙였을 때 계약시간을 넘으면 30분 단위로 잘라 정확히 맞춘다.
-    - 붙일 시간대는 인원 대비 수요가 큰 곳 → 선호·공정성 점수 순.
-    - 사업주는 맨 나중, 일용직(최소시간 0)은 대상 아님. 휴무·교대를 요청한 날은 건드리지 않는다.
-    - only 가 있으면 그 직원만 (공지된 근무표를 고칠 때 시간이 줄어든 사람만 보충).
-    """
-    hands_off = {(r["staff_id"], r.get("date")) for r in ctx.requests if r.get("date")}
-    need_of = {(n["date"], n["shift_id"], n["role"]): n["need"] for n in needs}
-    order = sorted(
-        (
-            s
-            for s in ctx.staff.values()
-            if s.min_weekly_hours > 0 and (only is None or s.staff_id in only)
-        ),
-        key=lambda s: (
-            s.employment == "사업주",
-            s.employment != "정규",
-            -(s.min_weekly_hours - _paid_hours(ctx, assignments, s.staff_id)),
-            s.staff_id,
-        ),
-    )
-    log = []
-    for s in order:
-        sid = s.staff_id
-        target = min(s.min_weekly_hours, ctx.caps[sid])
-        before = _paid_hours(ctx, assignments, sid)
-        added: list[str] = []
-        while _paid_hours(ctx, assignments, sid) + 1e-9 < target:
-            options = []
-            for d in ctx.days:
-                ds = d.isoformat()
-                if not ctx.is_open(d) or (sid, ds) in hands_off:
-                    continue
-                mine = [
-                    span(ctx, a) for a in assignments if a["staff_id"] == sid and a["date"] == ds
-                ]
-                for shift_id in ctx.shifts:
-                    for sp in _free_segments(ctx, sid, d, shift_id, mine):
-                        if mine and not any(sp[1] == m[0] or sp[0] == m[1] for m in mine):
-                            continue  # 쪼개진 출근은 만들지 않는다
-                        if blockers(ctx, assignments, sid, d, shift_id, s.role, sp):
-                            continue
-                        have = len(_slot(ctx, assignments, ds, shift_id, s.role))
-                        load = have / max(1, need_of.get((ds, shift_id, s.role), 0))
-                        cost, _ = soft_cost(
-                            ctx, assignments, sid, ds, shift_id, s.role, (sp[1] - sp[0]) / 60, sp
-                        )
-                        keep_end = bool(mine) and sp[1] == min(m[0] for m in mine)
-                        rank = (0 if mine else 1, round(load, 2), round(cost, 3), ds, sp[0])
-                        options.append((rank, ds, shift_id, sp, keep_end, bool(mine)))
-            if not options:
-                break
-            _, ds, shift_id, full, keep_end, extends = min(options)
-            cell = _trim(
-                ctx, assignments, _cell(ctx, ds, shift_id, sid, s.role, full), target, keep_end
-            )
-            sp = span(ctx, cell)
-            if not extends and sp[1] - sp[0] < MIN_EXTRA_DAY_MIN <= full[1] - full[0]:
-                longer = (sp[0], sp[0] + MIN_EXTRA_DAY_MIN)
-                if not blockers(ctx, assignments, sid, D.parse_date(ds), shift_id, s.role, longer):
-                    cell = _cell(ctx, ds, shift_id, sid, s.role, longer)
-            cell["purpose"] = "계약시간 보충"
-            assignments.append(cell)
-            a, b = span(ctx, cell)
-            wd = D.weekday_name(D.parse_date(ds))
-            added.append(f"{ds[5:]}({wd}) {D.to_hhmm(a)}-{D.to_hhmm(b)}")
-        after = _paid_hours(ctx, assignments, sid)
-        if added or after + 1e-9 < target:
-            log.append(
-                {
-                    "staff_id": sid,
-                    "name": s.name,
-                    "min_weekly_hours": s.min_weekly_hours,
-                    "before_hours": round(before, 2),
-                    "after_hours": round(after, 2),
-                    "added": added,
-                    "met": after + 1e-9 >= target,
-                    "reason": "" if after + 1e-9 >= target else _short_reason(ctx, sid),
-                }
-            )
-    return log
-
-
-def _short_reason(ctx: Context, sid: str) -> str:
-    offs = [r["date"] for r in ctx.requests if r["type"] == "day_off" and r["staff_id"] == sid]
-    if offs:
-        days = ", ".join(x[5:] for x in sorted(offs))
-        return f"휴무 {len(offs)}일({days})로 근무일이 줄어 계약시간을 다 못 채움"
-    return "근무 가능 시간·연속근무 한도 안에서 더 붙일 시간이 없음"
+# ---- 호출 제안 ---------------------------------------------------------------
 
 
 def call_suggestions(
@@ -871,7 +724,10 @@ def generate_draft(
         key=lambda n: (n["date"], not n["closing_needs_senior"], -n["senior_need"], n["shift_id"]),
     )
     for n in order:
-        notes += _fill_slot(ctx, assignments, n)
+        _fill_slot(ctx, assignments, n)
+    # 겸직은 모든 칸을 본래 역할로 먼저 채운 뒤에만 (홀 직원을 주방으로 빼서 홀이 비는 일 방지)
+    for n in order:
+        notes += _fill_slot(ctx, assignments, n, allow_cross=True)
 
     # 3) 휴무 요청: 빈자리를 못 채웠으면 휴무를 줄 수 없음 → 원래대로 되돌리고 대안 제시
     for r in [r for r in ctx.requests if r["type"] == "day_off"]:
@@ -939,9 +795,7 @@ def generate_draft(
 
     reflected += [r["request_id"] for r in ctx.requests if r["type"] == "availability_change"]
 
-    # 5) 계약시간 보충 → 6) 남은 공백은 호출 제안
-    # 공지된 근무표를 고칠 때는 요청에 걸린 칸만 바꾼다(직원 혼란 최소화) → 보충은 새로 짤 때만.
-    top_up = [] if existing else _top_up_contract_hours(ctx, assignments, needs)
+    # 5) 남은 공백은 호출 제안
     calls = call_suggestions(ctx, assignments, needs)
 
     assignments.sort(
@@ -958,7 +812,6 @@ def generate_draft(
         "reflected_requests": sorted(set(reflected)),
         "unmet_requests": unmet,
         "fill_notes": notes,
-        "contract_top_up": top_up,
         "call_suggestions": calls,
         "cross_role": [
             f"{a['date']} {ctx.shift_label(a['shift_id'])} {ctx.staff[a['staff_id']].name}"
@@ -1103,7 +956,7 @@ def validate(schedule: dict[str, Any]) -> dict[str, Any]:
             add(
                 "info",
                 "below_min_hours",
-                f"{s.name}({sid}) 주 {h:g}시간 < 희망·계약 {s.min_weekly_hours:g}시간",
+                f"{s.name}({sid}) 주 {h:g}시간 < 희망 최소 {s.min_weekly_hours:g}시간 (참고)",
                 staff_id=sid,
             )
         if s.is_minor:

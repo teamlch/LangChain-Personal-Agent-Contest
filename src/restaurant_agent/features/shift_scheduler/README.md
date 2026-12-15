@@ -53,16 +53,13 @@
 1. 법정 기준·관리자 제약을 어기는 후보는 제외 (주 52시간, 연소자 1일 7시간·주 35시간·22시 이후, 7일 연속, do_not_pair)
 2. 휴무 요청·근무 가능 시간 밖 제외
 3. 숙련자가 필요한 칸(주방 숙련자 1명, 마감조 숙련자)은 숙련자 우선
-4. 희망·계약 최소시간 대비 부족 비율이 큰 사람 우선
+4. 희망 최소시간 대비 부족 비율이 큰 사람 우선 (채우려고 근무를 더 붙이지는 않음)
 5. 운영 방침 점수가 낮은 사람 우선: 같은 날 이어 붙이기, 상한 대비 누적시간(공정성),
    직원 선호(오픈·마감·주말·기피 포지션, 최근 만족도가 낮을수록 더 무겁게), 최근 주말 근무 횟수,
    궁합 점수, 계약 15시간 미만 직원의 15시간 넘김(주휴수당). 가중치는 `policy_weights`
 6. 본래 역할로 못 채우면 겸직(`secondary_roles`, 예: 카운터 가능한 주방 직원)으로 채움.
    같은 근무조의 겸직 가능자를 옮기고 그 자리를 다른 직원으로 메우는 맞교환도 시도
-7. 계약시간 보충: 최소시간에 못 미친 직원에게 이어지는 시간(오픈 준비·마감 정리 `work_window` 포함)을
-   붙이고 30분 단위로 잘라 정확히 맞춤. 근무조 일부만 근무하는 칸은 `start`/`end` 로 표시하고
-   필요 인원 계산에는 넣지 않음. 공지된 근무표를 고칠 때(`keep_existing`)는 보충하지 않음
-8. 남은 공백은 `call_suggestions`: 일용직 호출(예상 비용, `on_call`)과 본인 동의 시 가능한 직원
+7. 남은 공백은 `call_suggestions`: 일용직 호출(예상 비용, `on_call`)과 본인 동의 시 가능한 직원
 
 휴무 요청으로 빈 자리를 아무도 못 채우면 휴무를 반영하지 않고 `unmet_requests` 에 이유와 대안 날짜를 넣습니다.
 단, 사장님이 이미 승인한 휴무(`"owner_approved": true`)는 그대로 반영하고 인원 공백 경고만 냅니다.
@@ -74,11 +71,11 @@
 
 | 파일 | 내용 |
 |------|------|
-| `staff.csv` | `staff_id,name,role,skill_level,employment,min_weekly_hours,max_weekly_hours,usual_availability,hourly_wage,is_minor`, (선택) `secondary_roles`. 가능 시간 예: `월-금,일 17:00-24:00; 토 15:00-22:00` |
+| `staff.csv` | `staff_id,name,role,skill_level,employment,min_weekly_hours,max_weekly_hours,usual_availability,hourly_wage,is_minor`, (선택) `secondary_roles`. `max_weekly_hours` = 계약 주당시간(넘지 않는 상한), `min_weekly_hours` = 직원이 바라는 최소 시간(배정 우선순위용, 보장 아님). 가능 시간 예: `월-금,일 17:00-24:00; 토 15:00-22:00` |
 | `staff_preferences.csv` | (선택) `staff_id,open_shift,close_shift,weekend`(선호/가능/불가)`,avoid_roles,max_consecutive_pref,recent_satisfaction` |
 | `fairness_history.csv` | (선택) `staff_id,weekend_shifts,open_shifts,close_shifts` 최근 근무 횟수 |
 | `requests.jsonl` | `day_off`(date) / `swap`(date, with_staff_id) / `availability_change`(effective_from, effective_to, new_availability). status, submitted_at, (선택) owner_approved |
-| `manager_constraints.json` | `shifts`, `base_staffing`(weekday/weekend × 근무조 × 역할), `holiday_dates`, `do_not_pair`, `min_senior_per_shift`, `closing_shift_requires`, `weekly_hour_caps`, `max_consecutive_days`, (선택) `policy_weights`, `pair_scores`, `work_window`, `on_call` |
+| `manager_constraints.json` | `shifts`, `base_staffing`(weekday/weekend × 근무조 × 역할), `holiday_dates`, `do_not_pair`, `min_senior_per_shift`, `closing_shift_requires`, `weekly_hour_caps`, `max_consecutive_days`, (선택) `policy_weights`, `pair_scores`, `on_call` |
 | `demand_forecast.csv` | (선택) `date,adjustment_pct,reason` |
 | `schedules/<월요일>.json` | 이미 공지된 근무표 |
 
@@ -90,7 +87,6 @@
 `generate_shift_draft(demand_adjustment_pct=...)`.
 
 ## 알려진 한계
-- 그리디 배정이라 전역 최적은 아닙니다 (보충·겸직 단계로 많이 줄였지만 더 나은 해가 있을 수 있음). 필요하면 OR-Tools 로 교체.
-- 승인 휴무로 근무일이 줄면 계약시간을 다 못 채울 수 있습니다 (`contract_top_up[].reason`). 유급 처리 여부는 사장님 판단.
+- 그리디 배정이라 전역 최적은 아닙니다 (겸직·맞교환 단계로 줄였지만 더 나은 해가 있을 수 있음). 필요하면 OR-Tools 로 교체.
 - 노동 기준은 근로기준법 일반 원칙만 반영합니다. 5인 미만 사업장 예외, 연장·야간 가산수당은 계산하지 않습니다. 실제 적용 전 노무사 확인이 필요합니다.
 - 공지는 파일(`runs/shift_scheduler/outbox/`)로만 남깁니다. 단톡방·문자 연동은 아직 없습니다.
