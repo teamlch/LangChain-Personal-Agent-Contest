@@ -1,79 +1,1736 @@
-"""기능 1 도구 (스텁).
+"""기능 1 도구: 매출·발주 이력 분석 → 발주 추천 → 발주 실수 확인.
 
-시그니처와 docstring 은 LLM 이 읽는 도구 설명이므로 구현하면서 함께 다듬는다.
-지금은 전체 흐름이 돌아가도록 'not_implemented' 응답만 돌려준다.
+계산은 모두 결정적(deterministic)이라 모델 없이 테스트할 수 있다.
+LLM 은 도구 결과를 읽고 사장님에게 보여줄 발주표/확인 사항으로 정리하는 역할만 한다.
+
+데이터 (기본: data/examples/sales_ordering/, 환경변수 SALES_ORDERING_DATA_DIR 로 변경)
+  sales.csv      date,menu,qty,unit_price,amount          일별·메뉴별 매출
+  orders.csv     order_id,order_date,delivery_date,...    발주 이력 (한 줄 = 발주 품목 1개)
+  items.csv      item,unit,supplier,unit_price,shelf_life_days,order_cycle_days,pack_size
+                 [,delivery_days]  선택: 거래처 배송 요일 (예: "화,수,목,금,토")
+                 [,daily_loss]     선택: 영업일 하루 평균 장부 외 손실 (폐기 + 실사 재고 차이)
+  suppliers.csv  선택: supplier,min_order,delivery_fee[,lead_days,order_cutoff]
+                 거래처 최소 주문액(원)·미달 시 배송비(원)·리드타임(일)·주문 마감(HH:MM)
+  lost_sales.csv 선택: date,menu,qty   품절로 못 판 수량 (팔렸어야 할 수요라 예측에 더한다)
+  orders.csv 의 선택 열 ordered_at (HH:MM 또는 ISO): 거래처가 마감 뒤 주문도 받아 왔는지 보는 데 쓴다
+  recipes.csv    menu,item,qty_per_menu                   메뉴 1개당 식자재 소요량 (BOM)
+  inventory.csv  as_of,item,on_hand,unit                  마감 재고
+
+"오늘"은 시스템 시계가 아니라 데이터의 마지막 매출일(재고 기준일)이다. 이벤트 재생과 맞추기 위함.
 """
 
 from __future__ import annotations
 
+import csv
+import difflib
+import functools
+import math
+import os
+import re
+import statistics
+from collections import defaultdict
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from langchain_core.tools import tool
 
+from restaurant_agent.core.config import PROJECT_ROOT
 
-def _todo(tool_name: str, **args: Any) -> dict[str, Any]:
-    return {"status": "not_implemented", "tool": tool_name, "args": args}
+WEEKDAYS = "월화수목금토일"
+MAX_HISTORY_DAYS = 62
+
+# 판단 기준 (README 에 같은 값으로 설명)
+QTY_RATIO_ALERT = 3.0  # 평소 발주량의 3배 이상 / 1/3 이하면 수량 이상
+RECOMMEND_GAP_ALERT = 0.5  # 추천치와 50% 이상 차이
+PRICE_CHANGE_ALERT = 0.15  # 직전 단가 대비 15% 이상 변동
+USUAL_ITEM_RATIO = 0.8  # 같은 거래처 발주의 80% 이상에 들어가던 품목이 빠지면 누락 의심
+# 매출 기반 과소/과다 발주 (납품일 재고 + 발주량 = 공급량을 매출로 예측한 소진량과 비교)
+SHORTAGE_HIGH = (
+    0.8  # 공급량이 발주 주기 예상 소진량의 80% 미만이면 high (그 이상~100% 미만은 medium)
+)
+OVERSTOCK_RATIO = 2.0  # 공급량이 발주 주기 예상 소진량의 2배 이상이면 과다
+OVERSTOCK_MAX_DAYS = 7  # ...이면서 1주일(또는 유통기한) 안에 다 못 쓸 만큼일 때만 '재고 과다'
+DEFAULT_WASTE_ALERT_PCT = 10.0  # max_waste_pct 가 없을 때 쓰는 폐기 예상 경고 기준(%)
+MAX_HORIZON_DAYS = 30  # 추천 가능한 납품일: 재고 기준일 + 30일까지
+# 품절로 못 판 수요(lost_sales.csv)를 사용량 예측에 더할지, 더한다면 몇 % 를 (0~1)
+# (품절 중 같은 손님이 여러 번 시도한 주문·결국 안 살 주문도 섞여 있어 전부 믿으면 과다 발주가 는다)
+LOST_DEMAND_IN_FORECAST = True
+LOST_DEMAND_SHARE = 0.5
+# 폐기 예상 판단에도 더할지. 품절 쪽은 수요를 크게, 폐기 쪽은 실제 판매만큼만 보는 게 각각 안전하다.
+WASTE_CHECK_USES_LOST = False
+# 폐기 판단에 '낮게 본 예측'(최근 2주 같은 요일 평균이 더 낮으면 그 값)을 쓸지
+WASTE_CHECK_LOW = True
+# 품절 쪽 대칭: 최근 2주 같은 요일 평균이 중앙값보다 높으면 그 차이의 TREND_UP_SHARE 만큼 올린다
+TREND_UP_FORECAST = True
+TREND_UP_SHARE = 1.0
+WASTE_CHECK_Z = 0.5
+# 한 포장을 빼면 모자라지만 폐기도 예상될 때 '참고'로 양쪽 위험을 알릴지
+WASTE_TRADEOFF_NOTE = True
+# '폐기 예상' 수정 요청은 평소 예측(중앙값)으로도 폐기 한도를 넘을 때만
+REQUEST_NEEDS_MEDIAN_WASTE = True
+# 수요 변동 여유분: 여유분 = max(프로필 여유분, z × 같은 요일 사용량 변동 계수), 최대 VARIABILITY_CAP_PCT
+VARIABILITY_Z = 0.5
+VARIABILITY_CAP_PCT = 40.0
+VARIABILITY_MAX_SHELF = 10  # 빨리 상하는 품목만 (오래 가는 품목은 다음 입고로 메울 수 있다)
+# 오래 가는 품목(유통기한 LONG_SHELF_DAYS 일 이상)은 버릴 위험이 거의 없으니 여유분을 최소 이만큼
+LONG_SHELF_DAYS = 30
+LONG_SHELF_SAFETY_PCT = 30.0
+# 사장님께 수정 요청(승인)을 보내는 경고. 나머지(재고 과다, 추천과 차이, 평소와 다른 수량 등)는
+# 참고로만 보고한다. 실제 매장 백테스트에서 '폐기 예상'만 절반 가까이 실제 폐기로 이어졌고,
+# 재고 과다·추천과 차이·조금 모자람(medium) 경고는 대부분 문제가 없었다 (README 참고).
+REQUEST_KINDS = {"usual_item_missing", "unknown_item", "invalid_qty"}
+HIGH_ONLY_REQUEST_KINDS = {"order_too_large", "order_too_small"}
+# 포장 단위로 올린 몫이 폐기 한도를 넘기면 여유분을 빼고 낮춘다 (백테스트 비교용 스위치)
+PACK_WASTE_GUARD = True
+
+
+def _extreme(ratio: Any) -> bool:
+    """평소의 10배 이상이나 1/10 이하: 거의 입력 실수 (0 하나 더/덜)."""
+    return isinstance(ratio, (int, float)) and (ratio >= 10 or 0 < ratio <= 0.1)
+
+
+def _is_request(kind: str, severity: str) -> bool:
+    return kind in REQUEST_KINDS or (kind in HIGH_ONLY_REQUEST_KINDS and severity == "high")
+
+
+# 수정안은 없지만 사장님이 꼭 봐야 하는 경고
+CONFIRM_KINDS = {
+    "duplicate_order_id",
+    "duplicate_delivery",
+    "duplicate_line",
+    "unit_mismatch",
+    "missing_item_name",
+    "past_delivery",
+    "past_cutoff",
+}
+
+
+# ---- 데이터 로딩 ---------------------------------------------------------------
+
+
+def data_dir() -> Path:
+    env = os.getenv("SALES_ORDERING_DATA_DIR")
+    return Path(env) if env else PROJECT_ROOT / "data" / "examples" / "sales_ordering"
+
+
+def drafts_dir() -> Path:
+    env = os.getenv("ORDER_DRAFTS_DIR")
+    return Path(env) if env else PROJECT_ROOT / "runs" / "order_drafts"
+
+
+DATA_FILES = (
+    "items.csv",
+    "sales.csv",
+    "orders.csv",
+    "inventory.csv",
+    "recipes.csv",
+    "suppliers.csv",
+    "lost_sales.csv",
+)
+
+
+def _data_signature() -> tuple[Any, ...]:
+    """데이터 폴더와 파일들의 (수정 시각, 크기). 파일이 바뀌면 값이 달라져 캐시가 무효화된다."""
+    root = data_dir()
+    sig: list[Any] = [str(root)]
+    for name in DATA_FILES:
+        try:
+            st = (root / name).stat()
+            sig.append((st.st_mtime_ns, st.st_size))
+        except FileNotFoundError:
+            sig.append(None)
+    return tuple(sig)
+
+
+def _cached_by_data(fn: Callable[[], Any]) -> Callable[[], Any]:
+    """CSV 로딩·파싱 결과를 데이터가 바뀔 때까지 재사용한다.
+
+    한 번의 발주 검사에서 같은 파일을 수십 번 다시 읽던 것을 한 번으로 줄인다.
+    돌려주는 객체는 여러 곳이 함께 쓰므로 호출하는 쪽에서 고치지 않는다.
+    """
+    cache: dict[str, Any] = {}
+
+    @functools.wraps(fn)
+    def wrapper() -> Any:
+        sig = _data_signature()
+        if cache.get("sig") != sig:
+            cache["value"] = fn()
+            cache["sig"] = sig
+        return cache["value"]
+
+    wrapper.cache_clear = cache.clear  # type: ignore[attr-defined]
+    return wrapper
+
+
+def _rows(name: str) -> list[dict[str, str]]:
+    path = data_dir() / name
+    if not path.exists():
+        return []
+    # 엑셀 'CSV UTF-8'(BOM) 과, 한국어 윈도우 엑셀 기본 'CSV'(cp949) 둘 다 읽는다
+    for encoding in ("utf-8-sig", "cp949"):
+        try:
+            with path.open(encoding=encoding, newline="") as fp:
+                return list(csv.DictReader(fp))
+        except UnicodeDecodeError:
+            continue
+    raise ValueError(f"{name} 의 글자 인코딩을 읽을 수 없습니다. UTF-8 로 저장해 주세요.")
+
+
+# 파일 → 읽다가 건너뛴 행 설명. 도구 결과에 data_warnings 로 붙는다.
+_LOAD_WARNINGS: dict[str, list[str]] = {}
+
+
+def _parse_rows(name: str, parse: Callable[[dict[str, str]], Any]) -> list[Any]:
+    """행마다 parse 하고, 망가진 행(날짜·숫자 오류, 빈 칸)은 건너뛰며 경고로 남긴다.
+
+    한 행 때문에 도구 전체가 멈추지 않게 한다.
+    """
+    out, warnings = [], []
+    for i, row in enumerate(_rows(name), start=2):  # 1행은 머리글
+        try:
+            out.append(parse(row))
+        except (ValueError, KeyError, TypeError) as e:
+            warnings.append(f"{name} {i}행 건너뜀: {e}")
+    _LOAD_WARNINGS[name] = warnings
+    return out
+
+
+def data_warnings() -> list[str]:
+    return [w for ws in _LOAD_WARNINGS.values() for w in ws]
+
+
+def _d(value: Any) -> date:
+    text = str(value).strip()[:10].replace("/", "-").replace(".", "-")
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        raise ValueError(f"날짜 '{value}' 을(를) 읽을 수 없습니다 (YYYY-MM-DD 형식).") from None
+
+
+def _num(value: Any) -> float:
+    if isinstance(value, bool):  # True == 1 이라 그냥 두면 수량 1 로 읽힌다
+        raise ValueError(f"'{value}' 은(는) 수량이 아닙니다.")
+    if value in (None, ""):
+        return 0.0
+    if isinstance(value, str):
+        value = value.strip().replace(",", "").rstrip("%").strip()
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"'{value}' 은(는) 숫자가 아닙니다.") from None
+    if not math.isfinite(out):
+        raise ValueError(f"'{value}' 은(는) 쓸 수 없는 숫자입니다.")
+    return out
+
+
+def _try_num(value: Any) -> float | None:
+    """사람이 입력한 수량용: 숫자로 못 읽으면 None."""
+    try:
+        return _num(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _tool_errors_as_result(fn: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
+    """도구 안의 입력 오류를 예외 대신 결과로 돌려준다.
+
+    LangGraph ToolNode 기본값은 일반 예외를 다시 던져 이벤트 처리 전체가 멈춘다.
+    잘못된 날짜 같은 입력 실수는 LLM 이 보고 고쳐 부를 수 있게 error 결과로 바꾼다.
+    """
+
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        try:
+            out = fn(*args, **kwargs)
+        except (ValueError, KeyError, IndexError, TypeError, ArithmeticError) as e:
+            out = {"status": "error", "message": f"{type(e).__name__}: {e}"}
+        warnings = data_warnings()
+        if warnings and isinstance(out, dict):
+            out["data_warnings"] = warnings[:10] + (
+                [f"외 {len(warnings) - 10}건"] if len(warnings) > 10 else []
+            )
+        return out
+
+    return wrapper
+
+
+def _clean(x: float) -> float | int:
+    """표시용: 정수면 int, 아니면 소수 둘째 자리."""
+    r = round(x, 2)
+    return int(r) if r == int(r) else r
+
+
+@dataclass(frozen=True)
+class ItemInfo:
+    item: str
+    unit: str
+    supplier: str
+    unit_price: float
+    shelf_life_days: int
+    order_cycle_days: int
+    pack_size: float
+    delivery_days: frozenset[int] = frozenset()
+    """거래처가 배송하는 요일(월=0). 비어 있으면 order_cycle_days 를 쓴다."""
+    daily_loss: float = 0.0
+    """영업일마다 매출과 별개로 사라지는 양 (폐기, 실사 재고가 장부보다 적은 만큼)."""
+
+    def cover_days(self, delivery: date) -> int:
+        """이번 납품분으로 버텨야 하는 일수 = 다음 배송일 전날까지.
+
+        예: 수·토 배송 품목을 토요일에 받으면 토~화 4일을 버텨야 한다.
+        """
+        if not self.delivery_days:
+            return self.order_cycle_days
+        for k in range(1, 15):
+            if (delivery + timedelta(days=k)).weekday() in self.delivery_days:
+                return k
+        return self.order_cycle_days
+
+
+def _weekdays(text: str | None) -> frozenset[int]:
+    return frozenset(WEEKDAYS.index(c) for c in (text or "") if c in WEEKDAYS)
+
+
+@_cached_by_data
+def _items() -> dict[str, ItemInfo]:
+    def parse(r: dict[str, str]) -> ItemInfo:
+        if not (r.get("item") or "").strip():
+            raise ValueError("품목명이 비어 있습니다")
+        loss = _try_num(r.get("daily_loss"))  # 선택 열: 못 읽으면 0
+        return ItemInfo(
+            item=r["item"].strip(),
+            unit=r["unit"],
+            supplier=r["supplier"],
+            unit_price=max(0.0, _num(r["unit_price"])),
+            shelf_life_days=max(0, int(_num(r["shelf_life_days"]))),
+            order_cycle_days=max(1, int(_num(r["order_cycle_days"]))),
+            pack_size=max(0.0, _num(r["pack_size"])) or 1.0,
+            delivery_days=_weekdays(r.get("delivery_days")),
+            daily_loss=max(0.0, loss or 0.0),
+        )
+
+    return {i.item: i for i in _parse_rows("items.csv", parse)}
+
+
+@_cached_by_data
+def _suppliers() -> dict[str, dict[str, float]]:
+    """거래처 → {min_order, delivery_fee}. 파일이 없으면 빈 dict (제약 없음)."""
+
+    def parse(r: dict[str, str]) -> tuple[str, dict[str, Any]]:
+        lead = (r.get("lead_days") or "").strip()
+        cutoff = (r.get("order_cutoff") or "").strip()
+        if cutoff in ("24:00", "24:00:00"):  # 자정 마감
+            cutoff = "23:59"
+        if cutoff:
+            cutoff = datetime.strptime(cutoff, "%H:%M").strftime("%H:%M")  # 틀리면 이 행만 건너뜀
+        return r["supplier"], {
+            "min_order": _num(r.get("min_order")),
+            "delivery_fee": _num(r.get("delivery_fee")),
+            "lead_days": int(_num(lead)) if lead else None,
+            "order_cutoff": cutoff or None,
+        }
+
+    return dict(_parse_rows("suppliers.csv", parse))
+
+
+def order_deadline(supplier: str, delivery: date) -> datetime | None:
+    """그 납품일을 받으려면 언제까지 주문해야 하는지. 리드타임을 모르면 None."""
+    terms = _suppliers().get(supplier)
+    if not terms or terms.get("lead_days") is None:
+        return None
+    day = delivery - timedelta(days=terms["lead_days"])
+    hh, mm = (terms.get("order_cutoff") or "23:59").split(":")
+    return datetime(day.year, day.month, day.day, int(hh), int(mm))
+
+
+@_cached_by_data
+def _lost_sales() -> list[dict[str, Any]]:
+    return _parse_rows(
+        "lost_sales.csv",
+        lambda r: {"date": _d(r["date"]), "menu": r["menu"], "qty": _num(r["qty"])},
+    )
+
+
+@_cached_by_data
+def _sales() -> list[dict[str, Any]]:
+    return _parse_rows(
+        "sales.csv",
+        lambda r: {
+            "date": _d(r["date"]),
+            "menu": r["menu"],
+            "qty": _num(r["qty"]),
+            "amount": _num(r["amount"]),
+        },
+    )
+
+
+@_cached_by_data
+def _orders() -> list[dict[str, Any]]:
+    rows = _parse_rows(
+        "orders.csv",
+        lambda r: {
+            "order_id": r["order_id"],
+            "order_date": _d(r["order_date"]),
+            "delivery_date": _d(r["delivery_date"]),
+            "supplier": r["supplier"],
+            "item": r["item"],
+            "qty": _num(r["qty"]),
+            "unit": r["unit"],
+            "unit_price": _num(r["unit_price"]),
+            "ordered_at": _ordered_at(r),
+        },
+    )
+    # '직전 단가', '최근 발주' 가 CSV 줄 순서에 좌우되지 않게 날짜순 정렬
+    return sorted(rows, key=lambda o: (o["order_date"], o["delivery_date"], o["order_id"]))
+
+
+def _ordered_at(r: dict[str, str]) -> datetime | None:
+    """선택 열 ordered_at: 'HH:MM' (발주일 기준) 또는 ISO 시각. 없거나 못 읽으면 None."""
+    text = (r.get("ordered_at") or "").strip()
+    if not text:
+        return None
+    try:
+        if len(text) <= 5:
+            hh, mm = text.split(":")
+            day = _d(r["order_date"])
+            return datetime(day.year, day.month, day.day, int(hh), int(mm))
+        return _dt(text)
+    except ValueError:
+        return None
+
+
+def late_orders_accepted(supplier: str, before: date | None = None) -> int:
+    """과거에 주문 마감 뒤에 넣었는데도 그 납품일로 잡힌 발주서 수 (거래처가 늦은 주문을 받아주는지)."""
+    late: set[str] = set()
+    for o in _orders():
+        if o["supplier"] != supplier or o["ordered_at"] is None:
+            continue
+        if before is not None and o["order_date"] >= before:
+            continue
+        deadline = order_deadline(supplier, o["delivery_date"])
+        if deadline is not None and o["ordered_at"] > deadline:
+            late.add(o["order_id"])
+    return len(late)
+
+
+# 늦은 주문을 이만큼 받아준 거래처는 마감이 지나도 '확인 필요' 대신 '참고'
+LATE_ACCEPTED_MIN = 3
+
+
+@_cached_by_data
+def _orders_by_item() -> dict[str, list[dict[str, Any]]]:
+    """품목 → 발주 이력 (날짜순). 품목마다 전체 이력을 훑지 않도록."""
+    out: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for o in _orders():
+        out[o["item"]].append(o)
+    return dict(out)
+
+
+@_cached_by_data
+def _inventory() -> tuple[date | None, dict[str, float]]:
+    rows = _parse_rows(
+        "inventory.csv", lambda r: (_d(r["as_of"]), r["item"], max(0.0, _num(r["on_hand"])))
+    )
+    if not rows:
+        return None, {}
+    as_of = max(d for d, _, _ in rows)
+    return as_of, {item: q for d, item, q in rows if d == as_of}
+
+
+def _usage_from(demand: list[dict[str, Any]]) -> dict[date, dict[str, float]]:
+    recipe: dict[str, list[tuple[str, float]]] = defaultdict(list)
+    for r in _rows("recipes.csv"):
+        recipe[r["menu"]].append((r["item"], _num(r["qty_per_menu"])))
+    usage: dict[date, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    for s in demand:
+        for item, per in recipe.get(s["menu"], []):
+            usage[s["date"]][item] += s["qty"] * per
+    return {d: dict(v) for d, v in sorted(usage.items())}
+
+
+@_cached_by_data
+def _sales_usage() -> dict[date, dict[str, float]]:
+    """실제 판매량 × 레시피 → 일별 식자재 소진량."""
+    return _usage_from(list(_sales()))
+
+
+@_cached_by_data
+def _demand_usage() -> dict[date, dict[str, float]]:
+    """(판매량 + 품절로 못 판 수량) × 레시피 → 일별 식자재 수요."""
+    lost = _lost_sales()
+    if not lost:
+        return _sales_usage()
+    return _usage_from(list(_sales()) + [{**r, "qty": r["qty"] * LOST_DEMAND_SHARE} for r in lost])
+
+
+def _daily_usage() -> dict[date, dict[str, float]]:
+    """사용량 예측의 기본 입력. 품절로 못 판 수요를 넣을지는 LOST_DEMAND_IN_FORECAST."""
+    return _demand_usage() if LOST_DEMAND_IN_FORECAST else _sales_usage()
+
+
+def _check_range(start_date: str, end_date: str) -> tuple[date, date]:
+    start, end = _d(start_date), _d(end_date)
+    if end < start:
+        raise ValueError(f"end_date({end}) 가 start_date({start}) 보다 앞섭니다.")
+    if (end - start).days + 1 > MAX_HISTORY_DAYS:
+        raise ValueError(f"한 번에 {MAX_HISTORY_DAYS}일까지만 조회합니다.")
+    return start, end
+
+
+# ---- 계산 (도구와 테스트가 함께 쓰는 순수 함수) ------------------------------------------
+
+
+def forecast_usage(
+    target: date, usage: dict[date, dict[str, float]], lookback_days: int = 28
+) -> dict[str, dict[str, Any]]:
+    """target 날짜의 품목별 예상 소진량.
+
+    최근 lookback_days 일 중 같은 요일의 중앙값을 쓴다 (경기 같은 이례적인 날에 덜 흔들림).
+    같은 요일 표본이 2개 미만이면 전체 중앙값으로 대신한다.
+    """
+    if not usage:
+        return {}
+    return _weekday_forecast_table(usage, lookback_days)[target.weekday()]
+
+
+# 예측은 target 의 요일에만 좌우되므로 요일 7개 × 품목을 한 번만 계산해 둔다.
+# (예전에는 날짜마다·품목마다 창 전체를 다시 훑어 품목 수² × 일수 만큼 계산했다)
+_FORECAST_MEMO: dict[tuple[int, int], tuple[Any, list[dict[str, dict[str, Any]]]]] = {}
+
+
+def _weekday_forecast_table(
+    usage: dict[date, dict[str, float]], lookback_days: int
+) -> list[dict[str, dict[str, Any]]]:
+    key = (id(usage), lookback_days)
+    hit = _FORECAST_MEMO.get(key)
+    if hit is not None and hit[0] is usage:  # id 재사용 방지: 같은 객체일 때만
+        return hit[1]
+
+    last = max(usage)
+    window = [d for d in usage if last - timedelta(days=lookback_days - 1) <= d <= last]
+    items = sorted({i for d in window for i in usage[d]})
+    table: list[dict[str, dict[str, Any]]] = []
+    for wd in range(7):
+        same_days = [d for d in window if d.weekday() == wd]
+        out = {}
+        span = (last - min(window)).days + 1 if window else 0
+        for item in items:
+            if not same_days and span >= 14:
+                # 최근 2주 넘게 이 요일 매출이 한 번도 없으면 정기 휴무로 본다
+                out[item] = {
+                    "qty": 0.0,
+                    "basis": f"최근 {span}일 동안 {WEEKDAYS[wd]}요일 영업 기록 없음(휴무)",
+                }
+                continue
+            if len(same_days) >= 2:
+                sample = [usage[d].get(item, 0.0) for d in same_days]
+                value = statistics.median(sample)
+                basis = f"최근 {len(sample)}주 {WEEKDAYS[wd]}요일 중앙값"
+            else:
+                sample = [usage[d].get(item, 0.0) for d in window]
+                value, basis = statistics.median(sample), f"최근 {len(sample)}일 중앙값"
+            # 변동 계수: 같은 요일 사용량이 중앙값에서 얼마나 흔들리는지 (여유분 계산용)
+            cv = statistics.pstdev(sample) / value if value > 0 and len(sample) >= 2 else 0.0
+            # 낮게 본 예측: 최근 2번(같은 요일)의 평균이 중앙값보다 낮으면 그쪽. 수요가 줄고 있을 때
+            # 중앙값은 늦게 따라와서, 폐기 판단에 쓰면 '다 쓸 것'으로 잘못 본다.
+            recent = statistics.fmean(sample[-2:]) if len(sample) >= 2 else value
+            low = min(value, recent)
+            if TREND_UP_FORECAST and len(same_days) >= 2 and recent > value:
+                # 최근 2주가 중앙값보다 높으면(수요가 느는 중) 그쪽: 중앙값은 늦게 따라와 품절이 난다
+                value = value + (recent - value) * TREND_UP_SHARE
+                basis += " (최근 2주 증가 반영)"
+            out[item] = {"qty": value, "basis": basis, "cv": cv, "low": low}
+        table.append(out)
+
+    if len(_FORECAST_MEMO) > 8:
+        _FORECAST_MEMO.clear()
+    _FORECAST_MEMO[key] = (usage, table)
+    return table
+
+
+def _stock_at_delivery(
+    item: str,
+    target: date,
+    as_of: date,
+    stock: dict[str, float],
+    usage: dict[date, dict[str, float]],
+    orders: list[dict[str, Any]],
+    exclude_order_id: str | None = None,
+) -> float:
+    """납품일 예상 재고 = 마감 재고 − 납품 전날까지 소진 + 이미 넣어 둔 발주(납품일 당일 도착분까지).
+
+    exclude_order_id: 지금 검사 중인 발주는 '이미 넣어 둔 발주'로 치지 않는다.
+    """
+    arrivals: dict[date, float] = defaultdict(float)
+    for o in orders:
+        if (
+            o["item"] == item
+            and as_of < o["delivery_date"] <= target
+            and o["order_id"] != exclude_order_id
+        ):
+            arrivals[o["delivery_date"]] += o["qty"]
+    # 하루씩: 그날 입고 → 그날 소진 (중간에 들어온 입고분도 납품일 전까지 소진된다)
+    on_hand = stock.get(item, 0.0)
+    for k in range(1, (target - as_of).days):
+        day = as_of + timedelta(days=k)
+        on_hand += arrivals[day]
+        on_hand = max(0.0, on_hand - _day_need(item, day, usage)["qty"])
+    return on_hand + arrivals[target]
+
+
+def _day_need(item: str, day: date, usage: dict[date, dict[str, float]]) -> dict[str, Any]:
+    """그날 예상 소진 = 매출 기반 사용량 + (영업일이면) 장부 외 손실."""
+    fc = forecast_usage(day, usage).get(item, {"qty": 0.0, "basis": "-"})
+    info = _items().get(item)
+    if info is not None and info.daily_loss and fc["qty"] > 0:
+        return {**fc, "qty": fc["qty"] + info.daily_loss, "loss": info.daily_loss}
+    return fc
+
+
+def _usable_within_shelf(
+    info: ItemInfo, start: date, usage: dict[date, dict[str, float]], low: bool | None = None
+) -> float:
+    """유통기한 안에 쓸 수 있는 양 (폐기 예상 판단용).
+
+    폐기 쪽은 보수적으로(적게 쓴다고) 본다: 품절로 못 판 수요는 빼고 (WASTE_CHECK_USES_LOST),
+    최근 수요가 줄었거나 변동이 큰 품목은 낮은 예측을 쓴다 (WASTE_CHECK_LOW, WASTE_CHECK_Z).
+    """
+    if not WASTE_CHECK_USES_LOST:
+        usage = _sales_usage()
+    total = 0.0
+    for f in _daily_forecasts(info.item, start, info.shelf_life_days, usage):
+        loss = f.get("loss", 0.0)
+        sales = f["qty"] - loss
+        if WASTE_CHECK_LOW if low is None else low:
+            # 변동이 큰 품목은 평소보다 덜 팔리는 날도 있다 (품절 쪽 여유분과 같은 z 를 반대로)
+            cut = min(WASTE_CHECK_Z * f.get("cv", 0.0), VARIABILITY_CAP_PCT / 100)
+            sales = min(sales * (1 - cut), f.get("low", sales))
+        total += sales + loss
+    return total
+
+
+def _daily_forecasts(
+    item: str, start: date, days: int, usage: dict[date, dict[str, float]]
+) -> list[dict[str, Any]]:
+    return [_day_need(item, start + timedelta(days=k), usage) for k in range(days)]
+
+
+def build_recommendation(
+    target: date,
+    demand_adjustment_pct: float = 0.0,
+    safety_stock_pct: float = 10.0,
+    max_waste_pct: float | None = None,
+    exclude_order_id: str | None = None,
+    variability_z: float | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    if variability_z is None:
+        variability_z = VARIABILITY_Z
+    items = _items()
+    usage = _daily_usage()
+    as_of, stock = _inventory()
+    if not items or not usage or as_of is None:
+        return {"status": "error", "message": "items/sales/recipes/inventory 데이터가 없습니다."}
+    if target <= as_of:
+        return {
+            "status": "error",
+            "message": f"재고 기준일({as_of}) 이후 날짜만 추천할 수 있습니다. target_date={target}",
+        }
+    if (target - as_of).days > MAX_HORIZON_DAYS:
+        return {
+            "status": "error",
+            "message": f"재고 기준일({as_of})부터 {MAX_HORIZON_DAYS}일 안의 날짜만 추천할 수 있습니다 "
+            f"(그 뒤는 재고 예측이 의미 없음). target_date={target}",
+        }
+
+    bad = _bad_pcts(demand_adjustment_pct, safety_stock_pct, max_waste_pct)
+    if bad:
+        return {"status": "error", "message": bad}
+    factor = 1 + demand_adjustment_pct / 100
+    orders_by_item = _orders_by_item()
+    rows = []
+    for info in items.values():
+        at_delivery = _stock_at_delivery(
+            info.item,
+            target,
+            as_of,
+            stock,
+            usage,
+            orders_by_item.get(info.item, []),
+            exclude_order_id,
+        )
+        if info.delivery_days and target.weekday() not in info.delivery_days:
+            days = ",".join(WEEKDAYS[w] for w in sorted(info.delivery_days))
+            rows.append(
+                {
+                    "item": info.item,
+                    "supplier": info.supplier,
+                    "unit": info.unit,
+                    "recommended_qty": 0,
+                    "unit_price": _clean(info.unit_price),
+                    "est_cost": 0,
+                    "forecast_usage": 0,
+                    "cover_days": 0,
+                    "stock_at_delivery": _clean(at_delivery),
+                    "buffer_pct": 0,
+                    "basis": f"{info.supplier} 은(는) {WEEKDAYS[target.weekday()]}요일 배송 없음 ({days})",
+                    "notes": ["배송 요일이 아니라 이 날 납품분은 발주할 수 없음"],
+                }
+            )
+            continue
+        cover = info.cover_days(target)
+        fc = _daily_forecasts(info.item, target, cover, usage)
+        need = sum(f["qty"] for f in fc) * factor
+
+        buffer_pct = safety_stock_pct
+        notes = []
+        perishable = info.shelf_life_days <= cover + 1
+        if perishable and max_waste_pct is not None and buffer_pct > max_waste_pct:
+            buffer_pct = max_waste_pct
+            notes.append(
+                f"유통기한 {info.shelf_life_days}일 품목이라 여유분을 폐기 한도 {max_waste_pct}%로 제한"
+            )
+
+        if info.shelf_life_days >= LONG_SHELF_DAYS and LONG_SHELF_SAFETY_PCT > buffer_pct:
+            buffer_pct = LONG_SHELF_SAFETY_PCT
+            notes.append(
+                f"유통기한 {info.shelf_life_days}일로 오래 가는 품목이라 여유분 {LONG_SHELF_SAFETY_PCT:g}%"
+            )
+        if variability_z > 0 and info.shelf_life_days <= VARIABILITY_MAX_SHELF:
+            cv = max((f.get("cv", 0.0) for f in fc), default=0.0)
+            var_pct = min(VARIABILITY_CAP_PCT, variability_z * cv * 100)
+            if var_pct > buffer_pct:
+                buffer_pct = var_pct
+                notes.append(f"수요가 들쭉날쭉한 품목이라 여유분 {var_pct:.0f}% (요일별 변동 기준)")
+        shortfall = need * (1 + buffer_pct / 100) - at_delivery
+        qty = math.ceil(shortfall / info.pack_size - 1e-9) * info.pack_size if shortfall > 0 else 0
+        # 포장 단위로 올린 몫이 폐기 한도를 넘기면, 여유분 없이도 버틸 수 있는 만큼만 시킨다.
+        # (여유분 때문에 큰 포장을 하나 더 사서 버리는 일을 막는다. 예상 소진 자체는 항상 채운다.)
+        if PACK_WASTE_GUARD and qty and info.shelf_life_days < 999:
+            bare = need - at_delivery
+            q_min = math.ceil(bare / info.pack_size - 1e-9) * info.pack_size if bare > 0 else 0
+            if q_min < qty:
+                supply = at_delivery + qty
+                usable = _usable_within_shelf(info, target, usage, low=True) * factor
+                waste = max(0.0, min(supply - usable, qty))
+                limit = max_waste_pct if max_waste_pct is not None else DEFAULT_WASTE_ALERT_PCT
+                if waste > 0 and waste / supply * 100 > limit:
+                    notes.append(
+                        f"포장 단위로 올리면 유통기한 안에 약 {_clean(waste)}{info.unit} 폐기 예상이라 "
+                        f"여유분을 빼고 {_clean(q_min)}{info.unit} 로 낮춤"
+                    )
+                    qty = q_min
+        if qty and info.shelf_life_days < LONG_SHELF_DAYS:
+            in_shelf = _usable_within_shelf(info, target, usage, low=False) * factor
+            if 0 < in_shelf < info.pack_size * 0.8:
+                notes.append(
+                    f"최소 포장 {_clean(info.pack_size)}{info.unit} 이 유통기한 {info.shelf_life_days}일 동안 "
+                    f"쓰는 양({_clean(in_shelf)}{info.unit})보다 커서 사면 남고 안 사면 모자람 "
+                    "→ 소포장 거래처나 이 재료를 쓰는 메뉴 조정 검토"
+                )
+        if qty == 0:
+            notes.append("납품일 재고로 발주 주기 동안 충분 → 발주 불필요")
+        if info.pack_size > 1 and qty:
+            notes.append(f"{_clean(info.pack_size)}{info.unit} 단위로 올림")
+        if info.daily_loss:
+            notes.append(f"장부 외 손실 하루 {_clean(info.daily_loss)}{info.unit} 포함")
+
+        rows.append(
+            {
+                "item": info.item,
+                "supplier": info.supplier,
+                "unit": info.unit,
+                "recommended_qty": _clean(qty),
+                "unit_price": _clean(info.unit_price),
+                "est_cost": round(qty * info.unit_price),
+                "forecast_usage": _clean(need),
+                "cover_days": cover,
+                "stock_at_delivery": _clean(at_delivery),
+                "buffer_pct": _clean(buffer_pct),
+                "basis": f"{fc[0]['basis']}"
+                + (f", 수요 보정 {demand_adjustment_pct:+g}%" if demand_adjustment_pct else ""),
+                "notes": notes,
+            }
+        )
+
+    by_supplier: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        if not r["recommended_qty"]:
+            continue
+        s = by_supplier.setdefault(r["supplier"], {"items": [], "est_cost": 0})
+        s["items"].append({"item": r["item"], "qty": r["recommended_qty"], "unit": r["unit"]})
+        s["est_cost"] += r["est_cost"]
+    for name, s in by_supplier.items():
+        deadline = order_deadline(name, target)
+        if deadline is not None:
+            s["order_by"] = deadline.strftime("%Y-%m-%d %H:%M")
+            if now is not None and now > deadline:
+                nxt = _next_feasible_delivery(name, target, now)
+                accepted = late_orders_accepted(name)
+                s["late"] = {
+                    "order_by": s["order_by"],
+                    "next_delivery": nxt.isoformat() if nxt else None,
+                    "late_accepted": accepted,
+                    "message": (
+                        f"주문 마감({s['order_by']})이 지났지만 마감 뒤 발주 {accepted}건도 "
+                        "그 납품일로 잡혀 왔습니다. 평소처럼 바로 주문하세요."
+                        if accepted >= LATE_ACCEPTED_MIN
+                        else f"주문 마감({s['order_by']})이 지났습니다. 거래처가 받아주는지 확인하거나"
+                        + (f", {nxt} 납품분으로 다시 계산하세요." if nxt else ".")
+                    ),
+                }
+        terms = _suppliers().get(name)
+        if terms and terms["min_order"] and s["est_cost"] < terms["min_order"]:
+            fill = _min_order_fill(name, target, terms["min_order"] - s["est_cost"], usage)
+            fill_text = ", ".join(
+                f"{f['item']} {_clean(f['qty'])}{f['unit']}({f['est_cost']:,}원)" for f in fill
+            )
+            s["below_min_order"] = {
+                "fill_suggestions": fill,
+                "min_order": round(terms["min_order"]),
+                "short_by": round(terms["min_order"] - s["est_cost"]),
+                "delivery_fee": round(terms["delivery_fee"]),
+                "message": (
+                    f"최소 주문액 {terms['min_order']:,.0f}원에 {terms['min_order'] - s['est_cost']:,.0f}원 "
+                    "모자랍니다. "
+                    + (
+                        f"그대로 주문하면 배송비 {terms['delivery_fee']:,.0f}원이 붙으니, "
+                        if terms["delivery_fee"]
+                        else "거래처가 받아주는지 확인하고, "
+                    )
+                    + (
+                        f"며칠 안에 쓸 오래 가는 품목을 미리 채우면 맞출 수 있습니다: {fill_text}."
+                        if fill
+                        and sum(f["est_cost"] for f in fill) >= terms["min_order"] - s["est_cost"]
+                        else "다음 배송일 발주와 합치거나 오래 가는 품목을 미리 채우는 것도 방법입니다."
+                        + (f" (미리 채울 수 있는 품목: {fill_text})" if fill else "")
+                    )
+                ),
+            }
+
+    return {
+        "status": "ok",
+        "target_date": target.isoformat(),
+        "stock_as_of": as_of.isoformat(),
+        "demand_adjustment_pct": demand_adjustment_pct,
+        "safety_stock_pct": safety_stock_pct,
+        "max_waste_pct": max_waste_pct,
+        "lines": rows,
+        "by_supplier": by_supplier,
+        "total_est_cost": sum(s["est_cost"] for s in by_supplier.values()),
+        "deadlines": sorted(
+            (
+                {"supplier": n, "order_by": v["order_by"]}
+                for n, v in by_supplier.items()
+                if "order_by" in v
+            ),
+            key=lambda x: x["order_by"],
+        ),
+    }
+
+
+MIN_ORDER_FILL_SHELF = 7  # 최소 주문액을 채우려고 미리 살 수 있는 품목: 유통기한 이 일수 이상
+MIN_ORDER_FILL_DAYS = 7  # 다음 배송분 이후 이 일수 안에 쓸 만큼만 미리 산다
+
+
+def _min_order_fill(
+    supplier: str, target: date, short_by: float, usage: dict[date, dict[str, float]]
+) -> list[dict[str, Any]]:
+    """최소 주문액 미달분을 채울 후보: 같은 거래처의 오래 가는 품목 중 곧 쓸 것 (오래 가는 것부터)."""
+    picks: list[dict[str, Any]] = []
+    total = 0.0
+    items = [
+        i
+        for i in _items().values()
+        if i.supplier == supplier and i.shelf_life_days >= MIN_ORDER_FILL_SHELF and i.unit_price > 0
+    ]
+    for info in sorted(items, key=lambda i: (-i.shelf_life_days, i.item)):
+        if total >= short_by:
+            break
+        start = target + timedelta(days=info.cover_days(target))
+        days = min(MIN_ORDER_FILL_DAYS, info.shelf_life_days - info.cover_days(target))
+        soon = sum(f["qty"] for f in _daily_forecasts(info.item, start, max(0, days), usage))
+        packs = math.floor(soon / info.pack_size + 1e-9)  # 그 안에 다 쓸 만큼만 (올림하지 않음)
+        if packs <= 0:
+            continue
+        need_packs = math.ceil((short_by - total) / (info.pack_size * info.unit_price) - 1e-9)
+        packs = min(packs, max(1, need_packs))
+        qty = packs * info.pack_size
+        cost = round(qty * info.unit_price)
+        picks.append({"item": info.item, "qty": _clean(qty), "unit": info.unit, "est_cost": cost})
+        total += cost
+    return picks
+
+
+def _next_feasible_delivery(supplier: str, after: date, now: datetime) -> date | None:
+    """now 에 주문해서 받을 수 있는 그 거래처의 가장 빠른 납품일 (after 이후)."""
+    days = set()
+    for info in _items().values():
+        if info.supplier == supplier:
+            days |= set(info.delivery_days)
+    for k in range(1, 15):
+        d = after + timedelta(days=k)
+        if days and d.weekday() not in days:
+            continue
+        deadline = order_deadline(supplier, d)
+        if deadline is None or deadline >= now:
+            return d
+    return None
+
+
+def assess_supply_vs_sales(
+    item: str,
+    qty: float,
+    delivery_date: date,
+    max_waste_pct: float | None = None,
+    exclude_order_id: str | None = None,
+) -> dict[str, Any] | None:
+    """발주량을 매출로 예측한 소진량과 비교해 너무 적거나 많은지 판단한다.
+
+    공급량 = 납품일 예상 재고 + 이번 발주량.
+    - 너무 적음: 공급량 < 발주 주기 동안 예상 소진량 → 품절 예상일 계산
+    - 너무 많음: 유통기한 안에 다 못 써서 버릴 양이 폐기 기준을 넘거나, 공급량이 주기 소진량의 2배 이상
+    문제가 없으면 None.
+    """
+    info = _items().get(item)
+    usage = _daily_usage()
+    as_of, stock = _inventory()
+    if info is None or not usage or as_of is None or delivery_date <= as_of:
+        return None
+
+    at_delivery = _stock_at_delivery(
+        item, delivery_date, as_of, stock, usage, _orders_by_item().get(item, []), exclude_order_id
+    )
+    supply = at_delivery + qty
+    cover = info.cover_days(delivery_date)
+    cycle_fc = _daily_forecasts(item, delivery_date, cover, usage)
+    need = sum(f["qty"] for f in cycle_fc)
+    if need <= 0:
+        return None
+    base = {
+        "item": item,
+        "supply": _clean(supply),
+        "stock_at_delivery": _clean(at_delivery),
+        "cycle_usage": _clean(need),
+        "cover_days": cover,
+        "basis": cycle_fc[0]["basis"],
+    }
+
+    if supply < need:
+        remaining, stockout = supply, None
+        for k, f in enumerate(cycle_fc):
+            remaining -= f["qty"]
+            if remaining < 0:
+                stockout = delivery_date + timedelta(days=k)
+                break
+        short = need - supply
+        when = (
+            f", {stockout} ({WEEKDAYS[stockout.weekday()]}) 영업 중 품절 예상" if stockout else ""
+        )
+        return {
+            **base,
+            "kind": "order_too_small",
+            "severity": "high" if supply < need * SHORTAGE_HIGH else "medium",
+            "shortage": _clean(short),
+            "stockout_date": stockout.isoformat() if stockout else None,
+            "message": (
+                f"{item} {_clean(qty)}{info.unit}: 납품일 재고 {_clean(at_delivery)} 를 더해도 "
+                f"다음 입고 전까지 {cover}일 예상 소진 {_clean(need)}{info.unit} 보다 "
+                f"{_clean(short)}{info.unit} 부족합니다{when}."
+            ),
+        }
+
+    # 포장 단위 때문에 어쩔 수 없는 초과는 실수가 아니다: 한 포장을 빼도 필요량을 채울 때만 '너무 많음'.
+    # 한 포장을 빼면 모자라는데 폐기도 예상되면, 고칠 수는 없으니 '참고'로 양쪽 위험을 알린다.
+    pack_bound = qty < info.pack_size or supply - info.pack_size < need
+
+    usable = _usable_within_shelf(info, delivery_date, usage)
+    waste = max(0.0, min(supply - usable, qty))  # 기존 재고부터 쓴다고 보고, 이번 발주분 중 남는 양
+    waste_pct = waste / supply * 100 if supply else 0.0
+    limit = max_waste_pct if max_waste_pct is not None else DEFAULT_WASTE_ALERT_PCT
+    # 수정 요청(high)은 평소 예측으로도 폐기가 날 때만. 수요가 줄 때만 폐기라면 '참고'.
+    usable_mid = _usable_within_shelf(info, delivery_date, usage, low=False)
+    waste_mid = max(0.0, min(supply - usable_mid, qty))
+    sure = REQUEST_NEEDS_MEDIAN_WASTE is False or waste_mid / supply * 100 > limit
+    if pack_bound:
+        if WASTE_TRADEOFF_NOTE and waste > 0 and waste_pct > limit:
+            return {
+                **base,
+                "kind": "order_too_large",
+                "severity": "medium",
+                "tradeoff": True,
+                "expected_waste": _clean(waste),
+                "expected_waste_cost": round(waste * info.unit_price),
+                "message": (
+                    f"{item} {_clean(qty)}{info.unit}: 유통기한 {info.shelf_life_days}일 안에 약 "
+                    f"{_clean(waste)}{info.unit} ({round(waste * info.unit_price):,}원) 폐기될 수 있습니다. "
+                    f"다만 한 포장을 빼면 다음 입고 전까지 모자라서 줄이라고는 못 합니다. "
+                    f"남은 재고를 먼저 쓰는 메뉴를 권하는 등 소진 계획을 세워 두세요."
+                ),
+            }
+        return None
+    if waste > 0 and waste_pct > limit:
+        return {
+            **base,
+            "kind": "order_too_large",
+            "severity": "high" if sure else "medium",
+            "expected_waste": _clean(waste),
+            "expected_waste_cost": round(waste * info.unit_price),
+            "message": (
+                f"{item} {_clean(qty)}{info.unit}: 유통기한 {info.shelf_life_days}일 동안 예상 소진은 "
+                f"{_clean(usable)}{info.unit} 라 약 {_clean(waste)}{info.unit} "
+                f"({round(waste * info.unit_price):,}원) 폐기 예상, 폐기 한도 {limit:g}% 초과입니다."
+                + ("" if sure else " 평소만큼 팔리면 괜찮지만 최근처럼 덜 팔리면 남습니다.")
+            ),
+        }
+    week = _daily_forecasts(
+        item, delivery_date, min(info.shelf_life_days, OVERSTOCK_MAX_DAYS), usage
+    )
+    if supply >= need * OVERSTOCK_RATIO and supply > sum(f["qty"] for f in week):
+        return {
+            **base,
+            "kind": "order_too_large",
+            "severity": "medium",
+            "expected_waste": 0,
+            "message": (
+                f"{item} {_clean(qty)}{info.unit}: 공급량 {_clean(supply)}{info.unit} 는 "
+                f"다음 입고 전까지 {cover}일 예상 소진 {_clean(need)}{info.unit} 의 "
+                f"{supply / need:.1f}배이고, {len(week)}일 동안 써도 남습니다. 재고가 오래 묶입니다."
+            ),
+        }
+    return None
+
+
+def _bad_pcts(
+    demand_adjustment_pct: float, safety_stock_pct: float, max_waste_pct: float | None
+) -> str | None:
+    """비율 인자가 말이 안 되는 범위면 이유를, 괜찮으면 None."""
+    checks = [
+        (demand_adjustment_pct, -100, 500, "demand_adjustment_pct"),
+        (safety_stock_pct, 0, 100, "safety_stock_pct"),
+    ]
+    if max_waste_pct is not None:
+        checks.append((max_waste_pct, 0, 100, "max_waste_pct"))
+    for value, lo, hi, name in checks:
+        if not isinstance(value, (int, float)) or not math.isfinite(value) or not lo <= value <= hi:
+            return f"{name} 는 {lo}~{hi} 사이여야 합니다 (받은 값: {value})."
+    return None
+
+
+def find_order_mistakes(
+    order_id: str,
+    supplier: str,
+    items: list[dict[str, Any]],
+    delivery_date: date | None = None,
+    safety_stock_pct: float = 10.0,
+    max_waste_pct: float | None = None,
+    ordered_at: datetime | None = None,
+) -> dict[str, Any]:
+    bad = _bad_pcts(0.0, safety_stock_pct, max_waste_pct)
+    if bad:
+        return {"status": "error", "message": bad}
+    master = _items()
+    all_orders = _orders()
+    history = [o for o in all_orders if o["order_id"] != order_id]
+    history_by_item: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for o in history:
+        history_by_item[o["item"]].append(o)
+    issues: list[dict[str, Any]] = []
+
+    def add(severity: str, kind: str, item: str | None, message: str, **extra: Any) -> None:
+        issues.append(
+            {"severity": severity, "type": kind, "item": item, "message": message, **extra}
+        )
+
+    delivery_assumed = False
+    if delivery_date is None:
+        m = re.search(r"(\d{8})", order_id)
+        try:
+            if m:
+                delivery_date = datetime.strptime(m.group(1), "%Y%m%d").date() + timedelta(days=1)
+        except ValueError:  # 발주번호 속 8자리가 날짜가 아님
+            delivery_date = None
+        if delivery_date is None and _inventory()[0] is not None:
+            # 날짜를 모르면 매출 비교를 건너뛰지 말고, 재고 기준일 다음 날 납품으로 본다
+            delivery_date = _inventory()[0] + timedelta(days=1)
+            delivery_assumed = True
+
+    if len(history) != len(all_orders):
+        add("high", "duplicate_order_id", None, f"발주번호 {order_id} 는 이미 등록된 발주입니다.")
+
+    recommendation = None
+    if delivery_date is not None:
+        rec = build_recommendation(
+            delivery_date, 0.0, safety_stock_pct, max_waste_pct, exclude_order_id=order_id
+        )
+        if rec["status"] == "ok":
+            recommendation = {r["item"]: r for r in rec["lines"]}
+
+    deadline = order_deadline(supplier, delivery_date) if delivery_date else None
+    late = ordered_at is not None and deadline is not None and ordered_at > deadline
+    if late and not delivery_assumed:
+        accepted = late_orders_accepted(supplier, before=ordered_at.date())
+        if accepted >= LATE_ACCEPTED_MIN:
+            # 이 거래처는 늦은 주문도 그 납품일로 받아 왔다: 확인까지는 필요 없고 알려만 둔다
+            add(
+                "medium",
+                "past_cutoff_usual",
+                None,
+                f"{supplier} 주문 마감({deadline:%m-%d %H:%M}) 뒤에 들어간 발주입니다. "
+                f"지금까지 마감 뒤 발주 {accepted}건도 그 납품일로 잡혔으니 평소대로라면 괜찮습니다.",
+                order_by=deadline.strftime("%Y-%m-%d %H:%M"),
+                late_accepted=accepted,
+            )
+        else:
+            nxt = _next_feasible_delivery(supplier, delivery_date, ordered_at)
+            add(
+                "high",
+                "past_cutoff",
+                None,
+                f"{supplier} 주문 마감({deadline:%m-%d %H:%M})이 지나 들어간 발주입니다. "
+                f"{delivery_date} 납품이 되는지 거래처에 확인하세요"
+                + (f" (안 되면 {nxt} 납품)." if nxt else "."),
+                order_by=deadline.strftime("%Y-%m-%d %H:%M"),
+            )
+
+    stock_as_of = _inventory()[0]
+    if delivery_date is not None and stock_as_of is not None and delivery_date <= stock_as_of:
+        add(
+            "high",
+            "past_delivery",
+            None,
+            f"납품일 {delivery_date} 이(가) 재고 기준일 {stock_as_of} 와 같거나 이전입니다. "
+            "날짜를 확인하세요 (수량 비교는 건너뜀).",
+        )
+
+    # 같은 품목이 여러 줄이면 합쳐서 본다 (줄마다 따로 비교하면 엉뚱한 수량 경고가 붙음)
+    merged: dict[str, dict[str, Any]] = {}
+    for line in items:
+        raw_name = line.get("item") if isinstance(line, dict) else None
+        name = str(raw_name).strip() if raw_name is not None else ""
+        if not name:
+            add("high", "missing_item_name", None, f"{len(merged) + 1}번째 줄에 품목명이 없습니다.")
+            continue
+        q = _try_num(line.get("qty"))
+        if q is None:
+            add(
+                "high",
+                "invalid_qty",
+                name,
+                f"{name} 수량 '{line.get('qty')}' 을(를) 숫자로 읽을 수 없습니다.",
+            )
+            q = 0.0
+        if name in merged:
+            merged[name]["qty"] += q
+            merged[name]["lines"] += 1
+        else:
+            merged[name] = {**line, "qty": q, "lines": 1, "bad_qty": False}
+        if _try_num(line.get("qty")) is None:
+            merged[name]["bad_qty"] = True
+    seen_items = set(merged)  # 누락 판단용 (오타로 보이는 품목은 원래 품목으로 친다)
+    corrections: dict[str, float | int | None] = {}  # 품목 → 제안 수량 (매출 기반 과소/과다)
+    renames: dict[str, str] = {}  # 오타로 보이는 품목 → 등록된 품목
+    additions: dict[str, float | int] = {}  # 빠진 평소 품목 → 제안 수량
+
+    for name, line in merged.items():
+        qty = line["qty"]
+        unit = line.get("unit")
+        if line["lines"] > 1:
+            add(
+                "high",
+                "duplicate_line",
+                name,
+                f"같은 발주 안에 {name} 이(가) {line['lines']}줄 들어 있습니다 (합계 {_clean(qty)}).",
+            )
+
+        info = master.get(name)
+        if info is None:
+            guess = difflib.get_close_matches(name, list(master), n=1, cutoff=0.6)
+            if guess:
+                seen_items.add(guess[0])
+                msg = f"{name} 은(는) 등록된 품목이 아닙니다. '{guess[0]}' 을(를) 말씀하신 건가요?"
+            else:
+                msg = f"{name} 은(는) 등록된 품목이 아닙니다. 품목명을 확인하세요."
+            add("medium", "unknown_item", name, msg, suggestion=guess[0] if guess else None)
+            if not guess or guess[0] in merged:
+                continue
+            # 오타로 보이면 원래 품목으로 보고 나머지 검사도 한다 (400마리 같은 실수를 놓치지 않게)
+            renames[name] = guess[0]
+            info = master[guess[0]]
+        if line["bad_qty"]:
+            # 수량을 못 읽었으면 추천량을 제안한다 (0 으로 고치자고 하면 안 됨)
+            rec_line = recommendation.get(info.item) if recommendation else None
+            corrections[name] = rec_line["recommended_qty"] if rec_line else None
+            if corrections[name] is None:
+                corrections.pop(name)
+            continue
+        if info.supplier != supplier:
+            add(
+                "medium",
+                "supplier_mismatch",
+                name,
+                f"{name} 은(는) 평소 {info.supplier} 에서 받는 품목입니다.",
+            )
+        unit_ok = not unit or unit == info.unit
+        if not unit_ok:
+            add(
+                "high",
+                "unit_mismatch",
+                name,
+                f"단위가 '{unit}' 로 입력됐습니다. 평소 단위는 '{info.unit}' 입니다.",
+            )
+        if qty <= 0:
+            add("high", "invalid_qty", name, f"{name} 수량이 {_clean(qty)} 입니다.")
+            continue
+
+        key = info.item  # 오타였다면 등록된 품목명
+        past = history_by_item.get(key, [])
+        recent = [
+            o["qty"] for o in past if delivery_date is None or o["delivery_date"] < delivery_date
+        ][-28:]
+        if recent and unit_ok:
+            typical = statistics.median(recent)
+            ratio = qty / typical if typical else math.inf
+            if ratio >= QTY_RATIO_ALERT or ratio <= 1 / QTY_RATIO_ALERT:
+                hint = ""
+                if 8 <= ratio <= 12 or 0.08 <= ratio <= 0.12:
+                    hint = " 0 을 하나 더/덜 입력했을 수 있습니다."
+                add(
+                    "high",
+                    "qty_outlier",
+                    name,
+                    f"{name} {_clean(qty)}{info.unit}: 평소 발주량(중앙값 {_clean(typical)}{info.unit})의 "
+                    f"{ratio:.1f}배입니다.{hint}",
+                    typical_qty=_clean(typical),
+                    ratio=round(ratio, 2),
+                )
+
+        # 단위가 다르면 수량 비교가 의미 없으므로 매출 기반 비교는 하지 않는다
+        sales_issue = (
+            assess_supply_vs_sales(key, qty, delivery_date, max_waste_pct, order_id)
+            if delivery_date is not None and unit_ok
+            else None
+        )
+        rec_line = recommendation.get(key) if recommendation and unit_ok else None
+        if sales_issue and rec_line:
+            # 추천 수량(여유분 포함)과 방향이 맞을 때만 경고: '너무 많음'인데 추천이 같거나 더 많으면 아님
+            rq = rec_line["recommended_qty"]
+            if sales_issue["kind"] == "order_too_large" and rq >= qty:
+                if sales_issue.get("tradeoff"):
+                    pass  # 이미 '줄이면 모자람' 을 말하는 참고 사항
+                elif sales_issue.get("expected_waste"):
+                    # 폐기 위험은 있지만 덜 시키면 품절 위험: 고치라고는 못 하고 알려만 둔다
+                    sales_issue["severity"] = "medium"
+                    sales_issue["message"] += (
+                        f" 다만 품절 대비 추천량도 {rq}{info.unit} 이라 줄이면 품절 위험이 있습니다."
+                    )
+                else:
+                    sales_issue = None
+            elif sales_issue["kind"] == "order_too_small" and rq <= qty:
+                sales_issue = None
+        if sales_issue:
+            msg = sales_issue.pop("message")
+            sev = sales_issue.pop("severity")
+            kind = sales_issue.pop("kind")
+            sales_issue.pop("item")
+            suggested = rec_line["recommended_qty"] if rec_line else None
+            request = _is_request(kind, sev)
+            if suggested is not None and request:
+                msg += f" 추천 {suggested}{info.unit} 로 고치기를 제안합니다."
+            elif suggested is not None:
+                msg += f" (참고: 추천 {suggested}{info.unit})"
+            add(
+                sev,
+                kind,
+                name,
+                msg,
+                ordered_qty=_clean(qty),
+                suggested_qty=suggested,
+                **sales_issue,
+            )
+            if request:
+                corrections[name] = suggested
+
+        if rec_line and not sales_issue:
+            r = rec_line
+            rq = r["recommended_qty"]
+            if rq and abs(qty - rq) / rq >= RECOMMEND_GAP_ALERT:
+                add(
+                    "medium",
+                    "far_from_recommendation",
+                    name,
+                    f"{name} 추천량은 {rq}{info.unit} (예상 소진 {r['forecast_usage']}, 납품일 재고 "
+                    f"{r['stock_at_delivery']}) 인데 {_clean(qty)}{info.unit} 입력됐습니다. "
+                    "(참고)",
+                    recommended_qty=rq,
+                    suggested_qty=rq,
+                )
+
+        new_price = _try_num(line.get("unit_price"))
+        if new_price and past:  # 단가를 안 적었으면(빈 값) 비교하지 않는다
+            last_price = past[-1]["unit_price"]
+            if last_price and abs(new_price - last_price) / last_price >= PRICE_CHANGE_ALERT:
+                add(
+                    "medium",
+                    "price_change",
+                    name,
+                    f"{name} 단가 {_clean(new_price)}원: 직전 {_clean(last_price)}원 대비 "
+                    f"{(new_price - last_price) / last_price:+.0%} 입니다.",
+                )
+
+        if delivery_date is not None:
+            dup = [o["order_id"] for o in past if o["delivery_date"] == delivery_date]
+            if dup:
+                add(
+                    "high",
+                    "duplicate_delivery",
+                    name,
+                    f"{delivery_date} 납품분 {name} 은(는) 이미 {', '.join(sorted(set(dup)))} 로 발주돼 있습니다.",
+                )
+
+    # 평소 같은 거래처에 함께 넣던 품목 누락
+    supplier_orders: dict[str, set[str]] = defaultdict(set)
+    for o in history:
+        if o["supplier"] == supplier:
+            supplier_orders[o["order_id"]].add(o["item"])
+    if supplier_orders:
+        counts: dict[str, int] = defaultdict(int)
+        for its in supplier_orders.values():
+            for i in its:
+                counts[i] += 1
+        for name, c in sorted(counts.items()):
+            share = c / len(supplier_orders)
+            if share >= USUAL_ITEM_RATIO and name not in seen_items:
+                rec_line = recommendation.get(name) if recommendation else None
+                suggested = rec_line["recommended_qty"] if rec_line else None
+                if suggested == 0:
+                    continue  # 재고로 충분해서 이번엔 안 시켜도 되는 품목
+                msg = f"{supplier} 발주의 {share:.0%} 에 들어가던 {name} 이(가) 빠졌습니다."
+                if suggested:
+                    msg += f" 추천 {suggested}{rec_line['unit']} 추가를 제안합니다."
+                    additions[name] = suggested
+                add("medium", "usual_item_missing", name, msg, suggested_qty=suggested)
+
+    severity_rank = {"high": 0, "medium": 1}
+    action_rank = {"수정 요청": 0, "확인 필요": 1, "참고": 2}
+    for i in issues:
+        requested = i["item"] in corrections or i["item"] in additions or i["item"] in renames
+        if requested and _is_request(i["type"], i["severity"]):
+            i["action"] = "수정 요청"
+        elif (
+            i["type"] in CONFIRM_KINDS
+            or i["type"] in REQUEST_KINDS
+            or (i["type"] == "qty_outlier" and _extreme(i.get("ratio")))
+        ):
+            i["action"] = "확인 필요"
+        else:
+            i["action"] = "참고"
+    issues.sort(key=lambda i: (action_rank[i["action"]], severity_rank[i["severity"]]))
+
+    # 사장님께 보낼 수정안: 매출 기반으로 수량을 고치고, 빠진 평소 품목을 더한다.
+    proposed: list[dict[str, Any]] = []
+    for name, line in merged.items():
+        new_qty = corrections.get(name)
+        fixed_name = renames.get(name, name)
+        unit = line.get("unit") or (master[fixed_name].unit if fixed_name in master else "")
+        if new_qty == 0:
+            continue  # 재고로 충분 → 이 품목은 빼자는 제안
+        proposed.append(
+            {
+                "item": fixed_name,
+                "qty": new_qty if new_qty is not None else _clean(line["qty"]),
+                "unit": unit,
+            }
+        )
+    for name, q in additions.items():
+        proposed.append(
+            {"item": name, "qty": q, "unit": master[name].unit if name in master else ""}
+        )
+    has_proposal = (
+        bool(additions) or bool(renames) or any(v is not None for v in corrections.values())
+    )
+    min_order_note = None
+    terms = _suppliers().get(supplier)
+    if has_proposal and terms and terms["min_order"]:
+        total = sum(
+            _num(p["qty"]) * master[p["item"]].unit_price for p in proposed if p["item"] in master
+        )
+        if total < terms["min_order"]:
+            min_order_note = (
+                f"수정안 금액 {total:,.0f}원은 {supplier} 최소 주문액 {terms['min_order']:,.0f}원보다 적습니다"
+                + (f" (배송비 {terms['delivery_fee']:,.0f}원)." if terms["delivery_fee"] else ".")
+            )
+
+    return {
+        "status": (
+            "확인 필요"
+            if any(i["action"] != "참고" for i in issues)
+            else ("참고 사항" if issues else "문제 없음")
+        ),
+        "order_id": order_id,
+        "supplier": supplier,
+        "delivery_date": delivery_date.isoformat() if delivery_date else None,
+        "delivery_date_assumed": delivery_assumed,
+        "issues": issues,
+        "proposed_items": proposed if has_proposal else None,
+        "min_order_note": min_order_note,
+        "next_step": (
+            "request_order_correction 으로 사장님께 수정안(proposed_items)을 보내 확인받으세요."
+            if has_proposal
+            else (
+                "수정안은 없지만 '확인 필요' 항목을 사장님께 알리세요."
+                if any(i["action"] == "확인 필요" for i in issues)
+                else (
+                    "참고 사항만 있습니다. 수정 요청 없이 짧게 보고만 하세요." if issues else None
+                )
+            )
+        ),
+    }
 
 
 # ---- 읽기 도구 ----------------------------------------------------------------
 
 
 @tool
+@_tool_errors_as_result
 def load_sales_history(start_date: str, end_date: str) -> dict[str, Any]:
-    """기간(YYYY-MM-DD) 동안의 일별·메뉴별 매출 내역을 조회한다."""
-    # TODO(기능1): data/examples/sales_ordering/sales.csv 또는 POS 연동에서 읽기
-    return _todo("load_sales_history", start_date=start_date, end_date=end_date)
+    """기간(YYYY-MM-DD, 최대 62일) 동안의 일별 매출 합계와 메뉴별 판매 수량을 조회한다."""
+    start, end = _check_range(start_date, end_date)
+    days: dict[date, dict[str, Any]] = {}
+    for s in _sales():
+        if start <= s["date"] <= end:
+            d = days.setdefault(
+                s["date"],
+                {
+                    "date": s["date"].isoformat(),
+                    "weekday": WEEKDAYS[s["date"].weekday()],
+                    "total_sales": 0,
+                    "menus": {},
+                },
+            )
+            d["total_sales"] += round(s["amount"])
+            d["menus"][s["menu"]] = _clean(s["qty"])
+    out = [days[k] for k in sorted(days)]
+    return {
+        "period": [start.isoformat(), end.isoformat()],
+        "days": out,
+        "period_total_sales": sum(d["total_sales"] for d in out),
+    }
 
 
 @tool
+@_tool_errors_as_result
 def load_order_history(start_date: str, end_date: str) -> dict[str, Any]:
-    """기간(YYYY-MM-DD) 동안의 품목별 발주 내역(거래처, 수량, 단가)을 조회한다."""
-    # TODO(기능1): data/examples/sales_ordering/orders.csv 에서 읽기
-    return _todo("load_order_history", start_date=start_date, end_date=end_date)
+    """기간(YYYY-MM-DD, 최대 62일, 발주일 기준) 동안의 발주 내역을 조회한다.
+
+    한 줄 = 발주 품목 1개 (order_id, 발주일, 납품일, 거래처, 품목, 수량, 단위, 단가).
+    """
+    start, end = _check_range(start_date, end_date)
+    rows = [
+        {
+            **o,
+            "order_date": o["order_date"].isoformat(),
+            "delivery_date": o["delivery_date"].isoformat(),
+            "qty": _clean(o["qty"]),
+            "unit_price": _clean(o["unit_price"]),
+        }
+        for o in _orders()
+        if start <= o["order_date"] <= end
+    ]
+    return {"period": [start.isoformat(), end.isoformat()], "orders": rows}
 
 
 @tool
+@_tool_errors_as_result
 def analyze_consumption(item: str | None = None, days: int = 28) -> dict[str, Any]:
-    """최근 days 일 동안 품목별 소진량·요일 패턴·추세를 분석한다. item 을 주면 그 품목만."""
-    # TODO(기능1): 매출 → 메뉴 레시피(BOM) → 식자재 소진량 환산
-    return _todo("analyze_consumption", item=item, days=days)
+    """최근 days 일 동안 식자재 품목별 소진량을 분석한다 (매출 × 메뉴 레시피로 환산).
+
+    품목별: 하루 평균, 요일별 중앙값, 최근 7일 vs 그 전 7일 추세(%), 가장 많이 쓴 날,
+    현재 재고와 그 재고로 버틸 수 있는 일수. item 을 주면 그 품목만.
+    """
+    if days < 1:
+        return {"status": "error", "message": "days 는 1 이상이어야 합니다."}
+    usage = _daily_usage()
+    if not usage:
+        return {"status": "error", "message": "매출 또는 레시피 데이터가 없습니다."}
+    as_of, stock = _inventory()
+    items = _items()
+    last = max(usage)
+    window = sorted(d for d in usage if d > last - timedelta(days=days))
+    names = sorted({i for d in window for i in usage[d]})
+    if item is not None:
+        if item not in names:
+            return {
+                "status": "error",
+                "message": f"{item} 소진 기록이 없습니다.",
+                "known_items": names,
+            }
+        names = [item]
+
+    result = []
+    for name in names:
+        series = {d: usage[d].get(name, 0.0) for d in window}
+        by_wd: dict[int, list[float]] = defaultdict(list)
+        for d, q in series.items():
+            by_wd[d.weekday()].append(q)
+        last7 = sum(q for d, q in series.items() if d > last - timedelta(days=7))
+        prev7 = sum(
+            q
+            for d, q in series.items()
+            if last - timedelta(days=14) < d <= last - timedelta(days=7)
+        )
+        avg = sum(series.values()) / len(series)
+        peak = max(series, key=series.get)
+        on_hand = stock.get(name)
+        unit = items[name].unit if name in items else ""
+        result.append(
+            {
+                "item": name,
+                "unit": unit,
+                "daily_avg": _clean(avg),
+                "weekday_median": {
+                    WEEKDAYS[w]: _clean(statistics.median(v)) for w, v in sorted(by_wd.items())
+                },
+                "trend_7d_pct": round((last7 - prev7) / prev7 * 100, 1) if prev7 else None,
+                "peak_day": {
+                    "date": peak.isoformat(),
+                    "weekday": WEEKDAYS[peak.weekday()],
+                    "qty": _clean(series[peak]),
+                },
+                "on_hand": _clean(on_hand) if on_hand is not None else None,
+                "days_of_cover": round(on_hand / avg, 1) if on_hand is not None and avg else None,
+            }
+        )
+    return {
+        "status": "ok",
+        "period": [window[0].isoformat(), window[-1].isoformat()],
+        "stock_as_of": as_of.isoformat() if as_of else None,
+        "items": result,
+    }
 
 
 @tool
-def recommend_order(target_date: str, demand_adjustment_pct: float = 0.0) -> dict[str, Any]:
-    """target_date 납품분 발주 추천을 만든다.
+@_tool_errors_as_result
+def recommend_order(
+    target_date: str,
+    demand_adjustment_pct: float = 0.0,
+    safety_stock_pct: float = 10.0,
+    max_waste_pct: float | None = None,
+    now: str | None = None,
+) -> dict[str, Any]:
+    """target_date(YYYY-MM-DD) 납품분 발주 추천을 품목별·거래처별로 만든다.
+
+    수량 = (발주 주기 동안 예상 소진량 × (1+수요보정) × (1+여유분)) − 납품일 예상 재고, 포장 단위로 올림.
+    예상 소진량은 최근 4주 같은 요일 중앙값. 이미 넣어 둔 발주(납품 예정분)는 재고로 친다.
 
     demand_adjustment_pct: 이벤트 등으로 예상되는 수요 증감(%). 기능 2(event_scout) 결과를 반영할 때 사용.
+    safety_stock_pct: 품절 대비 여유분(%). 사장님 프로필의 위험 성향에서 정한 값을 쓴다.
+    max_waste_pct: 유통기한이 짧은 품목의 여유분 상한(%). 사장님 프로필의 폐기 한도.
+    now: 지금 시각 (이벤트 occurred_at, ISO). 주면 주문 마감이 지난 거래처에 late 가 붙는다.
+    결과의 deadlines 는 거래처별 주문 마감 시각 (빠른 순). 사장님께 '언제까지 주문' 을 알려줄 때 쓴다.
     """
-    # TODO(기능1)
-    return _todo(
-        "recommend_order", target_date=target_date, demand_adjustment_pct=demand_adjustment_pct
+    return build_recommendation(
+        _d(target_date),
+        demand_adjustment_pct,
+        safety_stock_pct,
+        max_waste_pct,
+        now=_dt(now) if now else None,
     )
 
 
-@tool
-def check_order_mistakes(order_id: str) -> dict[str, Any]:
-    """입력된 발주(order_id)를 추천치·과거 패턴과 비교해 실수 의심 항목을 찾는다.
+def _dt(value: str) -> datetime:
+    """ISO 시각 → 시간대 없는 현지 시각 (데이터의 날짜·마감 시각과 비교용)."""
+    try:
+        return datetime.fromisoformat(str(value).strip()).replace(tzinfo=None)
+    except ValueError:
+        raise ValueError(f"시각 '{value}' 을(를) 읽을 수 없습니다 (ISO 형식).") from None
 
-    예: 단위 착오(10 vs 100), 평소 품목 누락, 같은 품목 중복 발주, 단가 급변.
+
+@tool
+@_tool_errors_as_result
+def check_order_mistakes(
+    order_id: str,
+    supplier: str,
+    items: list[dict[str, Any]],
+    delivery_date: str | None = None,
+    safety_stock_pct: float = 10.0,
+    max_waste_pct: float | None = None,
+    ordered_at: str | None = None,
+) -> dict[str, Any]:
+    """방금 입력된 발주를 과거 발주 패턴·추천치와 비교해 실수 의심 항목을 찾는다.
+
+    items: [{"item": "닭(10호)", "qty": 70, "unit": "마리", "unit_price": 6500(선택)}, ...]
+    delivery_date: 납품일(YYYY-MM-DD). 생략하면 발주번호의 날짜 + 1일.
+    safety_stock_pct, max_waste_pct: 추천치 비교용. recommend_order 와 같은 값을 쓴다.
+    ordered_at: 발주를 넣은 시각 (이벤트 occurred_at, ISO). 주면 거래처 주문 마감이 지났는지 본다.
+
+    확인 항목:
+    - 매출 기반: 납품일 재고 + 발주량이 예상 소진량보다 적음(order_too_small, 품절 예상일),
+      유통기한 안에 못 써서 폐기 예상 또는 주기 소진량의 2배 이상(order_too_large)
+    - 평소의 3배 이상/1/3 이하 수량(단위 착오), 추천치와 큰 차이, 단위 불일치,
+      평소 함께 넣던 품목 누락, 같은 납품일 중복 발주, 이미 등록된 발주번호, 단가 15% 이상 변동.
+    문제가 없으면 status 가 "문제 없음".
+    수량을 고치거나 품목을 더할 제안이 있으면 proposed_items 가 채워진다 →
+    request_order_correction 으로 사장님께 확인 요청을 보낸다.
     """
-    # TODO(기능1)
-    return _todo("check_order_mistakes", order_id=order_id)
+    return find_order_mistakes(
+        order_id,
+        supplier,
+        items,
+        _d(delivery_date) if delivery_date else None,
+        safety_stock_pct,
+        max_waste_pct,
+        _dt(ordered_at) if ordered_at else None,
+    )
 
 
 # ---- 외부 영향 도구 (승인 필요) ---------------------------------------------------
 
 
 @tool
+@_tool_errors_as_result
 def submit_order_draft(
-    supplier: str, items: list[dict[str, Any]], memo: str = ""
+    supplier: str,
+    items: list[dict[str, Any]],
+    delivery_date: str = "",
+    memo: str = "",
 ) -> dict[str, Any]:
-    """거래처에 보낼 발주서를 확정/전송한다. 실행 전 사장님 승인이 필요하다.
+    """거래처에 보낼 발주서를 확정한다. 실행 전 사장님 승인이 필요하다.
 
     items: [{"item": "닭(10호)", "qty": 40, "unit": "마리"}, ...]
+    지금은 실제 전송 대신 runs/order_drafts/ 에 발주서 파일을 만든다.
     """
-    # TODO(기능1): 실제 전송 대신 발주서 파일 생성 등으로 시작해도 됨
-    return _todo("submit_order_draft", supplier=supplier, items=items, memo=memo)
+    path, total, warnings = _write_order_file(
+        f"# 발주서 — {supplier}", supplier, items, delivery_date, memo
+    )
+    return {
+        "status": "drafted",
+        "warnings": warnings,
+        "sent": False,
+        "supplier": supplier,
+        "delivery_date": delivery_date,
+        "total_est_cost": round(total),
+        "file": str(path),
+        "message": "발주서 파일을 만들었습니다 (거래처 전송 연동 전).",
+    }
+
+
+@tool
+@_tool_errors_as_result
+def request_order_correction(
+    order_id: str,
+    supplier: str,
+    original_items: list[dict[str, Any]],
+    proposed_items: list[dict[str, Any]],
+    reasons: list[str],
+    delivery_date: str = "",
+) -> dict[str, Any]:
+    """잘못 넣은 것으로 보이는 발주(너무 적거나 많음, 품목 누락)에 대해 사장님께 수정안을 보내 확인받는다.
+
+    실행 전에 사장님 승인 단계가 있다.
+    - 승인: proposed_items 로 고친 발주서를 만든다 (기존 발주를 대체).
+    - 수정(edit): 사장님이 고친 수량으로 같은 일을 한다.
+    - 거절: 사장님이 원래 발주가 맞다고 확인한 것이다. 원래 발주를 유지하고 다시 묻지 않는다.
+
+    original_items: 사장님이 입력한 발주 그대로. proposed_items: check_order_mistakes 의 proposed_items.
+    reasons: 사장님이 읽을 한 줄 사유들 (예: "닭 400마리: 유통기한 2일 동안 약 260마리 폐기 예상").
+    """
+    before = {str(i.get("item")): i.get("qty") for i in original_items}
+    after = {str(i.get("item")): i.get("qty") for i in proposed_items}
+    changes = []
+    for name in list(before) + [n for n in after if n not in before]:
+        b, a = before.get(name), after.get(name)
+        if _num(b) != _num(a):
+            changes.append(
+                {"item": name, "from": b if b is not None else 0, "to": a if a is not None else 0}
+            )
+    memo_lines = [f"원 발주 {order_id} 수정본"] + [f"- {r}" for r in reasons]
+    memo_lines += [f"- 변경: {c['item']} {c['from']} → {c['to']}" for c in changes]
+    path, total, warnings = _write_order_file(
+        f"# 수정 발주서 — {supplier} ({order_id})",
+        supplier,
+        proposed_items,
+        delivery_date,
+        "\n".join(memo_lines),
+    )
+    return {
+        "status": "corrected",
+        "warnings": warnings,
+        "sent": False,
+        "order_id": order_id,
+        "supplier": supplier,
+        "delivery_date": delivery_date,
+        "changes": changes,
+        "items": proposed_items,
+        "total_est_cost": round(total),
+        "file": str(path),
+        "message": "사장님 확인을 받아 수정 발주서를 만들었습니다 (거래처 전송 연동 전).",
+    }
+
+
+def _write_order_file(
+    title: str,
+    supplier: str,
+    items: list[dict[str, Any]],
+    delivery_date: str,
+    memo: str,
+) -> tuple[Path, float, list[str]]:
+    master = _items()
+    if not items:
+        raise ValueError("품목이 하나도 없어 발주서를 만들지 않았습니다.")
+    bad = [
+        f"{it.get('item') if isinstance(it, dict) else it}: '{it.get('qty') if isinstance(it, dict) else '?'}'"
+        for it in items
+        if not isinstance(it, dict)
+        or not str(it.get("item") or "").strip()
+        or (_try_num(it.get("qty")) or 0) <= 0
+    ]
+    if bad:
+        raise ValueError(
+            "품목명이나 수량이 올바르지 않아 발주서를 만들지 않았습니다: " + ", ".join(bad)
+        )
+    lines, total, warnings = [], 0.0, []
+    for it in items:
+        name = str(it.get("item", "")).strip()
+        qty = _try_num(it.get("qty")) or 0.0
+        info = master.get(name)
+        if info is None:
+            warnings.append(f"{name}: 등록되지 않은 품목이라 단가를 몰라 금액이 0원입니다.")
+        unit = it.get("unit") or (info.unit if info else "")
+        price = info.unit_price if info else 0.0
+        total += qty * price
+        lines.append(
+            f"| {name} | {_clean(qty)} | {unit} | {_clean(price):,} | {round(qty * price):,} |"
+        )
+
+    out_dir = drafts_dir()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    safe_supplier = re.sub(r"[^\w가-힣-]", "_", supplier)
+    path = out_dir / f"{stamp}_{safe_supplier}.md"
+    path.write_text(
+        "\n".join(
+            [
+                title,
+                "",
+                f"- 납품 희망일: {delivery_date or '(미지정)'}",
+                f"- 작성: {datetime.now():%Y-%m-%d %H:%M}",
+                "",
+                "| 품목 | 수량 | 단위 | 단가 | 금액 |",
+                "|------|-----:|------|-----:|-----:|",
+                *lines,
+                "",
+                f"**합계: {round(total):,}원**",
+                *([f"\n메모: {memo}"] if memo else []),
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    return path, total, warnings
 
 
 TOOLS = [
@@ -83,6 +1740,7 @@ TOOLS = [
     recommend_order,
     check_order_mistakes,
     submit_order_draft,
+    request_order_correction,
 ]
 
-APPROVAL_REQUIRED = ("submit_order_draft",)
+APPROVAL_REQUIRED = ("submit_order_draft", "request_order_correction")
