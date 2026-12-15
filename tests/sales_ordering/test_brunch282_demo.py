@@ -1,6 +1,7 @@
 """282 데모 데이터(12/16 마감, 포장 단위)로 데모 상황이 의도대로 판단되는지."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -49,4 +50,7 @@ def test_egg_typo_is_caught_without_unit_false_alarm():
     types = {i["type"] for i in out["issues"]}
     assert "qty_outlier" in types
     assert not types & {"unit_mismatch", "price_change", "duplicate_order_id"}, out["issues"]
-    assert any("160 30구 판" in i["message"] for i in out["issues"])  # 수량과 포장 단위 사이 띄움
+    msgs = " ".join(i["message"] for i in out["issues"])
+    assert "160판(30구)" in msgs  # 포장 단위는 '수량+세는 말(규격)'
+    assert "30구 판" not in msgs and " 판 " not in msgs  # 숫자와 붙어 읽히거나 조사가 떨어지지 않게
+    assert not re.search(r"\d+\.\d{2,}판", msgs)  # 판은 소수 한 자리까지만

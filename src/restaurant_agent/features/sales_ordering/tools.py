@@ -263,9 +263,98 @@ def _clean(x: float) -> float | int:
     return int(r) if r == int(r) else r
 
 
-def _u(unit: str) -> str:
-    """수량 뒤에 붙일 단위. '30구 판'·'1L 팩' 같은 포장 단위는 숫자와 붙지 않게 한 칸 띄운다."""
-    return f" {unit}" if unit[:1].isdigit() else unit
+_PACK_UNIT = re.compile(r"(\d[\d.,]*\s*[^\d\s]*)\s+(\S+)")  # '30구 판', '1kg 박스', '1L 팩'
+_SINGLE_UNIT = re.compile(r"1\s*([^\d\s]+)")  # '1개' (1개짜리 포장 = 그냥 개)
+
+
+def _pack_parts(unit: str) -> tuple[str, str] | None:
+    """포장 단위를 (세는 말, 규격) 으로 나눈다. '30구 판' → ('판', '30구'), '1개' → ('개', '').
+    숫자로 시작하지 않는 기본 단위(g, ml, 마리 …)는 None."""
+    unit = (unit or "").strip()
+    if not unit[:1].isdigit():
+        return None
+    if m := _PACK_UNIT.fullmatch(unit):
+        return m.group(2), m.group(1)
+    if m := _SINGLE_UNIT.fullmatch(unit):
+        return m.group(1), ""
+    return None
+
+
+def _with_unit(num: str, unit: str) -> str:
+    """숫자 글자와 단위를 사람이 읽는 순서로: '160'+'30구 판' → '160판(30구)', '500'+'g' → '500g'."""
+    unit = (unit or "").strip()
+    parts = _pack_parts(unit)
+    if parts is None:
+        return f"{num}{unit}"
+    counter, spec = parts
+    return f"{num}{counter}" + (f"({spec})" if spec else "")
+
+
+def _amt(qty: float, unit: str) -> str:
+    """수량+단위 표시. 포장 단위(판·박스·팩)는 사람이 세는 단위라 소수 한 자리까지만.
+    (0.04포대처럼 한 자리로 줄이면 0 이 되는 작은 양은 0 으로 보이지 않게 유효숫자 하나를 남긴다.)"""
+    if _pack_parts(unit) is not None:
+        r = round(qty, 1)
+        if r == 0 and qty:
+            return _with_unit(f"{qty:.1g}", unit)
+        return _with_unit(str(int(r)) if r == int(r) else str(r), unit)
+    return _with_unit(str(_clean(qty)), unit)
+
+
+# 숫자를 읽을 때 마지막 소리의 받침 (0 영, 1 일, 3 삼, 6 육, 7 칠, 8 팔 / 10 십, 100 백, 1000 천, 10000 만)
+_DIGIT_FINAL = {"0": "ㅇ", "1": "ㄹ", "3": "ㅁ", "6": "ㄱ", "7": "ㄹ", "8": "ㄹ"}
+_TENS_FINAL = {1: "ㅂ", 2: "ㄱ", 3: "ㄴ"}
+_LATIN_FINAL = {"g": "ㅁ", "m": "ㅁ", "l": "", "L": "", "%": ""}  # 그램·미터 / 리터·퍼센트
+_JONG = "_ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ"
+_JOSA = {  # 받침 있을 때 / 없을 때
+    "은": ("은", "는"),
+    "는": ("은", "는"),
+    "이": ("이", "가"),
+    "가": ("이", "가"),
+    "을": ("을", "를"),
+    "를": ("을", "를"),
+    "과": ("과", "와"),
+    "와": ("과", "와"),
+    "이라": ("이라", "라"),
+    "라": ("이라", "라"),
+    "으로": ("으로", "로"),
+    "로": ("으로", "로"),
+}
+
+
+def _final(text: str) -> str | None:
+    """글자의 마지막 소리 받침 ('' = 받침 없음, None = 모름). 끝의 괄호 설명·따옴표는 건너뛴다."""
+    t = re.sub(r"(\([^()]*\))+$", "", text.strip()).rstrip("'\" ")
+    if not t:
+        return None
+    c = t[-1]
+    if "가" <= c <= "힣":
+        return _JONG[(ord(c) - 0xAC00) % 28].replace("_", "")
+    if c.isdigit():
+        digits = re.search(r"[\d,.]*$", t).group().replace(",", "")
+        whole, _, frac = digits.partition(".")
+        if frac or not whole.strip("0"):
+            return _DIGIT_FINAL.get(c, "")
+        zeros = len(whole) - len(whole.rstrip("0"))
+        if zeros == 0:
+            return _DIGIT_FINAL.get(c, "")
+        return _TENS_FINAL.get(zeros, "ㄴ")  # 만·십만·억 … 은 모두 ㄴ
+    return _LATIN_FINAL.get(c)
+
+
+def _josa(text: str, josa: str) -> str:
+    """받침에 맞춰 조사를 붙인다: _josa('11판(30구)', '로') → '11판(30구)으로'."""
+    with_final, without = _JOSA[josa]
+    final = _final(text)
+    if final is None:
+        return (
+            f"{text}{with_final[0]}({without})"
+            if len(with_final) == 1
+            else f"{text}({with_final[0]}){without}"
+        )
+    if josa in ("으로", "로") and final == "ㄹ":
+        return f"{text}로"
+    return f"{text}{with_final if final else without}"
 
 
 @dataclass(frozen=True)
@@ -724,24 +813,24 @@ def build_recommendation(
                 limit = max_waste_pct if max_waste_pct is not None else DEFAULT_WASTE_ALERT_PCT
                 if waste > 0 and waste / supply * 100 > limit:
                     notes.append(
-                        f"포장 단위로 올리면 유통기한 안에 약 {_clean(waste)}{_u(info.unit)} 폐기 예상이라 "
-                        f"여유분을 빼고 {_clean(q_min)}{_u(info.unit)} 로 낮춤"
+                        f"포장 단위로 올리면 유통기한 안에 약 {_amt(waste, info.unit)} 폐기 예상이라 "
+                        f"여유분을 빼고 {_josa(_amt(q_min, info.unit), '로')} 낮춤"
                     )
                     qty = q_min
         if qty and info.shelf_life_days < LONG_SHELF_DAYS:
             in_shelf = _usable_within_shelf(info, target, usage, low=False) * factor
             if 0 < in_shelf < info.pack_size * 0.8:
                 notes.append(
-                    f"최소 포장 {_clean(info.pack_size)}{_u(info.unit)} 이 유통기한 {info.shelf_life_days}일 동안 "
-                    f"쓰는 양({_clean(in_shelf)}{_u(info.unit)})보다 커서 사면 남고 안 사면 모자람 "
+                    f"최소 포장 {_josa(_amt(info.pack_size, info.unit), '이')} 유통기한 {info.shelf_life_days}일 동안 "
+                    f"쓰는 양 {_amt(in_shelf, info.unit)}보다 커서 사면 남고 안 사면 모자람 "
                     "→ 소포장 거래처나 이 재료를 쓰는 메뉴 조정 검토"
                 )
         if qty == 0:
             notes.append("납품일 재고로 발주 주기 동안 충분 → 발주 불필요")
         if info.pack_size > 1 and qty:
-            notes.append(f"{_clean(info.pack_size)}{_u(info.unit)} 단위로 올림")
+            notes.append(f"{_amt(info.pack_size, info.unit)} 단위로 올림")
         if info.daily_loss:
-            notes.append(f"장부 외 손실 하루 {_clean(info.daily_loss)}{_u(info.unit)} 포함")
+            notes.append(f"장부 외 손실 하루 {_amt(info.daily_loss, info.unit)} 포함")
 
         rows.append(
             {
@@ -791,7 +880,7 @@ def build_recommendation(
         if terms and terms["min_order"] and s["est_cost"] < terms["min_order"]:
             fill = _min_order_fill(name, target, terms["min_order"] - s["est_cost"], usage)
             fill_text = ", ".join(
-                f"{f['item']} {_clean(f['qty'])}{_u(f['unit'])}({f['est_cost']:,}원)" for f in fill
+                f"{f['item']} {_amt(f['qty'], f['unit'])} {f['est_cost']:,}원" for f in fill
             )
             s["below_min_order"] = {
                 "fill_suggestions": fill,
@@ -942,9 +1031,9 @@ def assess_supply_vs_sales(
             "shortage": _clean(short),
             "stockout_date": stockout.isoformat() if stockout else None,
             "message": (
-                f"{item} {_clean(qty)}{_u(info.unit)}: 납품일 재고 {_clean(at_delivery)} 를 더해도 "
-                f"다음 입고 전까지 {cover}일 예상 소진 {_clean(need)}{_u(info.unit)} 보다 "
-                f"{_clean(short)}{_u(info.unit)} 부족합니다{when}."
+                f"{item} {_amt(qty, info.unit)}: 납품일 재고 {_josa(_amt(at_delivery, info.unit), '을')} "
+                f"더해도 다음 입고 전까지 {cover}일 예상 소진 {_amt(need, info.unit)}보다 "
+                f"{_amt(short, info.unit)} 부족합니다{when}."
             ),
         }
 
@@ -970,8 +1059,9 @@ def assess_supply_vs_sales(
                 "expected_waste": _clean(waste),
                 "expected_waste_cost": round(waste * info.unit_price),
                 "message": (
-                    f"{item} {_clean(qty)}{_u(info.unit)}: 유통기한 {info.shelf_life_days}일 안에 약 "
-                    f"{_clean(waste)}{_u(info.unit)} ({round(waste * info.unit_price):,}원) 폐기될 수 있습니다. "
+                    f"{item} {_amt(qty, info.unit)}: 유통기한 {info.shelf_life_days}일 안에 약 "
+                    f"{_josa(_amt(waste, info.unit), '이')} 폐기될 수 있습니다"
+                    f"({round(waste * info.unit_price):,}원어치). "
                     f"다만 한 포장을 빼면 다음 입고 전까지 모자라서 줄이라고는 못 합니다. "
                     f"남은 재고를 먼저 쓰는 메뉴를 권하는 등 소진 계획을 세워 두세요."
                 ),
@@ -985,9 +1075,9 @@ def assess_supply_vs_sales(
             "expected_waste": _clean(waste),
             "expected_waste_cost": round(waste * info.unit_price),
             "message": (
-                f"{item} {_clean(qty)}{_u(info.unit)}: 유통기한 {info.shelf_life_days}일 동안 예상 소진은 "
-                f"{_clean(usable)}{_u(info.unit)} 라 약 {_clean(waste)}{_u(info.unit)} "
-                f"({round(waste * info.unit_price):,}원) 폐기 예상, 폐기 한도 {limit:g}% 초과입니다."
+                f"{item} {_amt(qty, info.unit)}: 유통기한 {info.shelf_life_days}일 동안 예상 소진은 "
+                f"{_amt(usable, info.unit)}뿐이라 약 {_josa(_amt(waste, info.unit), '이')} 폐기될 "
+                f"것으로 보입니다({round(waste * info.unit_price):,}원어치, 폐기 한도 {limit:g}% 초과)."
                 + ("" if sure else " 평소만큼 팔리면 괜찮지만 최근처럼 덜 팔리면 남습니다.")
             ),
         }
@@ -1001,8 +1091,8 @@ def assess_supply_vs_sales(
             "severity": "medium",
             "expected_waste": 0,
             "message": (
-                f"{item} {_clean(qty)}{_u(info.unit)}: 공급량 {_clean(supply)}{_u(info.unit)} 는 "
-                f"다음 입고 전까지 {cover}일 예상 소진 {_clean(need)}{_u(info.unit)} 의 "
+                f"{item} {_amt(qty, info.unit)}: 공급량 {_josa(_amt(supply, info.unit), '은')} "
+                f"다음 입고 전까지 {cover}일 예상 소진 {_amt(need, info.unit)}의 "
                 f"{supply / need:.1f}배이고, {len(week)}일 동안 써도 남습니다. 재고가 오래 묶입니다."
             ),
         }
@@ -1181,11 +1271,12 @@ def find_order_mistakes(
             )
         unit_ok = not unit or unit == info.unit
         if not unit_ok:
+            given = _josa(f"'{unit}'", "로")
             add(
                 "high",
                 "unit_mismatch",
                 name,
-                f"단위가 '{unit}' 로 입력됐습니다. 평소 단위는 '{_u(info.unit)}' 입니다.",
+                f"단위가 {given} 입력됐습니다. 평소 단위는 '{info.unit}'입니다.",
             )
         if qty <= 0:
             add("high", "invalid_qty", name, f"{name} 수량이 {_clean(qty)} 입니다.")
@@ -1207,7 +1298,7 @@ def find_order_mistakes(
                     "high",
                     "qty_outlier",
                     name,
-                    f"{name} {_clean(qty)}{_u(info.unit)}: 평소 발주량(중앙값 {_clean(typical)}{_u(info.unit)})의 "
+                    f"{name} {_amt(qty, info.unit)}: 평소 발주량 중앙값 {_amt(typical, info.unit)}의 "
                     f"{ratio:.1f}배입니다.{hint}",
                     typical_qty=_clean(typical),
                     ratio=round(ratio, 2),
@@ -1230,7 +1321,7 @@ def find_order_mistakes(
                     # 폐기 위험은 있지만 덜 시키면 품절 위험: 고치라고는 못 하고 알려만 둔다
                     sales_issue["severity"] = "medium"
                     sales_issue["message"] += (
-                        f" 다만 품절 대비 추천량도 {rq}{_u(info.unit)} 이라 줄이면 품절 위험이 있습니다."
+                        f" 다만 품절 대비 추천량도 {_josa(_amt(rq, info.unit), '이라')} 줄이면 품절 위험이 있습니다."
                     )
                 else:
                     sales_issue = None
@@ -1244,9 +1335,9 @@ def find_order_mistakes(
             suggested = rec_line["recommended_qty"] if rec_line else None
             request = _is_request(kind, sev)
             if suggested is not None and request:
-                msg += f" 추천 {suggested}{_u(info.unit)} 로 고치기를 제안합니다."
+                msg += f" 추천 {_josa(_amt(suggested, info.unit), '로')} 고치기를 제안합니다."
             elif suggested is not None:
-                msg += f" (참고: 추천 {suggested}{_u(info.unit)})"
+                msg += f" (참고: 추천 {_amt(suggested, info.unit)})"
             add(
                 sev,
                 kind,
@@ -1267,9 +1358,9 @@ def find_order_mistakes(
                     "medium",
                     "far_from_recommendation",
                     name,
-                    f"{name} 추천량은 {rq}{_u(info.unit)} (예상 소진 {r['forecast_usage']}, 납품일 재고 "
-                    f"{r['stock_at_delivery']}) 인데 {_clean(qty)}{_u(info.unit)} 입력됐습니다. "
-                    "(참고)",
+                    f"{name} 추천량은 {_amt(rq, info.unit)}인데 {_amt(qty, info.unit)} 입력됐습니다. "
+                    f"추천은 예상 소진 {_amt(r['forecast_usage'], info.unit)}, 납품일 재고 "
+                    f"{_amt(r['stock_at_delivery'], info.unit)} 기준입니다. (참고)",
                     recommended_qty=rq,
                     suggested_qty=rq,
                 )
@@ -1315,7 +1406,7 @@ def find_order_mistakes(
                     continue  # 재고로 충분해서 이번엔 안 시켜도 되는 품목
                 msg = f"{supplier} 발주의 {share:.0%} 에 들어가던 {name} 이(가) 빠졌습니다."
                 if suggested:
-                    msg += f" 추천 {suggested}{_u(rec_line['unit'])} 추가를 제안합니다."
+                    msg += f" 추천 {_amt(suggested, rec_line['unit'])} 추가를 제안합니다."
                     additions[name] = suggested
                 add("medium", "usual_item_missing", name, msg, suggested_qty=suggested)
 
