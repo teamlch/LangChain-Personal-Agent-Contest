@@ -38,6 +38,8 @@ from typing import Any
 from langchain_core.tools import tool
 
 from restaurant_agent.core.config import PROJECT_ROOT
+from restaurant_agent.core.wording import amount as _amt  # 수량+단위 ('160판(30구)')
+from restaurant_agent.core.wording import josa as _josa  # 받침에 맞는 조사
 
 WEEKDAYS = "월화수목금토일"
 MAX_HISTORY_DAYS = 62
@@ -261,112 +263,6 @@ def _clean(x: float) -> float | int:
     """표시용: 정수면 int, 아니면 소수 둘째 자리."""
     r = round(x, 2)
     return int(r) if r == int(r) else r
-
-
-_PACK_UNIT = re.compile(r"(\d[\d.,]*\s*[^\d\s]*)\s+(\S+)")  # '30구 판', '1kg 박스', '1L 팩'
-_SINGLE_UNIT = re.compile(r"1\s*([^\d\s()×x*]+)")  # '1개' (1개짜리 포장 = 그냥 개)
-_COUNTER_NOTE = re.compile(r"([^()]+)\((.+)\)")  # '박스(8통)' → 세는 말 '박스' + 설명 '8통'
-
-
-def _pack_parts(unit: str) -> tuple[str, str] | None:
-    """포장 단위를 (세는 말, 규격) 으로 나눈다.
-    '30구 판' → ('판', '30구'), '4kg 박스(8통)' → ('박스', '4kg·8통'), '1개' → ('개', ''),
-    세는 말이 없는 '3kg'·'30캔'·'500ml×20' → ('개', '3kg') …
-    숫자로 시작하지 않는 기본 단위(g, ml, 마리 …)는 None."""
-    unit = (unit or "").strip()
-    if not unit[:1].isdigit():
-        return None
-    if m := _PACK_UNIT.fullmatch(unit):
-        spec, counter = m.group(1), m.group(2)
-        if n := _COUNTER_NOTE.fullmatch(counter):
-            counter, spec = n.group(1), f"{spec}·{n.group(2)}"
-        return counter, spec
-    if m := _SINGLE_UNIT.fullmatch(unit):
-        return m.group(1), ""
-    return "개", unit
-
-
-def _with_unit(num: str, unit: str) -> str:
-    """숫자 글자와 단위를 사람이 읽는 순서로: '160'+'30구 판' → '160판(30구)', '500'+'g' → '500g'."""
-    unit = (unit or "").strip()
-    parts = _pack_parts(unit)
-    if parts is None:
-        return f"{num}{unit}"
-    counter, spec = parts
-    return f"{num}{counter}" + (f"({spec})" if spec else "")
-
-
-_MEASURE_UNITS = {"g", "kg", "ml", "mL", "l", "L", "", "ea"}  # 소수를 그대로 두는 단위
-
-
-def _amt(qty: float, unit: str) -> str:
-    """수량+단위 표시. 포장 단위(판·박스·팩)·세는 단위(개·마리)는 소수 한 자리까지만,
-    무게·부피(g·kg·ml·L)는 소수 둘째 자리까지.
-    (0.04포대처럼 한 자리로 줄이면 0 이 되는 작은 양은 0 으로 보이지 않게 유효숫자 하나를 남긴다.)"""
-    digits = 1 if _pack_parts(unit) is not None or (unit or "").strip() not in _MEASURE_UNITS else 2
-    r = round(qty, digits)
-    if r == 0 and qty:  # 유효숫자 하나 (지수 표기 없이: 0.0004)
-        return _with_unit(f"{float(f'{qty:.1g}'):.12f}".rstrip("0"), unit)
-    text = f"{int(r):,}" if r == int(r) else f"{r:,.{digits}f}".rstrip("0")
-    return _with_unit(text, unit)
-
-
-# 숫자를 읽을 때 마지막 소리의 받침 (0 영, 1 일, 3 삼, 6 육, 7 칠, 8 팔 / 10 십, 100 백, 1000 천, 10000 만)
-_DIGIT_FINAL = {"0": "ㅇ", "1": "ㄹ", "3": "ㅁ", "6": "ㄱ", "7": "ㄹ", "8": "ㄹ"}
-_TENS_FINAL = {1: "ㅂ", 2: "ㄱ", 3: "ㄴ"}
-_LATIN_FINAL = {"g": "ㅁ", "m": "ㅁ", "l": "", "L": "", "%": ""}  # 그램·미터 / 리터·퍼센트
-_JONG = "_ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ"
-_JOSA = {  # 받침 있을 때 / 없을 때
-    "은": ("은", "는"),
-    "는": ("은", "는"),
-    "이": ("이", "가"),
-    "가": ("이", "가"),
-    "을": ("을", "를"),
-    "를": ("을", "를"),
-    "과": ("과", "와"),
-    "와": ("과", "와"),
-    "이라": ("이라", "라"),
-    "라": ("이라", "라"),
-    "으로": ("으로", "로"),
-    "로": ("으로", "로"),
-}
-
-
-def _final(text: str) -> str | None:
-    """글자의 마지막 소리 받침 ('' = 받침 없음, None = 모름). 끝의 괄호 설명·따옴표는 건너뛴다."""
-    t, prev = text, None
-    while t != prev:  # "'닭(10호)'" → 닭: 따옴표와 끝 괄호를 번갈아 벗긴다
-        prev, t = t, re.sub(r"\([^()]*\)$", "", t.strip().strip("'\""))
-    if not t:
-        return None
-    c = t[-1]
-    if "가" <= c <= "힣":
-        return _JONG[(ord(c) - 0xAC00) % 28].replace("_", "")
-    if c.isdigit():
-        digits = re.search(r"[\d,.]*$", t).group().replace(",", "")
-        whole, _, frac = digits.partition(".")
-        if frac or not whole.strip("0"):
-            return _DIGIT_FINAL.get(c, "")
-        zeros = len(whole) - len(whole.rstrip("0"))
-        if zeros == 0:
-            return _DIGIT_FINAL.get(c, "")
-        return _TENS_FINAL.get(zeros, "ㄴ")  # 만·십만·억 … 은 모두 ㄴ
-    return _LATIN_FINAL.get(c)
-
-
-def _josa(text: str, josa: str) -> str:
-    """받침에 맞춰 조사를 붙인다: _josa('11판(30구)', '로') → '11판(30구)으로'."""
-    with_final, without = _JOSA[josa]
-    final = _final(text)
-    if final is None:
-        return (
-            f"{text}{with_final[0]}({without})"
-            if len(with_final) == 1
-            else f"{text}({with_final[0]}){without}"
-        )
-    if josa in ("으로", "로") and final == "ㄹ":
-        return f"{text}로"
-    return f"{text}{with_final if final else without}"
 
 
 @dataclass(frozen=True)
@@ -862,6 +758,11 @@ def build_recommendation(
             }
         )
 
+    # 보고표에 그대로 옮겨 쓸 글자 ('11판(30구)'): 모델이 숫자와 포장 단위를 '11 30구 판' 처럼 붙이지 않게
+    for r in rows:
+        for key in ("recommended_qty", "forecast_usage", "stock_at_delivery"):
+            r[key.removesuffix("_qty") + "_text"] = _amt(r[key], r["unit"])
+
     by_supplier: dict[str, dict[str, Any]] = {}
     for r in rows:
         if not r["recommended_qty"]:
@@ -1246,11 +1147,13 @@ def find_order_mistakes(
         qty = line["qty"]
         unit = line.get("unit")
         if line["lines"] > 1:
+            known = master.get(name)
+            total = _amt(qty, unit or (known.unit if known else ""))
             add(
                 "high",
                 "duplicate_line",
                 name,
-                f"같은 발주 안에 {_josa(name, '이')} {line['lines']}줄 들어 있습니다 (합계 {_clean(qty)}).",
+                f"같은 발주 안에 {_josa(name, '이')} {line['lines']}줄 들어 있습니다 (합계 {total}).",
             )
 
         info = master.get(name)

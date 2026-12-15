@@ -245,7 +245,7 @@ def test_huge_numbers_shortened_in_notification(data):
     )
     assert "닭 1조→70마리" in note.headline()
     assert "-6,500조원" in note.headline()
-    assert "평소(76마리)의 131.6억배" in note.detail  # 원래 입력이 왜 이상한지
+    assert "평소 76마리의 131.6억배" in note.detail  # 원래 입력이 왜 이상한지
     assert "수량 확인 필요" not in note.headline()  # 수정안(70마리)은 정상
 
 
@@ -259,7 +259,7 @@ def test_unusual_proposal_needs_check(data):
         }
     )
     assert "수량 확인 필요" in note.headline()
-    assert "평소(76마리)의 92배" in note.detail
+    assert "평소 76마리의 92배" in note.detail
 
 
 def test_unusual_draft_needs_check(data):

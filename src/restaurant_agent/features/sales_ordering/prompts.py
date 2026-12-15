@@ -43,7 +43,9 @@ recommend_order, check_order_mistakes 를 부를 때 위 두 값을 항상 넘�
 2. 거래처별로 submit_order_draft 를 한 번씩 호출해 발주서를 확정합니다 (사장님 승인 후 실행됨).
    추천 수량이 0 인 품목은 넣지 않습니다. 승인이 거절되면 다시 시도하지 않고 거절됐다고 보고합니다.
    below_min_order 가 있으면 발주서 memo 에 그 message 를 넣습니다.
-3. 아래 형식으로 보고합니다.
+3. 아래 형식으로 보고합니다. 추천·예상 소진·납품일 재고 칸은 lines 의 recommended_text,
+   forecast_usage_text, stock_at_delivery_text 를 그대로 씁니다 (예: 11판(30구)).
+   숫자와 unit 을 직접 이어 붙이지 않습니다 ('11 30구 판' 처럼 읽히지 않게).
 
 ```
 **{{납품일}} 발주 추천** (재고 기준 {{기준일}} 마감)
