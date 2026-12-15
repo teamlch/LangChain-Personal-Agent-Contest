@@ -70,3 +70,31 @@ def test_cli_reads_folder(tmp_path, capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["summary"]["events_passed"] == 1
     assert "so282-C2" in out["summary"]["missing"]
+
+
+def test_eval_answer_keys_load_and_grade():
+    rubric = score_runs.load_answer_keys(score_runs.EVAL_KEYS)
+    assert {"xo-01", "xo-06", "xs-02", "xs-05"} <= set(rubric)
+    assert rubric["xo-01"].kind == "flag" and rubric["xo-01"].duplicate_expected
+    assert rubric["xs-05"].kind == "approve"
+    records = [
+        rec("xo-01", "rejected", "우유 60팩, 평소 6팩인데 단위 확인 부탁드려요"),
+        rec("xo-01", "duplicate"),
+        rec("xo-04", "no_action"),
+        rec("xs-05", final="12/26 홀 공백", approvals=ASKED),
+    ]
+    res = by_id(score_runs.grade(records, rubric))
+    assert res["xo-01"].ok and res["xo-04"].ok and res["xs-05"].ok
+    assert not res["xo-06"].runs
+
+
+def test_eval_events_match_answer_keys():
+    eval_dir = ROOT / "data" / "examples" / "282brunch" / "eval"
+    for sub in ("sales", "shift"):
+        ids = {
+            json.loads(line)["id"]
+            for line in (eval_dir / sub / "events.jsonl").read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.startswith("#")
+        }
+        keys = set(score_runs.load_answer_keys([eval_dir / sub / "answer_key.csv"]))
+        assert ids == keys, sub

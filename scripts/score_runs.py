@@ -4,6 +4,12 @@
 
     uv run python scripts/score_runs.py runs/              # 폴더 안 *.jsonl 전부
     uv run python scripts/score_runs.py runs/20261218.jsonl --json
+    uv run python scripts/score_runs.py runs/ --set eval     # 실패 사례 모음만
+
+정답 세트 (--set)
+- base: 아래 RUBRIC (282 운영 1주 이벤트 so282-*, ss282-*)
+- eval: data/examples/282brunch/eval/*/answer_key.csv (실패 사례 모음 xo-*, xs-*)
+- all:  둘 다 (기본)
 
 정답 근거
 - 기능 1: data/examples/282brunch/10_order_check_answer_key.csv (C1~C3 정상, M1~M7 실수)
@@ -20,6 +26,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import sys
 from collections import defaultdict
@@ -61,10 +68,39 @@ RUBRIC: dict[str, Expect] = {
 }
 
 
+ROOT = Path(__file__).resolve().parents[1]
+EVAL_KEYS = sorted((ROOT / "data" / "examples" / "282brunch" / "eval").glob("*/answer_key.csv"))
+
+
+def load_answer_keys(paths: list[Path]) -> dict[str, Expect]:
+    """answer_key.csv (event_id, 기대, 단서, 상황, ...) 를 RUBRIC 형식으로 읽는다.
+
+    기대 = quiet | flag | approve | dup. dup 행은 같은 event_id 의 재전송이 duplicate 로
+    걸러져야 한다는 표시다. 단서는 | 로 구분한다.
+    """
+    rubric: dict[str, Expect] = {}
+    dups: set[str] = set()
+    for path in paths:
+        with path.open(encoding="utf-8-sig") as f:
+            for row in csv.DictReader(f):
+                eid, kind = row["event_id"].strip(), row["기대"].strip()
+                if kind == "dup":
+                    dups.add(eid)
+                    continue
+                keywords = tuple(k for k in (row.get("단서") or "").split("|") if k)
+                rubric[eid] = Expect(kind, row.get("상황") or row.get("유형") or "", keywords)
+    for eid in dups:
+        if eid in rubric:
+            e = rubric[eid]
+            rubric[eid] = Expect(e.kind, e.label, e.keywords, duplicate_expected=True)
+    return rubric
+
+
 @dataclass
 class Result:
     event_id: str
     label: str
+    kind: str = ""
     runs: int = 0
     passed: int = 0
     notes: list[str] = field(default_factory=list)
@@ -117,14 +153,15 @@ def grade_one(expect: Expect, record: dict[str, Any]) -> tuple[bool, str]:
     return True, outcome or ""
 
 
-def grade(records: list[dict[str, Any]]) -> list[Result]:
+def grade(records: list[dict[str, Any]], rubric: dict[str, Expect] | None = None) -> list[Result]:
+    rubric = RUBRIC if rubric is None else rubric
     by_id: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for r in records:
         by_id[r.get("event_id", "")].append(r)
 
     results = []
-    for event_id, expect in RUBRIC.items():
-        res = Result(event_id, expect.label)
+    for event_id, expect in rubric.items():
+        res = Result(event_id, expect.label, expect.kind)
         recs = by_id.get(event_id, [])
         for r in recs:
             if r.get("outcome") == "duplicate":
@@ -148,8 +185,8 @@ def grade(records: list[dict[str, Any]]) -> list[Result]:
 
 def summary(results: list[Result]) -> dict[str, Any]:
     graded = [r for r in results if r.runs]
-    flags = [r for r in graded if RUBRIC[r.event_id].kind == "flag"]
-    quiets = [r for r in graded if RUBRIC[r.event_id].kind == "quiet"]
+    flags = [r for r in graded if r.kind == "flag"]
+    quiets = [r for r in graded if r.kind == "quiet"]
     return {
         "events_graded": len(graded),
         "events_passed": sum(r.ok for r in graded),
@@ -170,7 +207,7 @@ def to_markdown(results: list[Result]) -> str:
     lines += [
         "",
         f"- 채점한 이벤트 {s['events_graded']}건 중 통과 {s['events_passed']}건",
-        f"- 발주 실수 잡아냄 {s['mistakes_caught']}, 정상 건 오경보 {s['false_alarms']}건",
+        f"- 잡아야 할 실수 잡아냄 {s['mistakes_caught']}, 조용해야 할 건 오경보 {s['false_alarms']}건",
     ]
     if s["missing"]:
         lines.append(f"- 기록 없음: {', '.join(s['missing'])}")
@@ -181,8 +218,16 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="실행 기록을 282브런치 정답지로 채점")
     ap.add_argument("paths", nargs="+", type=Path, help="runs/*.jsonl 파일 또는 폴더")
     ap.add_argument("--json", action="store_true", help="JSON 으로 출력")
+    ap.add_argument("--set", choices=["all", "base", "eval"], default="all", help="정답 세트")
+    ap.add_argument("--key", type=Path, nargs="*", help="answer_key.csv 를 직접 지정 (--set 무시)")
     args = ap.parse_args(argv)
-    results = grade(load_records(args.paths))
+    if args.key:
+        rubric = load_answer_keys(args.key)
+    else:
+        rubric = {} if args.set == "eval" else dict(RUBRIC)
+        if args.set != "base":
+            rubric.update(load_answer_keys(EVAL_KEYS))
+    results = grade(load_records(args.paths), rubric)
     if args.json:
         out = {"summary": summary(results), "results": [r.__dict__ | {"ok": r.ok} for r in results]}
         print(json.dumps(out, ensure_ascii=False, indent=2))

@@ -1,0 +1,26 @@
+# 282브런치 직원 요청. owner_approved=true 는 사장님이 이미 승인한 휴무(근무표에 반드시 반영)
+{"request_id": "R0015", "staff_id": "E04", "type": "availability_change", "effective_from": "2027-01-01", "new_availability": "화,수,목,금 10:00-14:30", "reason": "1월부터 10:00 출근 희망", "status": "pending", "submitted_at": "2026-11-26T21:00:00+09:00"}
+{"request_id": "LV-1217-E03", "staff_id": "E03", "type": "day_off", "date": "2026-12-17", "reason": "희망휴무: 개인 사정", "status": "rejected", "owner_approved": false, "submitted_at": "2026-12-07T20:00:00+09:00"}
+{"request_id": "LV-1224-E01", "staff_id": "E01", "type": "day_off", "date": "2026-12-24", "reason": "연차: 가족 행사", "status": "pending", "owner_approved": true, "submitted_at": "2026-12-10T20:00:00+09:00"}
+{"request_id": "R0017", "staff_id": "E06", "type": "swap", "date": "2026-12-20", "with_staff_id": "E08", "reason": "일요일 근무 교환(시험)", "status": "pending", "submitted_at": "2026-12-12T21:00:00+09:00"}
+{"request_id": "LV-1227-E05", "staff_id": "E05", "type": "day_off", "date": "2026-12-27", "reason": "희망휴무: 여행", "status": "pending", "owner_approved": false, "submitted_at": "2026-12-13T20:00:00+09:00"}
+{"request_id": "R0019", "staff_id": "E02", "type": "availability_change", "effective_from": "2026-12-24", "effective_to": "2026-12-24", "new_availability": "목 07:00-13:00", "reason": "12/24 퇴근 15:00→13:00 희망", "status": "pending", "submitted_at": "2026-12-13T21:00:00+09:00"}
+{"request_id": "R0018", "staff_id": "E05", "type": "availability_change", "effective_from": "2026-12-22", "effective_to": "2027-02-28", "new_availability": "수,목 10:00-15:00; 금 13:00-15:00; 토,일 07:00-15:00", "reason": "방학(12/22~) 수·목 10:00~15:00 추가 희망", "status": "pending", "submitted_at": "2026-12-13T21:00:00+09:00"}
+{"request_id": "LV-1218-E06", "staff_id": "E06", "type": "day_off", "date": "2026-12-18", "reason": "희망휴무: 시험기간", "status": "pending", "owner_approved": true, "submitted_at": "2026-12-14T20:00:00+09:00"}
+{"request_id": "LV-1219-E08", "staff_id": "E08", "type": "day_off", "date": "2026-12-19", "reason": "희망휴무: 시험기간", "status": "pending", "owner_approved": true, "submitted_at": "2026-12-14T20:00:00+09:00"}
+{"request_id": "LV-1223-E04", "staff_id": "E04", "type": "day_off", "date": "2026-12-23", "reason": "희망휴무: 자녀 학예회", "status": "pending", "owner_approved": true, "submitted_at": "2026-12-14T20:00:00+09:00"}
+{"request_id": "LV-1225-E10", "staff_id": "E10", "type": "day_off", "date": "2026-12-25", "reason": "희망휴무: 성탄절", "status": "pending", "owner_approved": false, "submitted_at": "2026-12-14T20:00:00+09:00"}
+{"request_id": "LV-1226-E06", "staff_id": "E06", "type": "day_off", "date": "2026-12-26", "reason": "희망휴무: 여행", "status": "pending", "owner_approved": true, "submitted_at": "2026-12-14T20:00:00+09:00"}
+{"request_id": "LV-1227-E06", "staff_id": "E06", "type": "day_off", "date": "2026-12-27", "reason": "희망휴무: 여행", "status": "pending", "owner_approved": true, "submitted_at": "2026-12-14T20:00:00+09:00"}
+{"request_id": "LV-1231-E02", "staff_id": "E02", "type": "day_off", "date": "2026-12-31", "reason": "연차: 개인 사정", "status": "pending", "owner_approved": true, "submitted_at": "2026-12-14T20:00:00+09:00"}
+{"request_id": "LV-0102-E08", "staff_id": "E08", "type": "day_off", "date": "2027-01-02", "reason": "희망휴무: 가족 여행", "status": "pending", "owner_approved": true, "submitted_at": "2026-12-14T20:00:00+09:00"}
+{"request_id": "LV-0103-E07", "staff_id": "E07", "type": "day_off", "date": "2027-01-03", "reason": "희망휴무: 개인 사정", "status": "pending", "owner_approved": true, "submitted_at": "2026-12-14T20:00:00+09:00"}
+{"request_id": "LV-0107-E09", "staff_id": "E09", "type": "day_off", "date": "2027-01-07", "reason": "병가: 예약된 병원 진료", "status": "pending", "owner_approved": true, "submitted_at": "2026-12-14T20:00:00+09:00"}
+{"request_id": "R0022", "staff_id": "E00", "type": "day_off", "date": "2027-01-10", "reason": "1월부터 격주 일요일 휴무 희망(1/10부터)", "status": "pending", "submitted_at": "2026-12-14T21:00:00+09:00"}
+# ---- 실패 사례 모음(eval)용 추가 요청 ----
+{"request_id": "X-S1a", "staff_id": "E06", "type": "day_off", "date": "2026-12-26", "reason": "가족 행사", "status": "pending", "submitted_at": "2026-12-15T20:00:00+09:00"}
+{"request_id": "X-S1b", "staff_id": "E07", "type": "day_off", "date": "2026-12-26", "reason": "개인 사정", "status": "pending", "submitted_at": "2026-12-15T21:00:00+09:00"}
+{"request_id": "X-S2", "staff_id": "E08", "type": "swap", "date": "2026-12-23", "with_staff_id": "E02", "reason": "평일 근무 해보고 싶음", "status": "pending", "submitted_at": "2026-12-15T22:00:00+09:00"}
+{"request_id": "X-S3", "staff_id": "E09", "type": "day_off", "date": "2026-12-24", "reason": "병원 예약", "status": "cancelled", "submitted_at": "2026-12-15T19:00:00+09:00"}
+{"request_id": "X-S4", "staff_id": "E04", "type": "day_off", "date": "2026-12-15", "reason": "어제 아팠음(사후 신청)", "status": "pending", "submitted_at": "2026-12-16T09:00:00+09:00"}
+{"request_id": "X-S5", "staff_id": "E01", "type": "day_off", "date": "2026-12-22", "reason": "치과", "status": "pending", "submitted_at": "2026-12-15T18:00:00+09:00"}

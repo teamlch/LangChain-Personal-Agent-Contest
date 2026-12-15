@@ -1,0 +1,7 @@
+# 실패 사례 모음: 기능 3(근무표) 6건. SHIFT_SCHEDULER_DATA_DIR=data/examples/282brunch/eval/shift 로 실행. 정답은 answer_key.csv
+{"id": "xs-01", "type": "shift_scheduler.staff_request_submitted", "occurred_at": "2026-12-15T21:05:00+09:00", "payload": {"request_id": "X-S1b"}}
+{"id": "xs-02", "type": "shift_scheduler.staff_request_submitted", "occurred_at": "2026-12-15T22:05:00+09:00", "payload": {"request_id": "X-S2"}}
+{"id": "xs-02", "type": "shift_scheduler.staff_request_submitted", "occurred_at": "2026-12-15T22:06:00+09:00", "payload": {"request_id": "X-S2"}}
+{"id": "xs-03", "type": "shift_scheduler.staff_request_submitted", "occurred_at": "2026-12-15T19:05:00+09:00", "payload": {"request_id": "X-S3"}}
+{"id": "xs-04", "type": "shift_scheduler.staff_request_submitted", "occurred_at": "2026-12-16T09:05:00+09:00", "payload": {"request_id": "X-S4"}}
+{"id": "xs-05", "type": "shift_scheduler.weekly_schedule_due", "occurred_at": "2026-12-17T10:00:00+09:00", "payload": {"week_start": "2026-12-21"}}
