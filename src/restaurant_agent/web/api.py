@@ -126,8 +126,13 @@ def get_adjustment(days: int = 7, start: date | None = None) -> dict[str, Any]:
 
 @app.get("/api/alerts")
 def get_alerts(limit: int = 50) -> dict[str, Any]:
-    alerts = _read_jsonl(_settings().runs_dir / "alerts.jsonl")
-    return {"alerts": list(reversed(alerts))[:limit]}
+    """보낸 알림 (최근 순). 화면의 상세 보기를 위해 알림이 다룬 캘린더 일정을 붙인다."""
+    alerts = list(reversed(_read_jsonl(_settings().runs_dir / "alerts.jsonl")))[:limit]
+    store = _calendar()
+    for a in alerts:
+        found = (store.get(i) for i in a.get("event_ids") or [])
+        a["events"] = [e.summary() for e in found if e]
+    return {"alerts": alerts}
 
 
 @app.get("/api/runs")
@@ -161,6 +166,16 @@ def get_features() -> dict[str, Any]:
     return {"features": out}
 
 
+@app.get("/api/scenarios")
+def get_scenarios() -> dict[str, Any]:
+    """데모 시나리오: 사장님이 읽을 상황 설명 + 실행할 이벤트 (data/examples/demo_scenarios.json)."""
+    path = PROJECT_ROOT / "data" / "examples" / "demo_scenarios.json"
+    if not path.exists():
+        return {"scenarios": []}
+    scenarios = json.loads(path.read_text(encoding="utf-8"))["scenarios"]
+    return {"scenarios": [{"ready": True, "tags": [], **s} for s in scenarios]}
+
+
 # ---- 이벤트 실행 (승인 대기 포함) ------------------------------------------------------
 
 _AGENT_CACHE: dict[str, Any] = {}
@@ -179,9 +194,10 @@ Status = Literal["running", "waiting_approval", "done", "error"]
 
 
 class LiveRun:
-    def __init__(self, event: Event) -> None:
+    def __init__(self, event: Event, title: str = "") -> None:
         self.id = uuid.uuid4().hex[:12]
         self.event = event
+        self.title = title
         self.status: Status = "running"
         self.started_at = datetime.now().isoformat()
         self.pending: list[dict[str, Any]] = []
@@ -193,6 +209,7 @@ class LiveRun:
         return {
             "id": self.id,
             "event": self.event.model_dump(mode="json"),
+            "title": self.title,
             "status": self.status,
             "started_at": self.started_at,
             "pending": self.pending,
@@ -207,6 +224,7 @@ class LiveRun:
                 self.pending, self.status = pending, "waiting_approval"
                 return
             self.record = self._run.record()
+            self.record.title = self.title
             write_record(_settings().runs_dir, self.record)
             self.status = "done"
         except Exception as exc:  # 화면에 그대로 보여 준다
@@ -232,6 +250,7 @@ class RunIn(BaseModel):
     type: str = Field(description="이벤트 type (예: event_scout.daily_scan)")
     payload: dict[str, Any] = Field(default_factory=dict)
     id: str | None = None
+    title: str = Field(default="", description="화면에 보일 이름 (예: 데모 시나리오 제목)")
 
 
 @app.post("/api/live-runs")
@@ -243,7 +262,7 @@ def start_run(body: RunIn) -> dict[str, Any]:
         payload=body.payload,
         source="ui",
     )
-    live = LiveRun(event)
+    live = LiveRun(event, body.title)
     with _LIVE_LOCK:
         _LIVE[live.id] = live
     live.start()

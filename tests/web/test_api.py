@@ -101,3 +101,42 @@ def test_live_run_waits_for_approval(client, monkeypatch, approve, outcome):
     run = _wait(client, run["id"], {"done", "error"})
     assert run["record"]["outcome"] == outcome
     assert client.get("/api/runs").json()["runs"][0]["outcome"] == outcome
+
+
+def test_demo_scenarios_are_runnable_events(client):
+    from restaurant_agent.core.feature import discover_features
+
+    features = {f.name for f in discover_features()}
+    scenarios = client.get("/api/scenarios").json()["scenarios"]
+    assert len([s for s in scenarios if s["ready"]]) >= 5  # 제출 실행 기록 5건 이상
+    assert len({s["id"] for s in scenarios}) == len(scenarios)
+    for s in scenarios:
+        assert s["title"] and s["situation"] and s["expect"]
+        assert s["event"]["type"].split(".")[0] == s["feature"] in features
+
+
+def test_alerts_include_related_calendar_events(client, tmp_path):
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    event_id = client.get("/api/calendar", params={"start": "2026-12-15", "days": 14}).json()[
+        "events"
+    ][0]["id"]
+    (runs / "alerts.jsonl").write_text(
+        json.dumps({"title": "t", "body": "b", "event_ids": [event_id, "gone"]}) + "\n",
+        encoding="utf-8",
+    )
+    [alert] = client.get("/api/alerts").json()["alerts"]
+    assert [e["id"] for e in alert["events"]] == [event_id]
+
+
+def test_live_run_keeps_title(client, monkeypatch):
+    agent = build_agent(api._profile(), model=ScriptedModel(messages=_order_script()))
+    monkeypatch.setattr(api, "_agent", lambda: agent)
+    run = client.post(
+        "/api/live-runs", json={"type": "sales_ordering.order_placed", "title": "발주 점검"}
+    ).json()
+    assert run["title"] == "발주 점검"
+    run = _wait(client, run["id"], {"waiting_approval", "error"})
+    client.post(f"/api/live-runs/{run['id']}/decision", json={"approve": [False]})
+    run = _wait(client, run["id"], {"done", "error"})
+    assert client.get("/api/runs").json()["runs"][0]["title"] == "발주 점검"

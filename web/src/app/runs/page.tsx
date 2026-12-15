@@ -1,40 +1,55 @@
 "use client";
 
-import { Check, Loader2, Play, X } from "lucide-react";
+import { CalendarClock, Check, Loader2, Play, ShoppingBasket, Users, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { AgentText, ApiErrorAlert, OutcomeBadge } from "@/components/common";
 import { PageBody, PageHeader } from "@/components/page-header";
+import { ActionView, Tile } from "@/components/tiles";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
-  type AgentEvent,
-  type Feature,
   FEATURE_LABEL,
   type LiveRun,
   type RunRecord,
+  type Scenario,
   type ToolCall,
   api,
   dateTime,
+  eventLabel,
   plain,
+  toolLabel,
   useApi,
 } from "@/lib/api";
+
+const FEATURE_ORDER = ["event_scout", "shift_scheduler", "sales_ordering"];
+const FEATURE_ICON: Record<string, React.ReactNode> = {
+  event_scout: <CalendarClock />,
+  shift_scheduler: <Users />,
+  sales_ordering: <ShoppingBasket />,
+};
 
 export default function RunsPage() {
   const live = useApi<{ runs: LiveRun[] }>("/api/live-runs", 2000);
   const history = useApi<{ runs: RunRecord[] }>("/api/runs?limit=30", 5000);
-  const features = useApi<{ features: Feature[] }>("/api/features");
+  const scenarios = useApi<{ scenarios: Scenario[] }>("/api/scenarios");
   const active = live.data?.runs.filter((r) => r.status !== "done") ?? [];
   const finished = live.data?.runs.filter((r) => r.status === "done").slice(0, 3) ?? [];
+  const busy = active.some((r) => r.status === "running");
+  const groups = FEATURE_ORDER.map((f) => ({
+    feature: f,
+    items: scenarios.data?.scenarios.filter((s) => s.feature === f) ?? [],
+  })).filter((g) => g.items.length > 0);
 
   return (
     <>
-      <PageHeader title="실행·승인" description="에이전트를 실행하고, 밖으로 나가는 행동(발주 전송, 알림)은 여기서 승인합니다." />
+      <PageHeader title="실행·승인" description="상황 카드를 눌러 에이전트를 실행하고, 밖으로 나가는 일(알림·발주·근무표 공지)은 여기서 승인합니다." />
       <PageBody>
-        <ApiErrorAlert error={live.error ?? features.error} />
+        <ApiErrorAlert error={live.error ?? scenarios.error} />
 
         {active.length > 0 && (
           <section className="flex flex-col gap-3">
@@ -45,13 +60,24 @@ export default function RunsPage() {
           </section>
         )}
 
-        <section className="flex flex-col gap-3">
-          <h2 className="text-sm font-medium">예제 이벤트로 실행</h2>
-          <div className="grid gap-4 @3xl/main:grid-cols-3">
-            {features.data?.features.map((f) => (
-              <FeatureCard key={f.name} feature={f} onStarted={live.reload} />
-            ))}
+        <section className="flex flex-col gap-4">
+          <div>
+            <h2 className="text-sm font-medium">데모 상황</h2>
+            <p className="text-sm text-muted-foreground">282브런치(구미동, 07:40~14:30, 월요일 휴무)에서 일어날 법한 일입니다. 카드를 누르면 자세한 내용과 실행 버튼이 나옵니다.</p>
           </div>
+          {groups.map((g) => (
+            <div key={g.feature} className="flex flex-col gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground [&_svg]:size-3.5">
+                {FEATURE_ICON[g.feature]}
+                {FEATURE_LABEL[g.feature] ?? g.feature}
+              </div>
+              <div className="grid gap-2 @2xl/main:grid-cols-2 @5xl/main:grid-cols-4">
+                {g.items.map((s) => (
+                  <ScenarioTile key={s.id} scenario={s} busy={busy} onStarted={live.reload} />
+                ))}
+              </div>
+            </div>
+          ))}
         </section>
 
         {finished.length > 0 && (
@@ -72,8 +98,8 @@ export default function RunsPage() {
                   <TableRow>
                     <TableHead className="w-36">시각</TableHead>
                     <TableHead className="w-24">결과</TableHead>
-                    <TableHead className="w-56">이벤트</TableHead>
-                    <TableHead>최종 답변</TableHead>
+                    <TableHead className="w-56">상황</TableHead>
+                    <TableHead>에이전트 답변</TableHead>
                     <TableHead className="w-20 text-right">승인</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -98,35 +124,115 @@ export default function RunsPage() {
   );
 }
 
+function ScenarioTile({ scenario: s, busy, onStarted }: { scenario: Scenario; busy: boolean; onStarted: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [starting, setStarting] = useState(false);
+  async function start() {
+    setStarting(true);
+    try {
+      await api("/api/live-runs", {
+        method: "POST",
+        body: JSON.stringify({ type: s.event.type, payload: s.event.payload, title: s.title }),
+      });
+      toast(`'${s.title}' 실행을 시작했습니다`, { description: "검색이 들어가면 1~3분 걸립니다. 위 '진행 중'에서 볼 수 있어요." });
+      setOpen(false);
+      onStarted();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setStarting(false);
+    }
+  }
+  return (
+    <>
+      <Tile
+        icon={FEATURE_ICON[s.feature]}
+        title={s.title}
+        meta={s.situation}
+        muted={!s.ready}
+        badges={
+          <>
+            {!s.ready && <Badge variant="outline">준비 중</Badge>}
+            {s.tags.map((t) => (
+              <Badge key={t} variant="secondary">{t}</Badge>
+            ))}
+          </>
+        }
+        onClick={() => setOpen(true)}
+      />
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{s.title}</DialogTitle>
+            <DialogDescription>{FEATURE_LABEL[s.feature] ?? s.feature}</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-1">
+            <div className="text-xs font-medium text-muted-foreground">상황</div>
+            <p>{s.situation}</p>
+          </div>
+          <div className="flex flex-col gap-1">
+            <div className="text-xs font-medium text-muted-foreground">에이전트가 할 일</div>
+            <p>{s.expect}</p>
+          </div>
+          {s.tags.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {s.tags.map((t) => (
+                <Badge key={t} variant="secondary">{t}</Badge>
+              ))}
+            </div>
+          )}
+          <DialogFooter>
+            {!s.ready && <span className="mr-auto self-center text-xs text-muted-foreground">이 기능은 아직 만드는 중이라 실행할 수 없습니다.</span>}
+            <Button onClick={start} disabled={!s.ready || starting || busy}>
+              {starting ? <Loader2 className="animate-spin" /> : <Play />}
+              {busy ? "다른 실행이 진행 중" : "이 상황으로 실행"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function runTitle(r: { title?: string; event_type: string }) {
+  return r.title || eventLabel(r.event_type);
+}
+
 function HistoryRow({ record: r }: { record: RunRecord }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <TableRow className="cursor-pointer" onClick={() => setOpen(!open)} data-state={open ? "selected" : undefined}>
+      <TableRow className="cursor-pointer" onClick={() => setOpen(true)}>
         <TableCell className="text-muted-foreground">{dateTime(r.recorded_at)}</TableCell>
         <TableCell><OutcomeBadge outcome={r.outcome} /></TableCell>
-        <TableCell className="font-mono text-xs">{r.event_type}</TableCell>
+        <TableCell className="font-medium">{runTitle(r)}</TableCell>
         <TableCell className="max-w-0 truncate text-muted-foreground">{plain(r.final_answer)}</TableCell>
         <TableCell className="text-right tabular-nums">{r.approvals.length}</TableCell>
       </TableRow>
-      {open && (
-        <TableRow className="hover:bg-transparent">
-          <TableCell colSpan={5} className="whitespace-normal bg-muted/40 py-4">
-            <AgentText text={r.final_answer} />
-            {r.approvals.length > 0 && (
-              <div className="mt-3 flex flex-wrap gap-1.5">
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              {runTitle(r)} <OutcomeBadge outcome={r.outcome} />
+            </DialogTitle>
+            <DialogDescription>{dateTime(r.recorded_at)}</DialogDescription>
+          </DialogHeader>
+          <AgentText text={r.final_answer} />
+          {r.approvals.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <div className="text-xs font-medium text-muted-foreground">사장님 승인</div>
+              <div className="flex flex-wrap gap-1.5">
                 {r.approvals.map((a, i) => (
-                  <Badge key={i} variant={a.decision.type === "approve" ? "default" : "outline"} className="font-mono">
-                    {a.action.name}: {a.decision.type === "approve" ? "승인" : "거절"}
+                  <Badge key={i} variant={a.decision.type === "approve" ? "default" : "outline"}>
+                    {toolLabel(a.action.name)}: {a.decision.type === "approve" ? "승인" : "거절"}
                   </Badge>
                 ))}
               </div>
-            )}
-            <ToolCallList calls={r.tool_calls} />
-            <p className="mt-3 font-mono text-xs text-muted-foreground">thread {r.thread_id}</p>
-          </TableCell>
-        </TableRow>
-      )}
+            </div>
+          )}
+          <ToolCallList calls={r.tool_calls} />
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
@@ -136,43 +242,6 @@ const CALL_STATUS: Record<string, { label: string; variant: "secondary" | "outli
   error: { label: "오류", variant: "destructive" },
   interrupted: { label: "승인 대기", variant: "outline" },
   running: { label: "중단", variant: "outline" },
-};
-
-/** 도구 호출명 → 사장님이 읽을 짧은 이름 */
-const TOOL_LABEL: Record<string, string> = {
-  task: "하위 에이전트에 맡김",
-  // 이벤트 탐색
-  web_search: "웹 검색",
-  search_upcoming_events: "다가오는 행사 검색",
-  check_sns_buzz: "SNS 반응 확인",
-  recheck_event: "일정 변동 재확인",
-  read_page: "웹 페이지 읽기",
-  score_event_relevance: "매출 영향 계산",
-  save_calendar_event: "캘린더에 일정 저장",
-  list_calendar_changes: "캘린더 변경 확인",
-  list_notified_events: "이미 알린 일정 확인",
-  send_owner_alert: "사장님께 알림",
-  get_sales_context: "매출 기록 조회",
-  review_event_predictions: "예측 정확도 점검",
-  // 공용 캘린더
-  get_calendar_events: "캘린더 일정 조회",
-  get_daily_demand_adjustment: "날짜별 수요 보정 조회",
-  // 매출·발주
-  load_sales_history: "매출 기록 조회",
-  load_order_history: "발주 기록 조회",
-  analyze_consumption: "재료 소진 분석",
-  recommend_order: "발주량 추천",
-  check_order_mistakes: "발주 실수 점검",
-  submit_order_draft: "발주서 전송",
-  // 근무표
-  load_staff_roster: "직원 명단 조회",
-  load_staff_requests: "근무 요청 조회",
-  load_manager_constraints: "근무 조건 조회",
-  load_current_schedule: "현재 근무표 조회",
-  estimate_staffing_needs: "필요 인원 계산",
-  generate_shift_draft: "근무표 초안 작성",
-  validate_schedule: "근무표 점검",
-  publish_schedule: "근무표 공지",
 };
 
 /** 호출이 무엇에 대한 것인지 한눈에: 입력 중 대표 값 하나 */
@@ -217,7 +286,7 @@ function ToolCallList({ calls }: { calls: ToolCall[] }) {
             <li key={i} className="flex items-center gap-2 py-1 text-sm">
               <span className="w-5 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{i + 1}</span>
               {who && <span className="shrink-0 text-xs text-muted-foreground">└ {who}</span>}
-              <span className="shrink-0 font-medium">{TOOL_LABEL[c.name] ?? c.name}</span>
+              <span className="shrink-0 font-medium">{toolLabel(c.name)}</span>
               <span className="shrink-0 font-mono text-xs text-muted-foreground">{c.name}</span>
               {summary && <span className="min-w-0 truncate text-muted-foreground">· {summary}</span>}
               {st && <Badge variant={st.variant} className="shrink-0">{st.label}</Badge>}
@@ -226,45 +295,6 @@ function ToolCallList({ calls }: { calls: ToolCall[] }) {
         })}
       </ol>
     </div>
-  );
-}
-
-function FeatureCard({ feature, onStarted }: { feature: Feature; onStarted: () => void }) {
-  const [busy, setBusy] = useState<string | null>(null);
-  async function start(e: AgentEvent) {
-    setBusy(e.id);
-    try {
-      await api("/api/live-runs", { method: "POST", body: JSON.stringify({ type: e.type, payload: e.payload }) });
-      toast(`${FEATURE_LABEL[feature.name] ?? feature.name} 실행을 시작했습니다`);
-      onStarted();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(null);
-    }
-  }
-  const examples = feature.example_events.filter((e, i, all) => all.findIndex((x) => x.type === e.type) === i);
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{FEATURE_LABEL[feature.name] ?? feature.name}</CardTitle>
-        <CardDescription className="line-clamp-3">{feature.description}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-wrap gap-1.5">
-        {feature.approval_required.map((t) => (
-          <Badge key={t} variant="outline" className="font-mono">승인: {t}</Badge>
-        ))}
-      </CardContent>
-      <CardFooter className="mt-auto flex flex-wrap gap-2">
-        {examples.length === 0 && <span className="text-sm text-muted-foreground">예제 이벤트 없음</span>}
-        {examples.map((e) => (
-          <Button key={e.id} variant="outline" size="sm" disabled={busy !== null} onClick={() => start(e)}>
-            {busy === e.id ? <Loader2 className="animate-spin" /> : <Play />}
-            {e.type.split(".")[1]}
-          </Button>
-        ))}
-      </CardFooter>
-    </Card>
   );
 }
 
@@ -291,7 +321,7 @@ function LiveRunCard({ run, onChange }: { run: LiveRun; onChange: () => void }) 
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           {run.status === "running" && <Loader2 className="size-4 animate-spin" />}
-          <span className="font-mono text-sm">{run.event.type}</span>
+          <span>{run.title || eventLabel(run.event.type)}</span>
         </CardTitle>
         <CardDescription>{dateTime(run.started_at)} 시작</CardDescription>
         <CardAction>
@@ -305,15 +335,9 @@ function LiveRunCard({ run, onChange }: { run: LiveRun; onChange: () => void }) 
       {run.status === "waiting_approval" && (
         <>
           <CardContent className="flex flex-col gap-3">
+            <p className="text-sm">에이전트가 아래 일을 하려고 합니다. 승인해야 실제로 실행됩니다.</p>
             {run.pending.map((p, i) => (
-              <div key={i} className="rounded-lg border p-3">
-                <div className="mb-2 text-sm font-medium">
-                  에이전트가 <span className="font-mono">{p.name}</span> 을(를) 실행하려고 합니다
-                </div>
-                <pre className="max-h-64 overflow-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap">
-                  {JSON.stringify(p.args, null, 2)}
-                </pre>
-              </div>
+              <ActionView key={i} action={p} />
             ))}
           </CardContent>
           <CardFooter className="gap-2">
@@ -329,7 +353,11 @@ function LiveRunCard({ run, onChange }: { run: LiveRun; onChange: () => void }) 
 
       {run.status === "error" && (
         <CardContent>
-          <pre className="overflow-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap">{run.error}</pre>
+          <p className="text-sm">실행 중 문제가 생겼습니다. 잠시 뒤 다시 실행해 보세요.</p>
+          <details className="mt-2 text-xs text-muted-foreground">
+            <summary className="cursor-pointer">개발자용 오류 내용</summary>
+            <pre className="mt-1 overflow-auto rounded-md bg-muted p-3 font-mono whitespace-pre-wrap">{run.error}</pre>
+          </details>
         </CardContent>
       )}
 

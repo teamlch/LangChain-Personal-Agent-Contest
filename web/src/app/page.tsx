@@ -7,12 +7,13 @@ import { toast } from "sonner";
 
 import { ApiErrorAlert, ImpactBar, KindBadge, OutcomeBadge, Pct, StatusBadge } from "@/components/common";
 import { PageBody, PageHeader } from "@/components/page-header";
-import { Badge } from "@/components/ui/badge";
+import { AlertTile } from "@/components/tiles";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
+  type Alert,
   type CalendarEvent,
   type DayAdjustment,
   type LiveRun,
@@ -20,8 +21,10 @@ import {
   type Store,
   api,
   dayLabel,
+  eventLabel,
   plain,
   timeLabel,
+  toolLabel,
   useApi,
 } from "@/lib/api";
 
@@ -31,6 +34,7 @@ export default function Dashboard() {
   const cal = useApi<{ events: CalendarEvent[] }>("/api/calendar?days=14");
   const live = useApi<{ runs: LiveRun[] }>("/api/live-runs", 3000);
   const runs = useApi<{ runs: RunRecord[] }>("/api/runs?limit=5");
+  const alerts = useApi<{ alerts: Alert[] }>("/api/alerts?limit=4", 10000);
 
   const waiting = live.data?.runs.filter((r) => r.status === "waiting_approval") ?? [];
   const running = live.data?.runs.some((r) => r.status === "running") ?? false;
@@ -81,7 +85,7 @@ export default function Dashboard() {
               </CardAction>
             </CardHeader>
             <CardContent className="text-sm text-muted-foreground">
-              {waiting.length ? waiting[0].pending.map((p) => p.name).join(", ") : "에이전트가 승인을 기다리는 일이 없습니다."}
+              {waiting.length ? waiting[0].pending.map((p) => toolLabel(p.name)).join(", ") : "에이전트가 승인을 기다리는 일이 없습니다."}
             </CardContent>
           </Card>
           <Card>
@@ -176,6 +180,20 @@ export default function Dashboard() {
           </Card>
         </div>
 
+        {(alerts.data?.alerts.length ?? 0) > 0 && (
+          <section className="flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-medium">최근 알림</h2>
+              <Button variant="ghost" size="sm" nativeButton={false} render={<Link href="/alerts" />}>
+                전체 <ArrowRight />
+              </Button>
+            </div>
+            <div className="grid gap-2 @3xl/main:grid-cols-2 @6xl/main:grid-cols-4">
+              {alerts.data?.alerts.map((a, i) => <AlertTile key={`${a.sent_at}-${i}`} alert={a} />)}
+            </div>
+          </section>
+        )}
+
         <Card>
           <CardHeader>
             <CardTitle>최근 실행</CardTitle>
@@ -190,7 +208,7 @@ export default function Dashboard() {
             {runs.data?.runs.map((r) => (
               <div key={r.thread_id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
                 <OutcomeBadge outcome={r.outcome} />
-                <Badge variant="outline" className="font-mono">{r.event_type}</Badge>
+                <span className="w-40 shrink-0 truncate text-sm font-medium">{r.title || eventLabel(r.event_type)}</span>
                 <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{plain(r.final_answer)}</span>
               </div>
             ))}

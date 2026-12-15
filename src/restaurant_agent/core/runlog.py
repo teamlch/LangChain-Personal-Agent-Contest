@@ -26,6 +26,8 @@ class RunRecord:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     approvals: list[dict[str, Any]] = field(default_factory=list)
     recorded_at: str = field(default_factory=lambda: datetime.now().isoformat())
+    # 화면용 이름 (데모 시나리오 제목 등). 없으면 화면이 이벤트 종류로 이름을 붙인다.
+    title: str = ""
 
 
 def write_record(runs_dir: Path, record: RunRecord) -> Path:

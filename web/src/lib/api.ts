@@ -70,6 +70,8 @@ export type RunRecord = {
   tool_calls: ToolCall[];
   approvals: { action: ActionRequest; decision: { type: string; message?: string } }[];
   recorded_at: string;
+  /** 화면용 이름 (데모 시나리오 제목 등) */
+  title?: string;
 };
 
 export type AgentEvent = {
@@ -83,6 +85,8 @@ export type AgentEvent = {
 export type LiveRun = {
   id: string;
   event: AgentEvent;
+  /** 데모 시나리오 등에서 붙인 화면용 이름 (없으면 이벤트 종류 이름) */
+  title?: string;
   status: "running" | "waiting_approval" | "done" | "error";
   started_at: string;
   pending: ActionRequest[];
@@ -103,6 +107,19 @@ export type Alert = Record<string, unknown> & {
   body?: string;
   sent_at?: string;
   event_ids?: string[];
+  /** 알림이 다룬 캘린더 일정 (API 가 붙여 줌) */
+  events?: CalendarEvent[];
+};
+
+export type Scenario = {
+  id: string;
+  feature: string;
+  title: string;
+  situation: string;
+  expect: string;
+  tags: string[];
+  ready: boolean;
+  event: { type: string; payload: Record<string, unknown> };
 };
 
 // ---- 호출 --------------------------------------------------------------------
@@ -228,6 +245,84 @@ export const FEATURE_LABEL: Record<string, string> = {
   sales_ordering: "매출·발주",
   event_scout: "이벤트 탐색",
   shift_scheduler: "근무표",
+};
+
+/** 이벤트 종류(type) → 사장님이 읽을 말 */
+export const EVENT_LABEL: Record<string, string> = {
+  "event_scout.daily_scan": "동네 일정 점검",
+  "event_scout.tip_received": "소식 확인",
+  "sales_ordering.daily_sales_closed": "마감 매출 정리",
+  "sales_ordering.order_placed": "발주서 점검",
+  "shift_scheduler.staff_request_submitted": "직원 근무 요청",
+  "shift_scheduler.weekly_schedule_due": "주간 근무표 작성",
+};
+
+export function eventLabel(type: string): string {
+  return EVENT_LABEL[type] ?? FEATURE_LABEL[type.split(".")[0]] ?? type;
+}
+
+/** 도구 호출명 → 사장님이 읽을 짧은 이름 */
+export const TOOL_LABEL: Record<string, string> = {
+  task: "하위 에이전트에 맡김",
+  // 이벤트 탐색
+  web_search: "웹 검색",
+  search_upcoming_events: "다가오는 행사 검색",
+  check_sns_buzz: "SNS 반응 확인",
+  recheck_event: "일정 변동 재확인",
+  read_page: "웹 페이지 읽기",
+  score_event_relevance: "매출 영향 계산",
+  save_calendar_event: "캘린더에 일정 저장",
+  list_calendar_changes: "캘린더 변경 확인",
+  list_notified_events: "이미 알린 일정 확인",
+  send_owner_alert: "사장님께 알림",
+  get_sales_context: "매출 기록 조회",
+  review_event_predictions: "예측 정확도 점검",
+  // 공용 캘린더
+  get_calendar_events: "캘린더 일정 조회",
+  get_daily_demand_adjustment: "날짜별 수요 보정 조회",
+  // 매출·발주
+  load_sales_history: "매출 기록 조회",
+  load_order_history: "발주 기록 조회",
+  analyze_consumption: "재료 소진 분석",
+  recommend_order: "발주량 추천",
+  check_order_mistakes: "발주 실수 점검",
+  submit_order_draft: "발주서 전송",
+  // 근무표
+  load_staff_roster: "직원 명단 조회",
+  load_staff_requests: "근무 요청 조회",
+  load_manager_constraints: "근무 조건 조회",
+  load_current_schedule: "현재 근무표 조회",
+  estimate_staffing_needs: "필요 인원 계산",
+  generate_shift_draft: "근무표 초안 작성",
+  validate_schedule: "근무표 점검",
+  publish_schedule: "근무표 공지",
+};
+
+export function toolLabel(name: string): string {
+  return TOOL_LABEL[name] ?? name;
+}
+
+/** 승인 요청 내용의 항목 이름 → 쉬운 말 (모르는 항목은 그대로) */
+export const ARG_LABEL: Record<string, string> = {
+  title: "제목",
+  body: "내용",
+  event_ids: "관련 일정",
+  supplier: "거래처",
+  items: "품목",
+  item: "품목",
+  qty: "수량",
+  unit: "단위",
+  order_id: "발주 번호",
+  draft_id: "초안 번호",
+  week_start: "시작 주",
+  target_date: "날짜",
+  date: "날짜",
+  note: "메모",
+  memo: "메모",
+  message_to_staff: "직원 공지 문구",
+  message: "메시지",
+  changes: "바뀐 내용",
+  reason: "이유",
 };
 
 /** 매장 정보가 바뀌었을 때 다른 화면(사이드바 등)이 다시 불러오도록 알린다. */
