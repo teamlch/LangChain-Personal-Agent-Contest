@@ -133,7 +133,9 @@ def test_apply_cut_writes_order_drafts_once(monkeypatch, brunch_env):
     assert r["status"] == "applied"
     files = list((brunch_env / "order_drafts").glob("*"))
     assert len(files) == len(r["drafts"]) > 0
-    assert "긴급 휴무" in files[0].read_text(encoding="utf-8")
+    text = files[0].read_text(encoding="utf-8")
+    assert "긴급 결근" in text
+    assert "강민준" not in text  # 거래처로 가는 문서에 직원 이름을 쓰지 않는다
     assert TT._apply_cut("E01", "2026-12-19")["status"] == "duplicate"
 
 

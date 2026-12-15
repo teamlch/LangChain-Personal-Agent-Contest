@@ -101,7 +101,8 @@ def _apply_cut(staff_id: str, date: str) -> dict[str, Any]:
     for s in p["order_plan"]["by_supplier"]:
         cuts = ", ".join(f"{c['item']} {c['base_qty']:g}→{c['new_qty']:g}" for c in s["cuts"])
         memo = (
-            f"{p['date_text']} {p['staff_name']} 긴급 휴무로 빈 칸 → 놓칠 매출만큼 줄인 발주서 "
+            # 거래처로 가는 문서라 직원 이름·결근 사유는 쓰지 않는다
+            f"{p['date_text']} 직원 긴급 결근으로 일손 부족 → 놓칠 매출만큼 줄인 발주서 "
             f"(기능 1 추천 대비: {cuts}, 약 {s['saved_krw']:,}원 절약)"
         )
         r = submit_order_draft.invoke(
