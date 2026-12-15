@@ -5,6 +5,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { AgentText, ApiErrorAlert, OutcomeBadge } from "@/components/common";
+import { DeliverableGrid } from "@/components/deliverables";
 import { PageBody, PageHeader } from "@/components/page-header";
 import { ActionView, Tile } from "@/components/tiles";
 import { Badge } from "@/components/ui/badge";
@@ -39,6 +40,9 @@ export default function RunsPage() {
   const scenarios = useApi<{ scenarios: Scenario[] }>("/api/scenarios");
   const active = live.data?.runs.filter((r) => r.status !== "done") ?? [];
   const finished = live.data?.runs.filter((r) => r.status === "done").slice(0, 3) ?? [];
+  const made = (history.data?.runs ?? [])
+    .flatMap((r) => (r.deliverables ?? []).map((d) => ({ ...d, at: r.recorded_at })))
+    .slice(0, 6);
   const groups = FEATURE_ORDER.map((f) => ({
     feature: f,
     items: scenarios.data?.scenarios.filter((s) => s.feature === f) ?? [],
@@ -56,6 +60,16 @@ export default function RunsPage() {
             {active.map((r) => (
               <LiveRunCard key={r.id} run={r} onChange={live.reload} />
             ))}
+          </section>
+        )}
+
+        {made.length > 0 && (
+          <section className="flex flex-col gap-3">
+            <div>
+              <h2 className="text-sm font-medium">승인해서 만들어진 것</h2>
+              <p className="text-sm text-muted-foreground">눌러서 복사하면 거래처·직원에게 바로 보낼 수 있습니다.</p>
+            </div>
+            <DeliverableGrid items={made} />
           </section>
         )}
 
@@ -220,6 +234,12 @@ function HistoryRow({ record: r }: { record: RunRecord }) {
             </DialogTitle>
             <DialogDescription>{dateTime(r.recorded_at)}</DialogDescription>
           </DialogHeader>
+          {(r.deliverables?.length ?? 0) > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <div className="text-xs font-medium text-muted-foreground">승인해서 만들어진 것</div>
+              <DeliverableGrid items={r.deliverables ?? []} compact />
+            </div>
+          )}
           <AgentText text={r.final_answer} />
           {r.approvals.length > 0 && (
             <div className="flex flex-col gap-1">
@@ -365,7 +385,8 @@ function LiveRunCard({ run, onChange }: { run: LiveRun; onChange: () => void }) 
       )}
 
       {run.status === "done" && run.record && (
-        <CardContent>
+        <CardContent className="flex flex-col gap-3">
+          <DeliverableGrid items={run.record.deliverables ?? []} compact />
           <AgentText text={run.record.final_answer} />
           <ToolCallList calls={run.record.tool_calls} />
         </CardContent>

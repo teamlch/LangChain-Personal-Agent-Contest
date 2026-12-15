@@ -179,3 +179,40 @@ def test_demo_endpoint_sets_virtual_clock(client, monkeypatch):
     assert snap["mode"] == "demo" and snap["now"].startswith("2026-12-16T06:00")
     assert snap["upcoming"][0]["title"] == "아침 동네 일정 점검"
     assert client.delete("/api/autopilot/demo").json()["mode"] == "live"
+
+
+def test_waiting_approval_survives_restart(client, monkeypatch, tmp_path):
+    """승인 대기 중에 서버를 다시 켜도 같은 실행을 승인해 끝내고, 결과물이 남는다."""
+    script = _order_script()  # 재시작 전후 모델이 같은 대본을 이어 읽는다
+    agents = {}
+
+    def boot():
+        agents["a"] = build_agent(
+            api._profile(), model=ScriptedModel(messages=script), checkpointer=api._saver()
+        )
+
+    boot()
+    monkeypatch.setattr(api, "_agent", lambda: agents["a"])
+    run = client.post(
+        "/api/live-runs", json={"type": "sales_ordering.order_placed", "title": "발주 확인"}
+    ).json()
+    run = _wait(client, run["id"], {"waiting_approval", "error"})
+    assert run["status"] == "waiting_approval", run["error"]
+
+    # 재시작: 메모리를 비우고 파일에서 다시 읽는다
+    api._LIVE.clear()
+    api._SAVERS.clear()
+    boot()
+    assert api._restore_live() == 1
+    restored = client.get(f"/api/live-runs/{run['id']}").json()
+    assert restored["status"] == "waiting_approval" and restored["title"] == "발주 확인"
+    assert [p["name"] for p in restored["pending"]] == ["submit_order_draft"]
+
+    client.post(f"/api/live-runs/{run['id']}/decision", json={"approve": [True]})
+    done = _wait(client, run["id"], {"done", "error"})
+    assert done["status"] == "done", done["error"]
+    assert done["record"]["outcome"] == "acted"
+    assert [d["kind"] for d in done["record"]["deliverables"]] == ["order"]
+    # 끝난 실행은 대기 목록과 대화 상태에서 지운다
+    assert json.loads((tmp_path / "runs" / "pending_runs.json").read_text(encoding="utf-8")) == {}
+    assert not api._saver().storage

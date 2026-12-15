@@ -22,6 +22,7 @@ from typing import Any
 from langchain_core.messages import AIMessage
 from langgraph.types import Command
 
+from restaurant_agent.core import deliverable
 from restaurant_agent.core.agent import NO_ACTION_MARKER
 from restaurant_agent.core.events import Event
 from restaurant_agent.core.feature import Feature, Followup, discover_features
@@ -37,9 +38,17 @@ def reject(message: str = "사장님이 승인을 거절했습니다.") -> dict[
 
 
 class EventRun:
-    def __init__(self, agent, event: Event, features: Sequence[Feature] | None = None) -> None:
+    def __init__(
+        self,
+        agent,
+        event: Event,
+        features: Sequence[Feature] | None = None,
+        store_name: str = "",
+    ) -> None:
         self.agent = agent
         self.event = event
+        self.store_name = store_name  # 결과물 문장에 쓰는 가게 이름
+        self.deliverables: list[dict[str, Any]] = []
         self.features = list(features) if features is not None else discover_features()
         self.started_at = datetime.now(UTC)
         self._followups: list[Followup] = []
@@ -56,6 +65,53 @@ class EventRun:
         self.approvals: list[dict[str, Any]] = []
         self.pending: list[dict[str, Any]] = []
         self._result: dict[str, Any] | None = None
+
+    # ---- 서버를 다시 켜도 승인 대기를 이어 가기 위한 저장·복원 ----------------------------
+    # 대화 상태는 체크포인터(core/checkpoint.FileSaver)에, 여기서는 그 밖의 진행 상태만 남긴다.
+
+    def snapshot(self) -> dict[str, Any]:
+        calls = self.trace.calls
+        waiting = {
+            k: i for k, c in self.trace._waiting.items() for i, x in enumerate(calls) if x is c
+        }
+        return {
+            "event": self.event.model_dump(mode="json"),
+            "thread_id": self.thread_id,
+            "started_at": self.started_at.isoformat(),
+            "store_name": self.store_name,
+            "approvals": self.approvals,
+            "pending": self.pending,
+            "deliverables": self.deliverables,
+            "followups_pending": bool(self._followups),
+            "calls": calls,
+            "waiting": waiting,
+            "keep_full": sorted(self.trace.keep_full),
+        }
+
+    @classmethod
+    def restore(
+        cls, agent, data: dict[str, Any], features: Sequence[Feature] | None = None
+    ) -> EventRun:
+        """snapshot() 으로 남긴 실행을 같은 체크포인터를 쓰는 에이전트로 되살린다."""
+        run = cls(agent, Event.model_validate(data["event"]), features, data.get("store_name", ""))
+        run.thread_id = data["thread_id"]
+        run.config["configurable"]["thread_id"] = run.thread_id
+        run.started_at = datetime.fromisoformat(data["started_at"])
+        run.approvals = list(data.get("approvals", []))
+        run.deliverables = list(data.get("deliverables", []))
+        run.trace.calls = list(data.get("calls", []))
+        run.trace._waiting = {k: run.trace.calls[i] for k, i in data.get("waiting", {}).items()}
+        run.trace.keep_full = set(data.get("keep_full", []))
+        run._result = dict(agent.get_state(run.config).values)
+        if data.get("followups_pending"):
+            # 후속 조치(execute 함수)는 저장할 수 없어 다시 만든다. 그사이 처리됐으면 빈다.
+            run._followups_checked = False
+            run.pending = []
+            run._check_followups()
+        else:
+            run._followups_checked = True
+            run.pending = list(data.get("pending", []))
+        return run
 
     @property
     def done(self) -> bool:
@@ -75,14 +131,19 @@ class EventRun:
             agent = self.trace.waiting_agent()
             for r, d in zip(self.pending, decisions, strict=True):
                 self.trace.add_decision(r["name"], r.get("args", {}), agent, d)
+                if d["type"] != "reject":
+                    self.trace.keep_full.add(r["name"])
         self.pending = []
         if self._followups:
             followups, self._followups = self._followups, []
             for f, d in zip(followups, decisions, strict=True):
                 call = {"name": f.name, "agent": "followup", "args": f.args}
                 if d["type"] == "approve":
-                    f.execute()
+                    out = f.execute()
                     call |= {"status": "ok", "output": "사장님 승인 후 실행"}
+                    made = deliverable.build(f.name, f.args, out, self.store_name)
+                    if made:
+                        self.deliverables.append(made)
                 else:
                     call |= {"status": "rejected", "output": d.get("message", "")}
                 self.trace.calls.append(call)
@@ -116,6 +177,15 @@ class EventRun:
         messages = (self._result or {}).get("messages", [])
         # 추론 모델(gpt-6-luna 등)은 content 가 [reasoning, text] 블록 목록이라 .text 로 본문만 꺼낸다
         final = messages[-1].text if messages else ""
+        made = list(self.deliverables)
+        for c in self.trace.calls:
+            if "result" in c:
+                d = deliverable.build(
+                    c["name"], c.get("args", {}), c.pop("result"), self.store_name
+                )
+                if d:
+                    made.append(d)
+        self.deliverables = made
         tool_calls = self.trace.calls or [
             {"name": c["name"], "agent": "main", "args": c["args"]}
             for m in messages
@@ -137,4 +207,5 @@ class EventRun:
             headline="" if outcome in ("no_action", "duplicate") else from_text(final).headline(),
             tool_calls=tool_calls,
             approvals=self.approvals,
+            deliverables=made,
         )

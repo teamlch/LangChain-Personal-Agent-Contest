@@ -88,6 +88,12 @@ def test_order_correction_flow(tmp_path, monkeypatch, answer, outcome):
     if answer == "y":
         assert '"corrected"' in results["request_order_correction"].content
         assert len(drafts) == 1 and "수정 발주서" in drafts[0].read_text(encoding="utf-8")
+        # 승인 후 결과물: 거래처에 복사해 보낼 수정 발주 문장 + 발주서 원문
+        [made] = record.deliverables
+        assert made["kind"] == "order" and made["to"] == p["supplier"]
+        assert "고쳐 주세요" in made["text"] and "수정 발주서" in made["detail"]
+        assert all("result" not in c for c in record.tool_calls)  # 원문은 기록에 두 번 남기지 않음
     else:
+        assert record.deliverables == []
         assert results["request_order_correction"].status == "error"  # 거절 → 실행 안 됨
         assert drafts == []

@@ -89,8 +89,8 @@ def ask_approval(action_requests: list[dict[str, Any]], auto: str | None) -> lis
     return decisions
 
 
-def run_event(agent, event: Event, auto_approve: str | None) -> RunRecord:
-    run = EventRun(agent, event)
+def run_event(agent, event: Event, auto_approve: str | None, store_name: str = "") -> RunRecord:
+    run = EventRun(agent, event, store_name=store_name)
     pending = run.start()
     while pending:
         pending = run.resume(ask_approval(pending, auto_approve))
@@ -113,7 +113,7 @@ def cmd_replay(args: argparse.Namespace) -> None:
             record = RunRecord(event.id, event.type, "-", "duplicate", "중복 이벤트, 처리 생략")
         else:
             print(f"\n=== {event.type} ({event.id}) ===")
-            record = run_event(agent, event, args.auto_approve)
+            record = run_event(agent, event, args.auto_approve, profile.restaurant_name)
         if record.outcome in ("acted", "rejected"):
             show_notification(
                 from_text(record.final_answer),

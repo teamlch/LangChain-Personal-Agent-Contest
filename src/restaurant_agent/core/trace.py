@@ -74,6 +74,8 @@ class ToolTrace(BaseCallbackHandler):
         self._open: dict[UUID, tuple[dict[str, Any], float]] = {}
         # 승인 대기로 멈춘 호출. 재개하면 같은 도구가 같은 입력으로 다시 시작되므로 기존 항목을 이어 쓴다.
         self._waiting: dict[str, dict[str, Any]] = {}
+        # 사장님이 승인한 도구 이름. 이 도구의 결과는 자르지 않고 call["result"] 에 둔다 (결과물 만들기용)
+        self.keep_full: set[str] = set()
         self._lock = threading.Lock()
 
     # 부모 관계는 체인·모델 실행에서도 받아야 도구가 어느 task 아래인지 알 수 있다
@@ -158,6 +160,11 @@ class ToolTrace(BaseCallbackHandler):
         )
 
     def on_tool_end(self, output: Any, *, run_id: UUID, **kw: Any) -> None:
+        with self._lock:
+            opened = self._open.get(run_id)
+        if opened and opened[0]["name"] in self.keep_full:
+            content = getattr(output, "content", output)
+            opened[0]["result"] = content if isinstance(content, str | dict) else str(content)
         self._finish(run_id, "ok", _output_text(output))
 
     def on_tool_error(self, error: BaseException, *, run_id: UUID, **kw: Any) -> None:

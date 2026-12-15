@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from restaurant_agent.core.agent import build_agent
 from restaurant_agent.core.calendar import CalendarStore
+from restaurant_agent.core.checkpoint import FileSaver
 from restaurant_agent.core.config import PROJECT_ROOT, Settings
 from restaurant_agent.core.events import Event, load_events
 from restaurant_agent.core.feature import discover_features
@@ -34,6 +35,7 @@ from restaurant_agent.web.autopilot import Autopilot, Item, load_timeline
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    _restore_live()  # 서버를 끄기 전에 승인 대기였던 실행을 다시 띄운다
     # 서버가 켜져 있는 동안 자동 실행기가 백그라운드에서 돈다 (AUTOPILOT=off 면 끔)
     if os.getenv("AUTOPILOT", "on").lower() not in ("off", "0", "false"):
         _autopilot().start()
@@ -198,11 +200,51 @@ _LIVE: dict[str, LiveRun] = {}
 _LIVE_LOCK = threading.Lock()
 
 
+_SAVERS: dict[Path, FileSaver] = {}
+_PENDING_LOCK = threading.Lock()
+
+
+def _saver() -> FileSaver:
+    """대화 상태를 runs/checkpoints.pkl 에 남겨, 서버를 다시 켜도 승인 대기를 이어 간다."""
+    path = _settings().runs_dir / "checkpoints.pkl"
+    if path not in _SAVERS:
+        _SAVERS[path] = FileSaver(path)
+    return _SAVERS[path]
+
+
 def _agent():
     if "agent" not in _AGENT_CACHE:
         s = _settings()
-        _AGENT_CACHE["agent"] = build_agent(_profile(), model=s.model)
+        _AGENT_CACHE["agent"] = build_agent(_profile(), model=s.model, checkpointer=_saver())
     return _AGENT_CACHE["agent"]
+
+
+def _pending_path() -> Path:
+    return _settings().runs_dir / "pending_runs.json"
+
+
+def _restore_live() -> int:
+    """pending_runs.json 의 승인 대기 실행을 화면에 다시 올린다. 에이전트는 결정할 때 되살린다."""
+    path = _pending_path()
+    if not path.exists():
+        return 0
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return 0
+    with _LIVE_LOCK:
+        for item in saved.values():
+            if item["id"] in _LIVE:
+                continue
+            live = LiveRun(Event.model_validate(item["run"]["event"]), item.get("title", ""))
+            live.id, live.started_at = item["id"], item["started_at"]
+            live.status, live.pending, live._saved = (
+                "waiting_approval",
+                item["pending"],
+                item["run"],
+            )
+            _LIVE[live.id] = live
+    return len(saved)
 
 
 Status = Literal["running", "waiting_approval", "done", "error"]
@@ -219,6 +261,7 @@ class LiveRun:
         self.record: RunRecord | None = None
         self.error = ""
         self._run: EventRun | None = None
+        self._saved: dict[str, Any] | None = None  # 서버 재시작 뒤 되살릴 실행 (snapshot)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -246,19 +289,60 @@ class LiveRun:
             self.error = f"{type(exc).__name__}: {exc}"
             traceback.print_exc()
             self.status = "error"
+        finally:
+            self._persist()
+
+    def _persist(self) -> None:
+        """승인 대기면 pending_runs.json 에 남기고, 끝났으면 지우고 대화 상태도 정리한다."""
+        with _PENDING_LOCK:
+            path = _pending_path()
+            try:
+                saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+            except ValueError:
+                saved = {}
+            if self.status == "waiting_approval" and self._run is not None:
+                saved[self.id] = {
+                    "id": self.id,
+                    "title": self.title,
+                    "started_at": self.started_at,
+                    "pending": self.pending,
+                    "run": self._run.snapshot(),
+                }
+            elif self.status in ("done", "error"):
+                saved.pop(self.id, None)
+                if self._run is not None:
+                    _saver().delete_thread(self._run.thread_id)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(saved, ensure_ascii=False, default=str), encoding="utf-8")
 
     def start(self) -> None:
         def step():
-            self._run = EventRun(_agent(), self.event)
+            self._run = EventRun(_agent(), self.event, store_name=_profile().restaurant_name)
             return self._run.start()
 
         threading.Thread(target=self._work, args=(step,), daemon=True).start()
 
     def decide(self, decisions: list[dict[str, Any]]) -> None:
+        asked = self.pending
         self.status, self.pending = "running", []
-        threading.Thread(
-            target=self._work, args=(lambda: self._run.resume(decisions),), daemon=True
-        ).start()
+
+        def step():
+            if self._run is None and self._saved is not None:  # 서버 재시작 뒤 첫 결정
+                self._run = EventRun.restore(_agent(), self._saved)
+                self._saved = None
+                if not self._run.pending:  # 그사이 처리된 후속 조치 → 그대로 마무리
+                    return None
+                if _brief(self._run.pending) != _brief(asked):  # 바뀌었으면 다시 묻는다
+                    return self._run.pending
+            return self._run.resume(decisions)
+
+        threading.Thread(target=self._work, args=(step,), daemon=True).start()
+
+
+def _brief(requests: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    return [
+        (r["name"], json.dumps(r.get("args", {}), sort_keys=True, default=str)) for r in requests
+    ]
 
 
 class RunIn(BaseModel):
@@ -319,7 +403,7 @@ def _live(run_id: str) -> LiveRun:
     with _LIVE_LOCK:
         live = _LIVE.get(run_id)
     if not live:
-        raise HTTPException(404, "실행을 찾을 수 없음 (서버를 재시작하면 진행 중 실행은 사라짐)")
+        raise HTTPException(404, "실행을 찾을 수 없음")
     return live
 
 

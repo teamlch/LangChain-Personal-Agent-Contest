@@ -30,6 +30,8 @@ class RunRecord:
     recorded_at: str = field(default_factory=lambda: datetime.now().isoformat())
     # 화면용 이름 (데모 시나리오 제목 등). 없으면 화면이 이벤트 종류로 이름을 붙인다.
     title: str = ""
+    # 사장님 승인 후 실행된 행동이 만든 결과물 (core/deliverable.py 형식). 복사해서 보낼 문장 포함.
+    deliverables: list[dict[str, Any]] = field(default_factory=list)
 
 
 def write_record(runs_dir: Path, record: RunRecord) -> Path:

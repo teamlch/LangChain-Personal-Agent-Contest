@@ -14,3 +14,6 @@ os.environ["SEARCH_CACHE"] = "off"  # 테스트끼리 결과가 섞이지 않게
 os.environ["SEARCH_CACHE_DIR"] = tempfile.mkdtemp()
 os.environ["SEARCH_SNAPSHOT_DIR"] = tempfile.mkdtemp()
 os.environ["SEARCH_USAGE_LOG"] = os.path.join(tempfile.mkdtemp(), "search_usage.jsonl")
+# 승인 후 만든 발주서·근무표 공지가 실제 runs/ 폴더에 쌓이지 않게 (필요한 테스트는 따로 지정)
+os.environ["ORDER_DRAFTS_DIR"] = tempfile.mkdtemp()
+os.environ["SHIFT_SCHEDULER_STATE_DIR"] = tempfile.mkdtemp()

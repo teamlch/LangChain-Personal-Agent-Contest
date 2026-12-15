@@ -69,3 +69,6 @@ def test_weekly_schedule_flow(answer, expected, state_dir):
     assert [a["action"]["name"] for a in record.approvals] == ["publish_schedule"]
     published = state_dir / "published" / f"{week}.json"
     assert published.exists() == (answer == "y")
+    # 승인하면 직원 단톡방에 붙일 공지문이 결과물로 남는다
+    kinds = [d["kind"] for d in record.deliverables]
+    assert kinds == (["notice"] if answer == "y" else [])

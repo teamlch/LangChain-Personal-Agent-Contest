@@ -72,6 +72,19 @@ export type RunRecord = {
   recorded_at: string;
   /** 화면용 이름 (데모 시나리오 제목 등) */
   title?: string;
+  /** 사장님 승인 후 만들어진 결과물 */
+  deliverables?: Deliverable[];
+};
+
+/** 승인 후 실행된 행동이 만든 결과물: 복사해서 보낼 본문(text) + 원문(detail) */
+export type Deliverable = {
+  tool: string;
+  kind: "alert" | "order" | "notice" | string;
+  title: string;
+  to: string;
+  text: string;
+  detail?: string;
+  file?: string;
 };
 
 export type AgentEvent = {

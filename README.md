@@ -122,6 +122,11 @@ API 서버가 켜져 있으면 자동 실행기([`web/autopilot.py`](src/restaur
 - **빨리감기 데모**: 대시보드의 '빨리감기 데모'는 282브런치의 이틀(12/16~17)을 가상 시계로 흘려보냅니다
   (정기 일정 + [`data/examples/demo_timeline.jsonl`](data/examples/demo_timeline.jsonl) 의 바깥 일).
 - 대시보드에서 끄고 켤 수 있고(상태는 `runs/autopilot.json`), 서버 시작 때부터 끄려면 `.env` 에 `AUTOPILOT=off`.
+- **승인 후 결과물**: 승인해서 실행된 일은 실행 기록의 `deliverables` 에 '바로 보낼 수 있는 것'으로 남습니다
+  ([`core/deliverable.py`](src/restaurant_agent/core/deliverable.py)): 사장님 알림, 거래처에 보낼 발주 문자, 직원 단톡방 공지문.
+  아직 자동 발송 연동 전이라 화면(실행·승인)의 결과물 카드에서 복사해 보냅니다.
+- **재시작해도 승인 대기 유지**: 대화 상태는 `runs/checkpoints.pkl`, 승인 대기 목록은 `runs/pending_runs.json` 에 남아,
+  서버를 다시 켜도 같은 승인 요청을 이어서 처리합니다 (끝난 실행은 지움).
 
 테스트 (API 키 불필요):
 
