@@ -209,7 +209,7 @@ def correction_notification(args: dict[str, Any]) -> Notification:
             f"({_won(after_cost - before_cost)})",
         ]
     if unusual_old:
-        lines += ["", "원래 입력: " + "; ".join(unusual_old) + ". 0 을 더 입력했을 수 있습니다."]
+        lines += ["", "원래 입력: " + "; ".join(unusual_old) + ". 0을 더 입력했을 수 있습니다."]
     if unusual_new:
         lines += ["", "주의: 수정안 " + "; ".join(unusual_new) + ". 숫자를 다시 확인해 주세요."]
     if bad or not proposed:
@@ -252,7 +252,7 @@ def draft_notification(args: dict[str, Any]) -> Notification:
     if cost is not None:
         lines += ["", f"예상 금액: {_compact(round(cost))}원"]
     if unusual:
-        lines += ["", "주의: " + "; ".join(unusual) + ". 0 을 더 입력했을 수 있습니다."]
+        lines += ["", "주의: " + "; ".join(unusual) + ". 0을 더 입력했을 수 있습니다."]
     if args.get("memo"):
         lines += ["", f"메모: {args['memo']}"]
     lines += ["", "승인하면 발주서를 만듭니다 (거래처 전송 연동 전)."]
