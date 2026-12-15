@@ -119,6 +119,8 @@ export type Scenario = {
   expect: string;
   tags: string[];
   ready: boolean;
+  /** ready=false 일 때 이유 */
+  note?: string;
   event: { type: string; payload: Record<string, unknown> };
 };
 

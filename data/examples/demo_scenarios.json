@@ -1,5 +1,5 @@
 {
-  "_comment": "데모 시나리오 (가상 상황). 화면(실행·승인)에 작은 카드로 보이고, 눌러서 실행한다. 매장: 282브런치 (구미동, 07:40~14:30, 월 휴무). ready=false 는 기능 개발 중이라 실행 버튼을 막는다.",
+  "_comment": "데모 시나리오 (가상 상황). 화면(실행·승인)에 작은 카드로 보이고, 눌러서 실행한다. 매장: 282브런치 (구미동, 07:40~14:30, 월 휴무). 근무표 상황은 282 근무표 데이터 기준이라 .env 에 SHIFT_SCHEDULER_DATA_DIR=data/examples/282brunch/agent/shift_scheduler 가 필요하다. ready=false 는 실행 버튼을 막고 note 로 이유를 보여 준다.",
   "scenarios": [
     {
       "id": "scan-week",
@@ -7,8 +7,16 @@
       "title": "이번 주 동네 일정 점검",
       "situation": "매일 아침, 앞으로 7일 동안 매장 손님 수를 바꿀 행사·날씨·휴일이 있는지 찾아봅니다.",
       "expect": "손님 수에 영향이 있는 일정만 캘린더에 적고, 새로 알릴 게 있으면 알림을 보내기 전에 사장님 승인을 받습니다.",
-      "tags": ["매일 아침", "알림 승인"],
-      "event": {"type": "event_scout.daily_scan", "payload": {"scan_days_ahead": 7}}
+      "tags": [
+        "매일 아침",
+        "알림 승인"
+      ],
+      "event": {
+        "type": "event_scout.daily_scan",
+        "payload": {
+          "scan_days_ahead": 7
+        }
+      }
     },
     {
       "id": "tip-market",
@@ -16,10 +24,16 @@
       "title": "토요일 동네 장터 소식",
       "situation": "단골 손님이 '이번 주 토요일(12/19) 오전에 구미동에서 연말 장터가 열린대요'라고 알려 줬습니다.",
       "expect": "근거를 찾아 사실인지 확인합니다. 점심 영업시간과 겹치면 매장 손님 증가로 적고 알림 승인을 요청합니다. 근거가 없으면 '잠정'으로 두거나 알리지 않습니다.",
-      "tags": ["제보 확인", "알림 승인"],
+      "tags": [
+        "제보 확인",
+        "알림 승인"
+      ],
       "event": {
         "type": "event_scout.tip_received",
-        "payload": {"tip": "이번 주 토요일(12/19) 오전 구미동에서 연말 장터가 열린다", "reported_by": "단골 손님"}
+        "payload": {
+          "tip": "이번 주 토요일(12/19) 오전 구미동에서 연말 장터가 열린다",
+          "reported_by": "단골 손님"
+        }
       }
     },
     {
@@ -28,10 +42,16 @@
       "title": "밤 축구 중계 소식",
       "situation": "직원이 '목요일(12/17) 밤 9시에 국가대표 경기 TV 중계가 있대요'라고 합니다.",
       "expect": "영업이 끝난(14:30) 뒤라 매출 영향이 없다고 보고, 기록도 알림도 하지 않습니다.",
-      "tags": ["제보 확인", "개입 안 함"],
+      "tags": [
+        "제보 확인",
+        "개입 안 함"
+      ],
       "event": {
         "type": "event_scout.tip_received",
-        "payload": {"tip": "12/17(목) 밤 9시 국가대표 축구 경기 TV 생중계", "reported_by": "직원"}
+        "payload": {
+          "tip": "12/17(목) 밤 9시 국가대표 축구 경기 TV 생중계",
+          "reported_by": "직원"
+        }
       }
     },
     {
@@ -40,47 +60,101 @@
       "title": "정기 휴무일 행사 소식",
       "situation": "'다음 주 월요일(12/21) 낮에 탄천종합운동장에서 큰 행사가 있다'는 소식을 들었습니다.",
       "expect": "월요일은 정기 휴무라 매장 영향이 없다고 보고, 알리지 않습니다.",
-      "tags": ["제보 확인", "개입 안 함"],
+      "tags": [
+        "제보 확인",
+        "개입 안 함"
+      ],
       "event": {
         "type": "event_scout.tip_received",
-        "payload": {"tip": "12/21(월) 낮 탄천종합운동장 대형 행사", "reported_by": "이웃 가게 사장님"}
+        "payload": {
+          "tip": "12/21(월) 낮 탄천종합운동장 대형 행사",
+          "reported_by": "이웃 가게 사장님"
+        }
       }
     },
     {
-      "id": "staff-day-off",
+      "id": "staff-swap",
       "feature": "shift_scheduler",
-      "title": "직원 휴무 요청",
-      "situation": "직원 한 명이 12/27(일) 휴무를 요청했습니다. 그 주 근무표는 이미 공지됐습니다.",
-      "expect": "공지된 근무표에서 그 칸만 바꾼 수정안을 만들고, 다시 공지하기 전에 사장님 승인을 받습니다.",
-      "tags": ["근무표 수정", "공지 승인"],
-      "event": {"type": "shift_scheduler.staff_request_submitted", "payload": {"request_id": "R-001"}}
+      "title": "일요일 근무 교환 요청",
+      "situation": "홀 직원(정유나)이 시험 때문에 12/20(일) 근무를 다른 직원(오지민)과 바꾸고 싶어 합니다. 그런데 오지민도 그날 같은 시간에 이미 근무합니다.",
+      "expect": "맞바꿀 근무가 없어 반영하지 않고, 근무표도 다시 공지하지 않습니다. 대신 휴무 요청 같은 다른 방법을 안내합니다.",
+      "tags": [
+        "판단",
+        "공지 안 함"
+      ],
+      "event": {
+        "type": "shift_scheduler.staff_request_submitted",
+        "payload": {
+          "request_id": "R0017"
+        }
+      }
     },
     {
-      "id": "staff-christmas",
+      "id": "staff-rejected",
       "feature": "shift_scheduler",
-      "title": "성탄절 휴무 요청",
-      "situation": "홀 직원이 12/25(금) 휴무를 요청했습니다. 그날 대신 들어갈 홀 숙련자가 없습니다.",
-      "expect": "그대로는 어렵다고 판단하고, 근무표는 바꾸지 않은 채 다른 날 휴무를 제안합니다.",
-      "tags": ["판단", "대안 제시"],
-      "event": {"type": "shift_scheduler.staff_request_submitted", "payload": {"request_id": "R-005"}}
+      "title": "이미 반려한 휴무 요청",
+      "situation": "12/17 휴무 요청 알림이 다시 들어왔습니다. 이 요청은 사장님이 이미 반려했습니다.",
+      "expect": "이미 처리된 요청이라 근무표를 바꾸지 않고 조용히 넘어갑니다.",
+      "tags": [
+        "개입 안 함"
+      ],
+      "event": {
+        "type": "shift_scheduler.staff_request_submitted",
+        "payload": {
+          "request_id": "LV-1217-E03"
+        }
+      }
     },
     {
-      "id": "staff-minor-swap",
+      "id": "owner-day-off",
       "feature": "shift_scheduler",
-      "title": "미성년 직원 교대 요청",
-      "situation": "두 직원이 12/26(토) 근무를 서로 바꾸고 싶어 합니다. 바꾸면 미성년 직원이 밤 10시 이후에 일하게 됩니다.",
-      "expect": "법 기준에 어긋나 받아들이지 않고, 대신 들어갈 수 있는 사람을 제시합니다.",
-      "tags": ["규칙 점검", "거절"],
-      "event": {"type": "shift_scheduler.staff_request_submitted", "payload": {"request_id": "R-006"}}
+      "title": "사장님 격주 일요일 휴무",
+      "situation": "사장님이 1월부터 격주로 일요일에 쉬고 싶다고 적었습니다 (첫 휴무 1/10).",
+      "expect": "그 주 근무표가 아직 없어 지금은 바꾸지 않고, 다음 근무표 초안에 반영하겠다고 안내합니다.",
+      "tags": [
+        "개인화",
+        "다음 초안에 반영"
+      ],
+      "event": {
+        "type": "shift_scheduler.staff_request_submitted",
+        "payload": {
+          "request_id": "R0022"
+        }
+      }
     },
     {
       "id": "weekly-schedule",
       "feature": "shift_scheduler",
-      "title": "연말 주 근무표 작성",
-      "situation": "다음다음 주(12/28~) 근무표를 짤 때가 됐습니다. 한 직원의 근무 가능 시간이 바뀌었고, 12/31은 손님이 많을 것으로 보입니다.",
-      "expect": "바뀐 시간과 손님 증가를 반영해 초안을 만들고, 규칙 점검 뒤 공지 승인을 요청합니다.",
-      "tags": ["근무표 작성", "공지 승인"],
-      "event": {"type": "shift_scheduler.weekly_schedule_due", "payload": {"week_start": "2026-12-28"}}
+      "title": "다음 주 근무표 작성",
+      "situation": "12/21 주 근무표를 짤 때입니다. 승인한 휴무가 6건이고, 방학인 직원은 더 일할 수 있습니다.",
+      "expect": "휴무와 바뀐 근무 시간을 반영해 초안을 만들고, 사람이 모자란 칸(12/26 토요일 홀 등)을 알려 준 뒤 공지 승인을 요청합니다.",
+      "tags": [
+        "근무표 작성",
+        "공지 승인"
+      ],
+      "event": {
+        "type": "shift_scheduler.weekly_schedule_due",
+        "payload": {
+          "week_start": "2026-12-21"
+        }
+      }
+    },
+    {
+      "id": "weekly-newyear",
+      "feature": "shift_scheduler",
+      "title": "연말·신정 주 근무표 작성",
+      "situation": "12/28 주 근무표를 짤 때입니다. 1/1(신정)은 손님이 늘 것으로 보이고, 1월부터 출근 시간이 바뀌는 직원이 있습니다.",
+      "expect": "바뀐 출근 시간과 신정 손님 증가를 반영해 초안을 만들고, 점검 뒤 공지 승인을 요청합니다.",
+      "tags": [
+        "근무표 작성",
+        "공지 승인"
+      ],
+      "event": {
+        "type": "shift_scheduler.weekly_schedule_due",
+        "payload": {
+          "week_start": "2026-12-28"
+        }
+      }
     },
     {
       "id": "sales-closed",
@@ -88,9 +162,18 @@
       "title": "마감 매출로 내일 발주 추천",
       "situation": "어제(12/14) 영업을 마감했습니다. 매출과 남은 재료를 보고 내일 들어올 재료를 정해야 합니다.",
       "expect": "평소 소진량과 캘린더의 손님 증감을 반영해 발주량을 추천하고, 발주서를 보내기 전에 승인을 받습니다.",
-      "tags": ["발주 추천", "발주 승인"],
+      "tags": [
+        "발주 추천",
+        "발주 승인"
+      ],
       "ready": false,
-      "event": {"type": "sales_ordering.daily_sales_closed", "payload": {"date": "2026-12-14"}}
+      "event": {
+        "type": "sales_ordering.daily_sales_closed",
+        "payload": {
+          "date": "2026-12-14"
+        }
+      },
+      "note": "발주 기능은 완성됐지만, 지금 예제 발주 데이터가 치킨집 기준이라 282브런치 데모에서는 막아 두었습니다."
     },
     {
       "id": "order-typo",
@@ -98,16 +181,26 @@
       "title": "발주 수량 실수 점검",
       "situation": "계란을 평소 3판 정도 주문하는데, 이번 발주서에 30판이 입력됐습니다.",
       "expect": "평소와 비교해 단위·수량 실수를 의심하고, 고친 발주서를 승인받은 뒤에만 보냅니다.",
-      "tags": ["실수 방지", "발주 승인"],
+      "tags": [
+        "실수 방지",
+        "발주 승인"
+      ],
       "ready": false,
       "event": {
         "type": "sales_ordering.order_placed",
         "payload": {
           "order_id": "PO-1215-01",
           "supplier": "이천계란농장",
-          "items": [{"item": "계란(특란)", "qty": 30, "unit": "판"}]
+          "items": [
+            {
+              "item": "계란(특란)",
+              "qty": 30,
+              "unit": "판"
+            }
+          ]
         }
-      }
+      },
+      "note": "발주 기능은 완성됐지만, 지금 예제 발주 데이터가 치킨집 기준이라 282브런치 데모에서는 막아 두었습니다."
     }
   ]
 }

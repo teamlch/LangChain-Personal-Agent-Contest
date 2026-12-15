@@ -140,3 +140,14 @@ def test_live_run_keeps_title(client, monkeypatch):
     client.post(f"/api/live-runs/{run['id']}/decision", json={"approve": [False]})
     run = _wait(client, run["id"], {"done", "error"})
     assert client.get("/api/runs").json()["runs"][0]["title"] == "발주 점검"
+
+
+def test_shift_scenarios_use_282_requests(client):
+    """근무표 데모 상황은 282 근무표 데이터(.env.example 의 SHIFT_SCHEDULER_DATA_DIR)에 있는 요청을 쓴다."""
+    requests = (EXAMPLES / "282brunch" / "agent" / "shift_scheduler" / "requests.jsonl").read_text(
+        encoding="utf-8"
+    )
+    for s in client.get("/api/scenarios").json()["scenarios"]:
+        rid = s["event"]["payload"].get("request_id")
+        if s["feature"] == "shift_scheduler" and rid:
+            assert f'"request_id": "{rid}"' in requests, rid

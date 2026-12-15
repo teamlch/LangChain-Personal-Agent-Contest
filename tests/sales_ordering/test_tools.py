@@ -28,7 +28,7 @@ TARGET = date(2026, 12, 16)  # 예제 마감일(12-15) 다음날
 
 @pytest.fixture
 def profile():
-    return OwnerProfile.load(EXAMPLES / "owner_profile.json")
+    return OwnerProfile.load(EXAMPLES / "owner_profile_chicken.json")
 
 
 def _line(rec, item):

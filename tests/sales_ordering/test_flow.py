@@ -38,7 +38,7 @@ def _call(name, args, call_id):
 @pytest.mark.parametrize(("answer", "outcome"), [("y", "acted"), ("n", "rejected")])
 def test_order_correction_flow(tmp_path, monkeypatch, answer, outcome):
     monkeypatch.setenv("ORDER_DRAFTS_DIR", str(tmp_path))
-    profile = OwnerProfile.load(EXAMPLES / "owner_profile.json")
+    profile = OwnerProfile.load(EXAMPLES / "owner_profile_chicken.json")
     event = load_events(EXAMPLES / "sales_ordering" / "events.jsonl")[1]  # 닭 400마리
     p = event.payload
     proposed = [

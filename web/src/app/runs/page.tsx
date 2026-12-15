@@ -182,7 +182,7 @@ function ScenarioTile({ scenario: s, busy, onStarted }: { scenario: Scenario; bu
             </div>
           )}
           <DialogFooter>
-            {!s.ready && <span className="mr-auto self-center text-xs text-muted-foreground">이 기능은 아직 만드는 중이라 실행할 수 없습니다.</span>}
+            {!s.ready && <span className="mr-auto self-center text-xs text-muted-foreground">{s.note || "이 기능은 아직 만드는 중이라 실행할 수 없습니다."}</span>}
             <Button onClick={start} disabled={!s.ready || starting || busy}>
               {starting ? <Loader2 className="animate-spin" /> : <Play />}
               {busy ? "다른 실행이 진행 중" : "이 상황으로 실행"}
