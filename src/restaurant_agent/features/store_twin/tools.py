@@ -78,7 +78,7 @@ def assess_absence_impact(
     - call: 일용직 호출 비용 < 호출로 지킬 이익 → request_on_call_staff 로 호출 승인을 요청.
       발주는 그대로. order_plan 은 호출이 안 될 때 쓰는 대안으로만 보고
     - cut_order: 호출이 어렵거나 손해 → apply_absence_order_cut 으로 줄인 발주서 승인을 요청
-    slots: 칸별 손님·인원 변화·놓칠 비율 표. lost_sales_range_krw: [잘 버팀, 보통] 손실 범위.
+    slots: 칸별 손님·인원 변화·놓칠 비율 표. lost_sales_range_krw: [작은 쪽, 큰 쪽] 손실 범위 (보통·잘 버팀 중).
     order_plan.by_supplier: 거래처·납품일별 줄일 품목(base_qty → new_qty), 주문 마감(order_by), 절약액.
     """
     try:

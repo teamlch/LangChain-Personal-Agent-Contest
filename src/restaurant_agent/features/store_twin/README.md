@@ -45,7 +45,7 @@
 ## 개인화 (프로필 → 판단)
 | 프로필 | 효과 |
 |---|---|
-| `risk_tolerance`·`goal` 에 "품절" (기본 282 프로필) | 발주는 '잘 버팀'(손실 하한) 기준으로 **적게** 줄인다 |
+| `risk_tolerance`·`goal` 에 "품절" (기본 282 프로필) | 발주는 손실이 작은 쪽(보통은 '잘 버팀') 기준으로 **적게** 줄인다 |
 | `preferences.on_call_staff: "안 부름"` ([예시](../../../../data/examples/282brunch/agent/store_twin/owner_profile_no_call.json)) | 호출을 고려하지 않고 발주 줄이기 |
 | `safety_stock_pct`·`max_waste_pct` | 기능 1과 같은 규칙(`sales_ordering.prompts.ordering_policy`)으로 추천 계산 |
 
@@ -70,7 +70,7 @@ uv run pytest tests/store_twin
 ```
 
 ## 알려진 한계
-- 손님 수는 4주 평균, 처리량은 과거 상위값이라 **추정**이다. 그래서 손실을 범위(잘 버팀~보통)로 보여 준다.
+- 손님 수는 4주 평균, 처리량은 과거 상위값이라 **추정**이다. 그래서 손실을 범위(작은 쪽~큰 쪽)로 보여 준다. 같은 날 두 번째 결근은 이번 결근으로 늘어난 몫만 세므로, 첫 결근에서 덜 잃은 '잘 버팀'이 오히려 클 수 있어 순서를 가정하지 않는다.
 - 직원 숙련도(senior/junior)는 처리량에 아직 반영하지 않는다 (모두 1명으로 셈).
 - 후속 조치(followups)는 core 가 프로필을 넘겨주지 않아 `.env` 의 `OWNER_PROFILE_PATH` 프로필을 읽는다.
   `--profile` 로 바꾼 프로필은 서브에이전트 프롬프트에만 반영된다 → 개인화 비교는 `OWNER_PROFILE_PATH` 를 바꿔서 돌릴 것.
