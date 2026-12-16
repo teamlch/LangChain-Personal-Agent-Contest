@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -25,6 +26,8 @@ FEATURE_OF_TOOL = {
     "submit_order_draft": "sales_ordering",
     "request_order_correction": "sales_ordering",
     "publish_schedule": "shift_scheduler",
+    "request_on_call_staff": "store_twin",
+    "apply_absence_order_cut": "store_twin",
 }
 IMPACT_NOTICE_PCT = 10  # 이 이상 손님 수가 바뀌는 일정만 '미리 알아 둘 일'로
 HEADS_UP_DAYS = 3
@@ -118,9 +121,33 @@ def describe_request(req: dict[str, Any], draft_lookup: DraftLookup | None = Non
             out["detail"] = f"이유: {_first_line(reasons[0], 80)}{more}"
     elif name == "publish_schedule":
         out.update(_describe_schedule(args, draft_lookup))
+    elif name in ("request_on_call_staff", "apply_absence_order_cut"):
+        out.update(_describe_absence(name, args, str(req.get("description") or "")))
     else:
         out["sentence"] = _first_line(req.get("description")) or name
     return out
+
+
+_WON = re.compile(r"약 ([\d,]+)원")
+
+
+def _describe_absence(name: str, args: dict[str, Any], desc: str) -> dict[str, str]:
+    """매장 트윈(긴급 결근) 승인: 설명 첫 문장(누가·언제·손실 범위)을 한 문장으로, 돈은 따로."""
+    call = name == "request_on_call_staff"
+    verb = "일용직 부르기" if call else "결근 날 발주 줄이기"
+    head, _, rest = desc.partition("). ")
+    if not rest:  # 모델이 직접 부른 승인 요청 (설명이 기본 문구)
+        who = f"{_md(args.get('date'))} 결근" if args.get("date") else "긴급 결근"
+        return {"sentence": f"{verb}: {who}", "detail": ""}
+    money = _WON.findall(rest)
+    amount = _won(money[0].replace(",", "")) if money else ""
+    detail = re.sub(r"\s*\(?약 [\d,]+원( 절약)?\)?", "", rest).strip()
+    return {
+        "sentence": f"{verb}: {head})",
+        "detail": _first_line(detail, 120),
+        "cost": amount if call else "",
+        "protect": "" if call else amount,
+    }
 
 
 def _describe_schedule(args: dict[str, Any], draft_lookup: DraftLookup | None) -> dict[str, str]:

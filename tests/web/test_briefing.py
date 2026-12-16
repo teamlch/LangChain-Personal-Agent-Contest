@@ -115,3 +115,32 @@ def test_full_briefing_counts_and_text():
     assert b["heads_up"][0]["sentence"] == "12/19(토) 연말 장터 — 손님 20% 늘 것 같아요. 재료·인원 넉넉히."
     assert "1. 알림 받기: 토요일 장터" in b["text"]
     assert "→ 비서 화면에서 '승인'만 누르시면 돼요." in b["text"]
+
+
+def test_store_twin_call_and_cut_show_money():
+    call = describe_request(
+        {
+            "name": "request_on_call_staff",
+            "args": {"staff_id": "E01", "date": "2026-12-19"},
+            "description": "12/19(토) 강민준 빈 칸: 예상 매출 손실 40,000원~240,000원 (하루 예상 1,200,000원). "
+            "피크 주방이 3→2명이라 손실이 커요. 일용직 호출 요청을 보낼까요? (약 72,000원)",
+        }
+    )
+    assert call["feature"] == "store_twin"
+    assert call["sentence"].startswith("일용직 부르기: 12/19(토) 강민준 빈 칸: 예상 매출 손실")
+    assert call["cost"] == "7.2만원" and "보낼까요?" in call["detail"]
+
+    cut = describe_request(
+        {
+            "name": "apply_absence_order_cut",
+            "args": {"staff_id": "E01", "date": "2026-12-19"},
+            "description": "12/19(토) 강민준 빈 칸: 예상 매출 손실 10,000원~30,000원 (하루 예상 1,200,000원). "
+            "호출 불가. 양상추 1kg 줄이기 진행할까요? (약 25,890원 절약)",
+        }
+    )
+    assert cut["sentence"].startswith("결근 날 발주 줄이기: ") and cut["protect"] == "2.6만원"
+    assert cut["detail"] == "호출 불가. 양상추 1kg 줄이기 진행할까요?"
+    assert call["detail"] == "피크 주방이 3→2명이라 손실이 커요. 일용직 호출 요청을 보낼까요?"
+
+    bare = describe_request({"name": "request_on_call_staff", "args": {"date": "2026-12-19"}})
+    assert bare["sentence"] == "일용직 부르기: 12/19(토) 결근"

@@ -16,6 +16,7 @@ const FEATURE_ICON: Record<string, React.ReactNode> = {
   event_scout: <CalendarClock />,
   shift_scheduler: <Users />,
   sales_ordering: <ShoppingBasket />,
+  store_twin: <Users />,
 };
 
 /**
@@ -114,6 +115,7 @@ function AskRow({ ask, onDone }: { ask: Briefing["asks"][number]; onDone: () => 
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="font-medium leading-snug">{l.sentence}</span>
               {l.cost && <Badge variant="outline">쓰는 돈 {l.cost}</Badge>}
+              {l.protect && <Badge variant="outline">아끼는 돈 {l.protect}</Badge>}
             </div>
             {l.detail && <span className="text-sm text-muted-foreground">{l.detail}</span>}
           </div>

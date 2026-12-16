@@ -96,6 +96,7 @@ export type BriefingLine = {
   detail: string;
   /** 쓰는 돈 (예: "7.2만원"), 없으면 "" */
   cost: string;
+  /** 아끼는 돈 (예: 발주 줄이기 절약액), 없으면 "" */
   protect: string;
 };
 
