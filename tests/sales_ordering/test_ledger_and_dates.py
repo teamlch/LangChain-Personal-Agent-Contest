@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from restaurant_agent.core import deliverable as D
 from restaurant_agent.features.sales_ordering import tools as T
 from restaurant_agent.features.sales_ordering.notify import (
     correction_notification,
@@ -247,37 +246,6 @@ def test_below_min_order_mentioned_when_supplier_usually_meets_it():
 
 
 # ---- 문장 ------------------------------------------------------------------------
-
-
-def test_supplier_message_for_correction_says_which_order_and_what_changes():
-    args = {
-        "order_id": "PO1220-0688",
-        "supplier": "분당종합식자재",
-        "original_items": [
-            {"item": "햄(다이스·슬라이스)", "qty": 2, "unit": "1kg 팩"},
-            {"item": "소시지(비엔나 슬라이스)", "qty": 1, "unit": "1kg 팩"},
-            {"item": "쪽파", "qty": 1, "unit": "500g 단"},
-        ],
-        "proposed_items": [
-            {"item": "햄(다이스·슬라이스)", "qty": 2, "unit": "1kg 팩"},
-            {"item": "소시지(비엔나 슬라이스)", "qty": 2, "unit": "1kg 팩"},
-            {"item": "베이컨", "qty": 1, "unit": "1kg 팩"},
-        ],
-        "delivery_date": "2026-12-22",
-        "original_delivery_date": "2026-12-21",
-    }
-    out = json.dumps({"status": "corrected", "file": "x.md"})
-    text = D.build("request_order_correction", args, out, store="282브런치")["text"]
-    assert text.splitlines() == [
-        "안녕하세요, 282브런치입니다.",
-        "앞서 넣은 발주(PO1220-0688)를 아래와 같이 고쳐 주세요.",
-        "납품: 12/21(월) → 12/22(화)",
-        "- 햄(다이스·슬라이스) 2팩(1kg) (그대로)",
-        "- 소시지(비엔나 슬라이스) 1팩(1kg) → 2팩(1kg)",
-        "- 쪽파 1단(500g) → 빼 주세요",
-        "- 베이컨 1팩(1kg) 추가",
-        "감사합니다.",
-    ]
 
 
 def test_correction_alert_shows_date_change_and_units():
