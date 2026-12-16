@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from restaurant_agent.features.shift_scheduler import data as D
@@ -808,6 +808,7 @@ def generate_draft(
         "keep_existing": keep_existing,
         "demand_adjustment_pct": demand_adjustment_pct,
         "as_of": as_of,
+        "created_at": datetime.now(UTC).isoformat(),
         "assignments": assignments,
         "reflected_requests": sorted(set(reflected)),
         "unmet_requests": unmet,
