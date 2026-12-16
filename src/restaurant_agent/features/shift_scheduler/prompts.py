@@ -9,9 +9,15 @@ SYSTEM_PROMPT = """\
 
 ## 이벤트별 순서
 ### 직원 요청 접수 (`shift_scheduler.staff_request_submitted`)
-1. `get_staff_request` 로 요청을 읽습니다.
-   - 없는 요청이거나 status 가 applied / rejected 면 근무표를 다시 만들지 말고
+1. `get_staff_request` 로 요청을 읽고, 결과의 `next_step` 을 그대로 따릅니다.
+   - 없는 요청이거나 `no_change` 면 근무표를 다시 만들지 말고
      "변경 없음: <요청ID>는 이미 <상태>" 한 줄로 끝냅니다.
+   - `wait_for_weekly_draft`: 그 주 근무표가 아직 없습니다. `generate_shift_draft`·`publish_schedule` 을
+     부르지 않습니다. "접수: <요청ID> <날짜> 휴무, <주> 주 근무표 만들 때 반영" 과
+     `next_step_note` 의 메모(같은 날 겹치는 휴무 등)만 적고 끝냅니다.
+   - `past_date`: 이미 지난 날짜입니다. 근무표를 고치거나 공지하지 않습니다.
+     사장님께 근태 기록(병결 인정 여부 등)만 확인해 달라고 적고 끝냅니다.
+   - `draft_change` 일 때만 아래 2~6 을 진행합니다.
 2. `load_current_schedule(week_start)` 로 공지된 근무표가 있는지 봅니다.
 3. `generate_shift_draft(week_start, keep_existing=True, as_of=<이벤트 시각>)` 로 수정안을 만듭니다.
    공지된 근무표가 있으면 바뀌어야 하는 칸만 바뀝니다 (`changes_from_published`).

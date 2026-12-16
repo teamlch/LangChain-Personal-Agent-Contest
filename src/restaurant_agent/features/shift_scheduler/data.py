@@ -347,6 +347,16 @@ def list_drafts() -> list[dict[str, Any]]:
     return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(folder.glob("*.json"))]
 
 
+def load_holds() -> dict[str, dict[str, Any]]:
+    """주(week_start) → '지금은 공지하지 않음'으로 정한 시각·이유. 후속 공지 요청을 막는 데 쓴다."""
+    path = state_dir() / "holds.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def save_holds(holds: dict[str, dict[str, Any]]) -> None:
+    _write_json(state_dir() / "holds.json", holds)
+
+
 def load_urgent_log() -> dict[str, dict[str, Any]]:
     """긴급 휴무 처리 기록 (직원|날짜 → 처리 결과). 같은 긴급 휴무를 두 번 처리하지 않으려고 쓴다."""
     path = state_dir() / "urgent_absences.json"
