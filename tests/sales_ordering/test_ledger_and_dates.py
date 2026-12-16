@@ -461,3 +461,17 @@ def test_usage_adjustment_lowers_daily_close_recommendation():
     T.record_usage_adjustment("other", "2026-12-18", {}, "")
     T.reset_order_ledger()
     assert bread(T.recommend_order.invoke(args))["recommended_qty"] == usual["recommended_qty"]
+
+
+def test_usage_adjustment_cannot_create_stock_out_of_thin_air():
+    """덜 쓰는 양은 그날 쓸 양까지만 친다 (100봉을 덜 쓴다고 해도 그날 쓸 양만큼만 재고가 남는다)."""
+    item, day = "우유식빵(샌드위치용)", T._d("2026-12-17")
+
+    def stock_at_delivery():
+        out = T.recommend_order.invoke({"target_date": "2026-12-19", "max_waste_pct": 4})
+        return next(x for x in out["lines"] if x["item"] == item)["stock_at_delivery"]
+
+    T.record_usage_adjustment("k", day, {item: 100}, "단체 예약 취소")
+    big = stock_at_delivery()
+    T.record_usage_adjustment("k", day, {item: T._day_need(item, day, T._daily_usage())["qty"]}, "")
+    assert big == stock_at_delivery()

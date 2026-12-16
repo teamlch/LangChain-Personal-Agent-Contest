@@ -820,6 +820,7 @@ def _stock_at_delivery(
     usage: dict[date, dict[str, float]],
     orders: list[dict[str, Any]],
     exclude_order_id: str | None = None,
+    less: dict[date, float] | None = None,
 ) -> float:
     """납품일 예상 재고 = 마감 재고 − 납품 전날까지 소진 + 이미 넣어 둔 발주(납품일 당일 도착분까지).
 
@@ -838,7 +839,10 @@ def _stock_at_delivery(
     for k in range(1, (target - as_of).days):
         day = as_of + timedelta(days=k)
         on_hand += arrivals[day]
-        on_hand = max(0.0, on_hand - _day_need(item, day, usage)["qty"])
+        used = _day_need(item, day, usage)["qty"]
+        if less and day in less:  # 그날 덜 쓰는 양 (소진 보정). 재고가 바닥이면 아낄 것도 없다
+            used = max(0.0, used - less[day])
+        on_hand = max(0.0, on_hand - used)
     return on_hand + arrivals[target]
 
 
@@ -922,6 +926,11 @@ def build_recommendation(
     adjustments = _usage_adjustments() if usage_adjustments else {}
     rows = []
     for info in items.values():
+        less_before = {
+            day: sum(q for q, _ in adj)
+            for (day, name), adj in adjustments.items()
+            if name == info.item and as_of < day < target
+        }
         at_delivery = _stock_at_delivery(
             info.item,
             target,
@@ -931,6 +940,18 @@ def build_recommendation(
             orders_by_item.get(info.item, []),
             exclude_order_id,
         )
+        at_usual = at_delivery
+        if less_before:
+            at_delivery = _stock_at_delivery(
+                info.item,
+                target,
+                as_of,
+                stock,
+                usage,
+                orders_by_item.get(info.item, []),
+                exclude_order_id,
+                less_before,
+            )
         if info.delivery_days and target.weekday() not in info.delivery_days:
             days = ",".join(WEEKDAYS[w] for w in sorted(info.delivery_days))
             rows.append(
@@ -954,18 +975,17 @@ def build_recommendation(
         fc = _daily_forecasts(info.item, target, cover, usage)
         need = sum(f["qty"] for f in fc) * factor
         adjust_notes = []
-        need_usual, at_usual = need, at_delivery
+        need_usual = need
         if adjustments:
-            # 납품 전에 덜 쓰면 납품일 재고가 늘고, 발주가 책임지는 기간에 덜 쓰면 필요량이 준다
+            # 납품 전에 덜 쓰면 납품일 재고가 늘고(위 _stock_at_delivery), 발주가 책임지는 기간에
+            # 덜 쓰면 필요량이 준다. 그날 예측보다 많이 빼지 않는다.
             for k in range(1, (target - as_of).days + cover):
                 day = as_of + timedelta(days=k)
                 for less, reason in adjustments.get((day, info.item), []):
                     less = min(less, _day_need(info.item, day, usage)["qty"] * factor)
                     if less <= 0:
                         continue
-                    if day < target:
-                        at_delivery += less
-                    else:
+                    if day >= target:
                         need = max(0.0, need - less)
                     adjust_notes.append(
                         f"{_md(day)} {reason or '사용량 감소'} → 덜 쓸 양 {_amt(less, info.unit)} 반영"
