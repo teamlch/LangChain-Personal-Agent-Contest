@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import statistics
+from datetime import date
 from typing import Any
 
 from restaurant_agent.core.notify import Notification
@@ -14,9 +15,11 @@ from restaurant_agent.core.wording import pack_parts as _pack_parts
 from restaurant_agent.core.wording import with_unit as _with_unit
 from restaurant_agent.features.sales_ordering.tools import (
     _clean,
+    _entered_price,
     _items,
     _orders_by_item,
     _try_num,
+    same_unit,
 )
 
 MAX_CHANGE_KEYWORDS = 2
@@ -76,6 +79,32 @@ def _qu(value: Any, unit: str) -> str:
     return _with_unit(str(value) if n is None else _compact(n), unit)
 
 
+WEEKDAYS = "월화수목금토일"
+
+
+def _day(value: Any) -> str:
+    """'2026-12-19' → '12/19(토)'. 못 읽으면 그대로."""
+    try:
+        d = date.fromisoformat(str(value).strip()[:10])
+    except ValueError:
+        return str(value)
+    return f"{d.month}/{d.day}({WEEKDAYS[d.weekday()]})"
+
+
+def _short_day(value: Any) -> str:
+    """키워드용: '2026-12-19' → '12/19'."""
+    try:
+        d = date.fromisoformat(str(value).strip()[:10])
+    except ValueError:
+        return str(value)
+    return f"{d.month}/{d.day}"
+
+
+def _ratio(r: float) -> str:
+    """배수: 100배 미만은 소수 한 자리 (11.4배), 그 이상은 억·조로 줄인다."""
+    return _plain(round(r, 1)) if r < 100 else _compact(round(r))
+
+
 def _won(x: float) -> str:
     return ("+" if x > 0 else "-" if x < 0 else "") + _compact(abs(x)) + "원"
 
@@ -97,7 +126,7 @@ def _unusual(items: list[dict[str, Any]]) -> list[str]:
             unit = _unit(name, it.get("unit"))
             out.append(
                 f"{_josa(f'{name} {_qu(qty, unit)}', '는')} 평소 {_qu(typical, unit)}의 "
-                f"{_compact(round(qty / typical))}배"
+                f"{_ratio(qty / typical)}배"
             )
     return out
 
@@ -117,7 +146,9 @@ def _cost(items: list[dict[str, Any]]) -> float | None:
         qty = _try_num(it.get("qty"))
         if info is None or qty is None:
             return None
-        total += qty * info.unit_price
+        if it.get("unit") and not same_unit(it["unit"], info.unit):
+            return None  # 단위가 다르면 (4kg 를 4박스로 치는 식) 금액을 셀 수 없다
+        total += qty * _entered_price(it, info)
     return total
 
 
@@ -151,6 +182,18 @@ def _change_keyword(c: dict[str, Any]) -> str:
     return f"{name} {_qty(c['from'])}→{_qu(c['to'], unit)}"
 
 
+def _change_line(c: dict[str, Any]) -> str:
+    """상세용: '계란(특란): 160판(30구) → 11판(30구)', '쪽파: 1단(500g) → 빼기', '베이컨: 1팩(1kg) 추가'."""
+    name, unit = c["item"], c["unit"]
+    if c["from"] is None:
+        return f"{name}: {c['raw_from']} → {_qu(c['to'] or 0, unit)}"
+    if not c["from"]:
+        return f"{name}: {_qu(c['to'], unit)} 추가"
+    if not c["to"]:
+        return f"{name}: {_qu(c['from'], unit)} → 빼기"
+    return f"{name}: {_qu(c['from'], unit)} → {_qu(c['to'], unit)}"
+
+
 def _risk(reasons: list[str], changes: list[dict[str, Any]]) -> str | None:
     text = " ".join(reasons)
     if "폐기" in text:
@@ -159,6 +202,8 @@ def _risk(reasons: list[str], changes: list[dict[str, Any]]) -> str | None:
         return "품절 위험"
     if "누락" in text or "빠" in text:
         return "품목 누락"
+    if "등록된 품목이 아닙니다" in text:
+        return "품목명 수정"  # 오타 품목을 등록된 품목으로 바꾸는 수정 (수량이 줄어든 게 아님)
     if any((c["from"] or 0) > (c["to"] or 0) for c in changes):
         return "과다 발주"
     if changes:
@@ -177,7 +222,13 @@ def correction_notification(args: dict[str, Any]) -> Notification:
     unusual_new = _unusual(proposed)  # 수정안 자체가 이상하면 승인 전에 꼭 봐야 한다
     unusual_old = _unusual(original)  # 원래 입력이 이상한 건 이 수정 요청의 이유
 
+    new_day = str(args.get("delivery_date") or "")
+    old_day = str(args.get("original_delivery_date") or "") or new_day
+    moved = bool(new_day) and old_day[:10] != new_day[:10]
+
     keywords = [supplier] if supplier else []
+    if moved:
+        keywords.append(f"납품 {_short_day(old_day)}→{_short_day(new_day)}")
     keywords += [_change_keyword(c) for c in changes[:MAX_CHANGE_KEYWORDS]]
     if len(changes) > MAX_CHANGE_KEYWORDS:
         keywords[-1] += f" 외 {len(changes) - MAX_CHANGE_KEYWORDS}건"
@@ -191,15 +242,14 @@ def correction_notification(args: dict[str, Any]) -> Notification:
         keywords.append(_won(after_cost - before_cost))
 
     head = [f"발주번호 {args.get('order_id', '-')}", supplier]
-    if args.get("delivery_date"):
-        head.append(f"납품 {args['delivery_date']}")
+    if new_day:
+        head.append(f"납품 {_day(new_day)}")
     lines = [" · ".join(h for h in head if h), "", "바꿀 내용"]
-    for c in changes:
-        start = c["raw_from"] if c["from"] is None else _qty(c["from"] or 0)
-        note = " (추가)" if c["from"] == 0 else (" (빼기)" if not c["to"] else "")
-        lines.append(f"  - {c['item']}: {start} → {_qu(c['to'] or 0, c['unit'])}{note}")
+    if moved:
+        lines.append(f"  - 납품일: {_day(old_day)} → {_day(new_day)}")
+    lines += [f"  - {_change_line(c)}" for c in changes]
     if not changes:
-        lines.append("  - (수량 변화 없음)")
+        lines.append("  - 수량은 그대로" if moved else "  - (수량 변화 없음)")
     if reasons:
         lines += ["", "이유"] + [f"  - {r}" for r in reasons]
     if before_cost is not None and after_cost is not None:
@@ -235,15 +285,15 @@ def draft_notification(args: dict[str, Any]) -> Notification:
         keywords.append("수량 확인 필요")
     if items:
         first = _short(str(items[0].get("item", "")))
-        keywords.append(first + (f" 외 {len(items) - 1}개" if len(items) > 1 else ""))
+        keywords.append(first + (f" 외 {len(items) - 1}품목" if len(items) > 1 else ""))
     cost = _cost(items)
     if cost is not None:
         keywords.append(_compact(cost) + "원")
     if args.get("delivery_date"):
-        keywords.append(f"납품 {args['delivery_date']}")
+        keywords.append(f"납품 {_short_day(args['delivery_date'])}")
 
     lines = [
-        supplier + (f" · 납품 {args['delivery_date']}" if args.get("delivery_date") else ""),
+        supplier + (f" · 납품 {_day(args['delivery_date'])}" if args.get("delivery_date") else ""),
         "",
     ]
     for it in items:
@@ -253,8 +303,10 @@ def draft_notification(args: dict[str, Any]) -> Notification:
         lines += ["", f"예상 금액: {_compact(round(cost))}원"]
     if unusual:
         lines += ["", "주의: " + "; ".join(unusual) + ". 0을 더 입력했을 수 있습니다."]
+    if args.get("note_to_owner"):
+        lines += ["", f"참고: {args['note_to_owner']}"]
     if args.get("memo"):
-        lines += ["", f"메모: {args['memo']}"]
+        lines += ["", f"거래처에 전할 말: {args['memo']}"]
     lines += ["", "승인하면 발주서를 만듭니다 (거래처 전송 연동 전)."]
     return Notification("발주서 확정", keywords, "\n".join(lines))
 
