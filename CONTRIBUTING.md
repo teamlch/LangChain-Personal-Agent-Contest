@@ -91,10 +91,39 @@ CLI·화면의 승인 흐름과 실행 기록은 그대로 따라옵니다. 예:
 - 연결은 메인 오케스트레이터가 task 로 서브에이전트들을 차례로 부르는 방식으로 합니다.
   필요하면 병합 후 `chore/core-*` 에서 오케스트레이터 프롬프트를 다듬습니다.
 
+## 품질 게이트 (checkpoints / lint / program-gate)
+
+팀이 같이 지키는 세 축입니다. 에이전트·사람도 동일합니다.
+
+### Checkpoints
+
+검증 가능한 단위마다 증거를 남깁니다. “컴파일됐다”만으로는 끝내지 않습니다.
+
+- 도구·흐름 변경 → `tests/<기능>/` 테스트, 또는 `runs/` 재생 결과
+- 승인·공지 경로 → 승인 interrupt / deliverable 종류까지 단언
+- 다음 사람이 같은 명령으로 재현할 수 있어야 함
+
+### Lint
+
+```bash
+./scripts/lint.sh          # Python: ruff check
+./scripts/lint.sh --web    # web/ 를 건드렸으면 eslint + tsc 추가
+```
+
+### Program-gate
+
+머지·제출 전 한 번에 돌립니다.
+
+```bash
+./scripts/program_gate.sh       # lint + pytest
+./scripts/program_gate.sh --full  # + web lint/tsc/build (화면 작업·제출 직전)
+```
+
+CI 도 이 스크립트와 같은 검사를 돌립니다. 게이트를 건너뛰지 말고 고칩니다.
+
 ## PR 체크리스트
 
-- [ ] `uv run pytest` 통과
-- [ ] `uv run ruff check .` 통과
+- [ ] `./scripts/program_gate.sh` 통과 (web 변경 시 `--full`)
 - [ ] 자기 기능 폴더 밖을 건드렸다면 이유를 PR 설명에 적음
 - [ ] API 키, 실제 매장 데이터는 커밋하지 않음 (`.env`, `data/private/` 는 무시됨)
 
