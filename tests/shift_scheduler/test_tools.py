@@ -490,3 +490,47 @@ def test_urgent_draft_followup_asks_publish_for_changed_people_only(brunch, stat
     assert f.args["draft_id"] == out["draft_id"]
     assert "정유나, 윤서연에게만" in f.description
     assert f.execute()["status"] == "published"
+
+
+# ---- 직원 요청: 지금 공지하지 않을 때 (실제 실행 오경보 xs-01·xs-02·xs-04·ss282-004) ------------
+
+EVAL_SHIFT = D.PROJECT_ROOT / "data" / "examples" / "282brunch" / "eval" / "shift"
+
+
+@pytest.mark.parametrize(
+    ("data_dir", "request_id", "step"),
+    [
+        (EVAL_SHIFT, "X-S1b", "wait_for_weekly_draft"),  # 12/21 주 근무표 없음
+        (EVAL_SHIFT, "X-S2", "wait_for_weekly_draft"),
+        (EVAL_SHIFT, "X-S3", "no_change"),  # 취소된 요청
+        (EVAL_SHIFT, "X-S4", "past_date"),  # 12/15 휴무를 12/16에 신청
+        (BRUNCH, "R0022", "wait_for_weekly_draft"),  # 1/4 주 근무표 없음
+        (BRUNCH, "R0017", "draft_change"),  # 공지된 12/14 주
+    ],
+)
+def test_request_next_step(monkeypatch, data_dir, request_id, step):
+    monkeypatch.setenv("SHIFT_SCHEDULER_DATA_DIR", str(data_dir))
+    r = T.get_staff_request.invoke({"request_id": request_id})
+    assert r["next_step"] == step, r["next_step_note"]
+
+
+def test_same_day_day_off_is_noted(monkeypatch):
+    monkeypatch.setenv("SHIFT_SCHEDULER_DATA_DIR", str(EVAL_SHIFT))
+    r = T.get_staff_request.invoke({"request_id": "X-S1b"})
+    assert "X-S1a" in r["next_step_note"]
+
+
+def test_held_week_is_not_asked_to_publish(monkeypatch, state_dir):
+    """모델이 안내를 어기고 초안을 만들어도, 이번 실행에서 보류한 주는 공지 승인을 다시 묻지 않는다."""
+    from datetime import UTC, datetime
+
+    monkeypatch.setenv("SHIFT_SCHEDULER_DATA_DIR", str(EVAL_SHIFT))
+    since = datetime.now(UTC)
+    T.get_staff_request.invoke({"request_id": "X-S2"})
+    E.generate_draft("2026-12-21", True, 0.0, "2026-12-15T22:05:00+09:00")
+    assert T.pending_publish(since) == []
+    # 다음 실행(주간 근무표 작성)에서는 공지 승인을 묻는다
+    later = datetime.now(UTC)
+    E.generate_draft("2026-12-21", True, 0.0, "2026-12-17T10:00:00+09:00")
+    [f] = T.pending_publish(later)
+    assert f.name == "publish_schedule"
