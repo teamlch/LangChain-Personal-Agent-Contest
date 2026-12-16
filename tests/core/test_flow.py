@@ -133,3 +133,24 @@ def test_followup_asks_approval_after_agent_finishes(profile, order_event):
         last = run.record().tool_calls[-1]
         assert (last["name"], last["agent"]) == ("send_owner_alert", "followup")
         assert last["status"] == ("ok" if expected_sent else "rejected")
+
+
+def test_followup_skipped_when_owner_already_rejected_same_tool(profile, order_event):
+    """실행 중 사장님이 거절한 도구는 끝난 뒤 후속 조치로 다시 묻지 않는다. 다른 도구는 그대로 묻는다."""
+    from restaurant_agent.core.feature import Feature, Followup
+    from restaurant_agent.core.runner import EventRun, reject
+
+    def followups(since):
+        return [
+            Followup("publish_schedule", {"draft_id": "D-1"}, "공지", lambda: None),
+            Followup("send_owner_alert", {"title": "t"}, "알림", lambda: None),
+        ]
+
+    feature = Feature("fake", "가짜", [], lambda p: "", followups=followups)
+    model = ScriptedModel(messages=iter([AIMessage(content="끝")]))
+    run = EventRun(build_agent(profile, model=model, features=[]), order_event, features=[feature])
+    run.approvals = [
+        {"action": {"name": "publish_schedule", "args": {"draft_id": "D-1"}}, "decision": reject()}
+    ]
+    pending = run._check_followups()
+    assert [p["name"] for p in pending] == ["send_owner_alert"]
