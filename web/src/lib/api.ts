@@ -110,7 +110,12 @@ export type Briefing = {
   heads_up: { date: string; title: string; impact_pct: number; sentence: string }[];
   /** 카톡 한 통으로 붙여 넣을 본문 */
   text: string;
+  /** 비서가 기억하는 사장님 말 (최근 5개) */
+  remembered?: OwnerNote[];
 };
+
+/** 사장님이 거절하며 직접 한 말. 다음 판단부터 모든 기능이 따른다. */
+export type OwnerNote = { id: string; at: string; about: string; text: string };
 
 export type AgentEvent = {
   id: string;
