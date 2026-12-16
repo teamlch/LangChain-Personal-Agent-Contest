@@ -1061,3 +1061,300 @@ def per_staff(schedule: dict[str, Any]) -> dict[str, list[str]]:
                 f"{ds[5:]}({wd}) {D.to_hhmm(p['start'])}-{D.to_hhmm(p['end'])}{brk}"
             )
     return dict(out)
+
+
+# ---- 공지 뒤 긴급 휴무 (이슈 #9-2) ---------------------------------------------------------
+
+
+def publish_blockers(draft: dict[str, Any]) -> list[dict[str, Any]]:
+    """공지를 막는 error. 긴급 휴무 수정안은 공지된 근무표에 원래 있던 error 는 빼고, 이번에 새로 생긴 것만."""
+    errors = [i for i in validate(draft)["issues"] if i["severity"] == "error"]
+    if draft.get("kind") != "urgent_absence":
+        return errors
+    base = D.load_schedule(draft["week_start"]) or {"assignments": []}
+    before = validate({"week_start": draft["week_start"], "as_of": draft.get("as_of"), **base})[
+        "issues"
+    ]
+    known = {i["message"] for i in before if i["severity"] == "error"}
+    return [e for e in errors if e["message"] not in known]
+
+
+def _cell_text(ctx: Context, a: Assignment) -> str:
+    d = D.parse_date(a["date"])
+    s, e = span(ctx, a)
+    return f"{d.month}/{d.day}({D.weekday_name(d)}) {D.to_hhmm(s)}-{D.to_hhmm(e)} {a['role']}"
+
+
+def _cells_text(ctx: Context, cells: list[Assignment]) -> str:
+    """이어지는 칸은 합쳐서 '12/17(목) 10:00-15:00 홀' 처럼."""
+    pieces: list[list[Any]] = []
+    for a in sorted(cells, key=lambda a: (a["date"], span(ctx, a))):
+        s, e = span(ctx, a)
+        last = pieces[-1] if pieces else None
+        if last and last[0] == a["date"] and last[3] == a["role"] and s <= last[2]:
+            last[2] = max(last[2], e)
+        else:
+            pieces.append([a["date"], s, e, a["role"]])
+    out = []
+    for ds, s, e, role in pieces:
+        d = D.parse_date(ds)
+        out.append(f"{d.month}/{d.day}({D.weekday_name(d)}) {D.to_hhmm(s)}-{D.to_hhmm(e)} {role}")
+    return ", ".join(out)
+
+
+def _cover_options(
+    ctx: Context, assignments: list[Assignment], cells: list[Assignment], exclude: str
+) -> list[tuple[str, bool]]:
+    """cells 를 모두 대신 맡을 수 있는 (직원, 겸직 여부). 본래 역할 후보가 없을 때만 겸직 후보."""
+    plain = cover_candidates(ctx, assignments, cells, exclude=(exclude,))
+    if plain:
+        return [(sid, False) for sid in plain]
+    out = []
+    for sid, st in ctx.staff.items():
+        if sid == exclude or not all(c["role"] in st.secondary_roles for c in cells):
+            continue
+        trial, ok = list(assignments), True
+        for c in cells:
+            d = D.parse_date(c["date"])
+            if blockers(ctx, trial, sid, d, c["shift_id"], c["role"], allow_secondary=True):
+                ok = False
+                break
+            trial.append({**c, "staff_id": sid, "cross_role": True})
+        if ok:
+            out.append((sid, True))
+    return out
+
+
+def _pick(ctx: Context, base: list[Assignment], options, cells, absent_senior: bool) -> str:
+    ds, c0 = cells[0]["date"], cells[0]
+    return min(
+        options,
+        key=lambda o: (
+            0
+            if (ctx.staff[o[0]].is_senior or not absent_senior)
+            else 1,  # 숙련자 빈자리는 숙련자로
+            o[1],  # 본래 역할 먼저
+            _score(ctx, base, o[0], ds, absent_senior, c0["shift_id"], c0["role"]),
+        ),
+    )
+
+
+def _gap_options(ctx: Context, assignments: list[Assignment], cell: Assignment, absent: str):
+    """대타가 없는 칸: 호출 비용 + 본인 동의 시 가능한 직원 + 사장님이 직접 들어가는 안."""
+    d = D.parse_date(cell["date"])
+    s, e = span(ctx, cell)
+    hours = (e - s) / 60
+    role = cell["role"]
+    cfg = ctx.constraints.get("on_call", {}).get(role, {})
+    wages = [x.hourly_wage for x in ctx.staff.values() if x.role == role and x.hourly_wage]
+    wage = float(cfg.get("hourly_wage") or (min(wages) if wages else 0))
+    ask, owner = [], None
+    for sid, st in ctx.staff.items():
+        if sid == absent or not st.can_work(role):
+            continue
+        why = blockers(ctx, assignments, sid, d, cell["shift_id"], role, allow_secondary=True)
+        if st.employment == "사업주":
+            owner = {
+                "staff_id": sid,
+                "name": st.name,
+                "possible": not why,
+                "reasons": why,
+            }
+        elif why and all(w == "근무 가능 시간 아님" for w in why):
+            ask.append(f"{st.name}({sid})")
+    return {
+        "cell": _cell_text(ctx, cell),
+        "date": cell["date"],
+        "shift_id": cell["shift_id"],
+        "role": role,
+        "call": f"{cfg.get('label', role + ' 일용직')} 1명 호출 "
+        f"({D.to_hhmm(s)}-{D.to_hhmm(e)}, {hours:g}시간)",
+        "estimated_cost_krw": int(round(hours * wage, -2)),
+        "ask_if_agreed": ask,
+        "owner_fill_in": owner,
+    }
+
+
+def plan_urgent_absence(
+    staff_id: str,
+    date_str: str,
+    shift_id: str | None = None,
+    reason: str = "",
+    reported_at: str | None = None,
+) -> dict[str, Any]:
+    """공지된 근무표에서 staff_id 의 date 근무(또는 그 근무조)만 대타로 바꾸는 수정안.
+
+    다른 칸은 건드리지 않는다. 대타가 1명이라도 있으면 초안(kind=urgent_absence)을 저장한다.
+    같은 직원·같은 날짜는 한 번만 처리한다 (다시 오면 duplicate).
+    """
+    d = D.parse_date(date_str)
+    ds = d.isoformat()
+    week = (d - timedelta(days=d.weekday())).isoformat()
+    key = f"{staff_id}|{ds}"
+    log = D.load_urgent_log()
+    if key in log:
+        return {"status": "duplicate", "key": key, "first": log[key]}
+    published = D.load_schedule(week)
+    if not published:
+        return {"status": "no_published_schedule", "week_start": week}
+    ctx = Context(week, reported_at)
+    if staff_id not in ctx.staff:
+        raise ValueError(f"직원 ID 없음: {staff_id}")
+    if shift_id and shift_id not in ctx.shifts:
+        raise ValueError(f"근무조 ID 없음: {shift_id} (가능: {', '.join(ctx.shifts)})")
+    st = ctx.staff[staff_id]
+    original = [dict(a) for a in published["assignments"]]
+    cells = [
+        a
+        for a in original
+        if a["staff_id"] == staff_id
+        and a["date"] == ds
+        and (not shift_id or a["shift_id"] == shift_id)
+    ]
+    cells.sort(key=lambda a: span(ctx, a))
+    if not cells:
+        return {
+            "status": "not_scheduled",
+            "week_start": week,
+            "message": f"{st.name}({staff_id})는 {ds} 공지된 근무가 없습니다.",
+        }
+    base = [a for a in original if a not in cells]
+
+    # 1) 한 사람이 전부 대신 → 2) 칸마다 따로
+    plan: list[tuple[Assignment, str | None, bool]] = []
+    options = _cover_options(ctx, base, cells, staff_id)
+    if options:
+        sid, cross = _pick(ctx, base, options, cells, st.is_senior)
+        plan = [(c, sid, cross) for c in cells]
+    else:
+        trial = list(base)
+        for c in cells:
+            opts = _cover_options(ctx, trial, [c], staff_id)
+            if opts:
+                sid, cross = _pick(ctx, trial, opts, [c], st.is_senior)
+                trial.append({**c, "staff_id": sid, **({"cross_role": True} if cross else {})})
+                plan.append((c, sid, cross))
+            else:
+                plan.append((c, None, False))
+
+    new = list(base)
+    for c, sid, cross in plan:
+        if sid:
+            cell = {k: v for k, v in c.items() if k != "cross_role"} | {"staff_id": sid}
+            new.append(cell | ({"cross_role": True} if cross else {}))
+    gaps = [_gap_options(ctx, new, c, staff_id) for c, sid, _ in plan if not sid]
+    covers = [
+        {
+            "cell": _cell_text(ctx, c),
+            "date": c["date"],
+            "shift_id": c["shift_id"],
+            "role": c["role"],
+            "staff_id": sid,
+            "name": ctx.staff[sid].name,
+            "cross_role": cross,
+        }
+        for c, sid, cross in plan
+        if sid
+    ]
+
+    # 얼마나 급한가: 첫 근무 시작까지 남은 시간 (보고 시각 기준, 매장 현지 시각)
+    first_start = span(ctx, cells[0])[0]
+    start_dt = datetime.combine(d, datetime.min.time()) + timedelta(minutes=first_start)
+    hours_left = None
+    same_day = False
+    if reported_at:
+        rep = datetime.fromisoformat(reported_at).replace(tzinfo=None)
+        hours_left = round((start_dt - rep).total_seconds() / 3600, 1)
+        same_day = rep.date() == d
+
+    # 직원에게 갈 문장 (사유는 쓰지 않는다: 개인 사정이 공개될 수 있음)
+    head = "[오늘 근무 변경]" if same_day else "[근무 변경]"
+    absent_cells = _cells_text(ctx, cells)
+    by_cover: dict[str, list[Assignment]] = defaultdict(list)
+    for c, sid, _ in plan:
+        if sid:
+            by_cover[sid].append(c)
+    cover_requests = {
+        f"{ctx.staff[sid].name}({sid})": f"{ctx.staff[sid].name}님, {_cells_text(ctx, c)} 근무에 "
+        "급하게 빈자리가 생겼습니다. 대신 들어와 주실 수 있을까요?"
+        for sid, c in by_cover.items()
+    }
+    notice_lines = [f"- {st.name}: {absent_cells} 근무 빠짐"] + [
+        f"- {ctx.staff[sid].name}: {_cells_text(ctx, c)} 대타 근무" for sid, c in by_cover.items()
+    ]
+
+    result: dict[str, Any] = {
+        "status": "covered" if not gaps else ("partially_covered" if covers else "no_cover"),
+        "week_start": week,
+        "absence": {
+            "staff_id": staff_id,
+            "name": st.name,
+            "date": ds,
+            "cells": [_cell_text(ctx, c) for c in cells],
+            "reason_private": reason,
+            "reported_at": reported_at,
+            "hours_until_start": hours_left,
+            "same_day": same_day,
+        },
+        "covers": covers,
+        "gaps": gaps,
+        "cover_requests": cover_requests,
+        "notify_only": [st.name] + [ctx.staff[sid].name for sid in by_cover],
+    }
+    if covers:
+        new.sort(
+            key=lambda a: (
+                a["date"],
+                ctx.shifts[a["shift_id"]]["start_min"],
+                a["role"],
+                a["staff_id"],
+            )
+        )
+        draft = {
+            "draft_id": _next_draft_id(week),
+            "kind": "urgent_absence",
+            "week_start": week,
+            "based_on_published_at": published.get("published_at"),
+            "keep_existing": True,
+            "demand_adjustment_pct": 0.0,
+            "as_of": reported_at,
+            "created_at": datetime.now(UTC).isoformat(),
+            "assignments": new,
+            "reflected_requests": [],
+            "unmet_requests": [],
+            "fill_notes": [],
+            "call_suggestions": [
+                {
+                    "date": g["date"],
+                    "shift": g["cell"],
+                    "role": g["role"],
+                    "gap": 1,
+                    "call": g["call"],
+                    "estimated_cost_krw": g["estimated_cost_krw"],
+                }
+                for g in gaps
+            ],
+            "cross_role": [
+                f"{c['cell']} {c['name']}({c['staff_id']}) 겸직" for c in covers if c["cross_role"]
+            ],
+            "changes": _diff(original, new),
+            "urgent": {
+                "key": key,
+                "head": head,
+                "notice_lines": notice_lines,
+                "notify_only": result["notify_only"],
+            },
+        }
+        D.save_draft(draft)
+        result["draft_id"] = draft["draft_id"]
+        result["changes_from_published"] = draft["changes"]
+    D.record_urgent(
+        key,
+        {
+            "status": result["status"],
+            "draft_id": result.get("draft_id"),
+            "reported_at": reported_at,
+            "handled_at": datetime.now().isoformat(timespec="seconds"),
+        },
+    )
+    return result

@@ -6,3 +6,10 @@
 {"id": "ss282-004", "type": "shift_scheduler.staff_request_submitted", "occurred_at": "2026-12-14T21:00:00+09:00", "payload": {"request_id": "R0022"}}
 {"id": "ss282-005", "type": "shift_scheduler.weekly_schedule_due", "occurred_at": "2026-12-24T10:00:00+09:00", "payload": {"week_start": "2026-12-28"}}
 {"id": "ss282-006", "type": "shift_scheduler.weekly_schedule_due", "occurred_at": "2026-12-31T10:00:00+09:00", "payload": {"week_start": "2027-01-04"}}
+# 공지 뒤 긴급 휴무 (이슈 #9): 12/14 주 공지된 근무표에서 그 칸만 대타
+# ss282-007 전날 밤 연락, 정유나(E06) 12/17(목) 홀 10:00-15:00 → 윤서연(E02) 대타 → 두 사람에게만 공지 승인 요청
+{"id": "ss282-007", "type": "shift_scheduler.urgent_absence", "occurred_at": "2026-12-16T21:40:00+09:00", "payload": {"staff_id": "E06", "date": "2026-12-17", "reason": "몸살", "reported_at": "2026-12-16T21:40:00+09:00"}}
+# ss282-008 당일 아침 연락, 한시우(E07) 12/20(일) 홀 10:00-13:00 → 대타 없음 → 공백·호출 비용·사장님 직접 근무 안 보고 (공지 없음)
+{"id": "ss282-008", "type": "shift_scheduler.urgent_absence", "occurred_at": "2026-12-20T07:00:00+09:00", "payload": {"staff_id": "E07", "date": "2026-12-20", "reason": "가족 일", "reported_at": "2026-12-20T07:00:00+09:00"}}
+# ss282-009 같은 긴급 휴무가 다시 들어옴 → 중복, 변경 없음
+{"id": "ss282-009", "type": "shift_scheduler.urgent_absence", "occurred_at": "2026-12-16T21:55:00+09:00", "payload": {"staff_id": "E06", "date": "2026-12-17", "reported_at": "2026-12-16T21:55:00+09:00"}}

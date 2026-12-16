@@ -112,3 +112,69 @@ def test_followup_asks_publish_when_model_stops_at_draft(answer, expected, state
     last = record.tool_calls[-1]
     assert (last["name"], last["agent"]) == ("publish_schedule", "followup")
     assert [d["kind"] for d in record.deliverables] == (["notice"] if answer == "y" else [])
+
+
+# ---- 이슈 #9: 주간 작성 → 공지 승인 → 긴급 휴무 → 그 칸만 바뀐 공지 승인 ----------------------
+
+BRUNCH = EXAMPLES / "282brunch" / "agent" / "shift_scheduler"
+
+
+def test_weekly_publish_then_urgent_absence_changes_only_that_cell(state_dir, monkeypatch):
+    from restaurant_agent.core.events import Event
+    from restaurant_agent.features.shift_scheduler import data as D
+
+    monkeypatch.setenv("SHIFT_SCHEDULER_DATA_DIR", str(BRUNCH))
+    profile = OwnerProfile.load(EXAMPLES / "owner_profile.json")
+    weekly = next(e for e in load_events(BRUNCH / "events.jsonl") if e.id == "ss282-003")
+    week = weekly.payload["week_start"]
+
+    # 1) 주간 근무표 작성 → 공지 승인
+    model = ScriptedModel(messages=_script(week, weekly.occurred_at.isoformat()))
+    record = run_event(build_agent(profile, model=model, features=[FEATURE]), weekly, "y")
+    assert record.outcome == "acted"
+    before = D.load_schedule(week)["assignments"]
+
+    # 2) 공지 뒤 긴급 휴무: 응우옌 티 마이(E09) 12/23 오픈조 → 그 칸만 대타
+    urgent = Event(
+        id="ss-urgent-test",
+        type="shift_scheduler.urgent_absence",
+        occurred_at="2026-12-22T20:00:00+09:00",
+        payload={"staff_id": "E09", "date": "2026-12-23", "reason": "병원 진료"},
+    )
+    args = {
+        "staff_id": "E09",
+        "date": "2026-12-23",
+        "reason": "병원 진료",
+        "reported_at": "2026-12-22T20:00:00+09:00",
+    }
+    model = ScriptedModel(
+        messages=iter(
+            [
+                _call(
+                    "task", {"description": "긴급 휴무", "subagent_type": "shift_scheduler"}, "u1"
+                ),
+                _call("handle_urgent_absence", args, "u2"),
+                _call("publish_schedule", {"draft_id": f"D-{week}-02"}, "u3"),
+                AIMessage(content="대타 공지 승인됨"),
+                AIMessage(content="[근무 변경] 12/23 오픈조 E09 → 대타"),
+            ]
+        )
+    )
+    record = run_event(build_agent(profile, model=model, features=[FEATURE]), urgent, "y")
+    assert record.outcome == "acted"
+    assert [a["action"]["name"] for a in record.approvals] == ["publish_schedule"]
+
+    after = D.load_schedule(week)["assignments"]
+
+    def key(a):
+        return (a["date"], a["shift_id"], a["role"], a["staff_id"])
+
+    removed = {key(a) for a in before} - {key(a) for a in after}
+    added = {key(a) for a in after} - {key(a) for a in before}
+    assert removed and all(k[0] == "2026-12-23" and k[3] == "E09" for k in removed)
+    assert {(k[0], k[1], k[2]) for k in added} == {(k[0], k[1], k[2]) for k in removed}
+
+    [notice] = [d for d in record.deliverables if d["kind"] == "notice"]
+    lines = [x for x in notice["text"].splitlines() if x.startswith("- ")]
+    assert len(lines) == 2  # 빠진 사람 + 대타에게만
+    assert "병원" not in notice["text"]  # 결근 사유는 공지에 쓰지 않는다
