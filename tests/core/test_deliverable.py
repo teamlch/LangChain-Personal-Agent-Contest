@@ -47,3 +47,15 @@ def test_order_text_for_supplier(tmp_path):
 def test_failed_action_makes_nothing():
     assert D.build("publish_schedule", {"draft_id": "x"}, {"status": "blocked"}) is None
     assert D.build("submit_order_draft", {"items": []}, "Error: 품목 없음") is None
+
+
+def test_urgent_notice_goes_only_to_changed_staff():
+    out = {
+        "status": "published",
+        "week_start": "2026-12-14",
+        "notice_to": ["정유나", "윤서연"],
+        "notice": "[근무 변경]\n- 정유나: 빠짐\n- 윤서연: 대타",
+    }
+    d = D.build("publish_schedule", {"draft_id": "U-1"}, out)
+    assert d["kind"] == "notice" and d["title"] == "긴급 근무 변경 공지"
+    assert d["to"] == "정유나, 윤서연" and d["text"].startswith("[근무 변경]")

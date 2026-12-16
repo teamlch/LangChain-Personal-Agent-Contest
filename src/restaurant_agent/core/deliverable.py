@@ -87,10 +87,15 @@ def build(name: str, args: dict[str, Any], output: Any, store: str = "") -> dict
         }
     if "notice" in result:  # 근무표 공지
         week = result.get("week_start", "")
+        only = [str(n) for n in result.get("notice_to") or []]  # 긴급 휴무: 바뀐 사람에게만
+        if only:
+            title = "긴급 근무 변경 공지"
+        else:
+            title = f"{_day(week)} 주 근무표 공지" if week else "근무표 공지"
         return base | {
             "kind": "notice",
-            "title": f"{_day(week)} 주 근무표 공지" if week else "근무표 공지",
-            "to": "직원 단톡방",
+            "title": title,
+            "to": ", ".join(only) if only else "직원 단톡방",
             "text": str(result["notice"]),
             "file": result.get("saved_to"),
         }

@@ -166,6 +166,50 @@
       "label": "정기 일정"
     },
     {
+      "id": "urgent-cover",
+      "feature": "shift_scheduler",
+      "title": "내일 홀 직원 갑자기 못 나옴",
+      "situation": "공지된 근무표대로라면 정유나가 12/17(목) 10:00~15:00 홀 근무인데, 전날 밤 9시 40분에 몸이 안 좋아 못 나온다고 연락했습니다.",
+      "expect": "그 칸만 대타(윤서연)를 찾아, 빠진 사람과 대타 두 사람에게만 알리는 공지를 승인 요청합니다. 결근 사유는 공지에 쓰지 않습니다.",
+      "tags": [
+        "긴급 휴무",
+        "그 칸만 변경"
+      ],
+      "label": "직원 연락",
+      "event": {
+        "type": "shift_scheduler.urgent_absence",
+        "occurred_at": "2026-12-16T21:40:00+09:00",
+        "payload": {
+          "staff_id": "E06",
+          "date": "2026-12-17",
+          "reason": "몸살",
+          "reported_at": "2026-12-16T21:40:00+09:00"
+        }
+      }
+    },
+    {
+      "id": "urgent-no-cover",
+      "feature": "shift_scheduler",
+      "title": "당일 아침 결근, 대타 없음",
+      "situation": "12/20(일) 아침 7시, 한시우가 오늘 10:00~13:00 홀 근무를 못 나온다고 연락했습니다. 쉬는 직원 중 바로 들어올 사람이 마땅치 않습니다.",
+      "expect": "공지하지 않고, 몇 시에 무슨 역할이 비는지와 호출 비용, 본인이 동의하면 가능한 직원, 사장님이 직접 들어갈 수 있는지를 보고합니다.",
+      "tags": [
+        "긴급 휴무",
+        "공지 안 함"
+      ],
+      "label": "직원 연락",
+      "event": {
+        "type": "shift_scheduler.urgent_absence",
+        "occurred_at": "2026-12-20T07:00:00+09:00",
+        "payload": {
+          "staff_id": "E07",
+          "date": "2026-12-20",
+          "reason": "가족 일",
+          "reported_at": "2026-12-20T07:00:00+09:00"
+        }
+      }
+    },
+    {
       "id": "sales-closed",
       "feature": "sales_ordering",
       "title": "마감 매출로 내일 발주 추천",
