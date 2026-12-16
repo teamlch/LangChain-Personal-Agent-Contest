@@ -479,6 +479,25 @@ def _orders() -> list[dict[str, Any]]:
     return sorted(rows, key=lambda o: (o["order_date"], o["delivery_date"], o["order_id"]))
 
 
+def existing_orders(supplier: str, delivery_date: str | date) -> list[dict[str, Any]]:
+    """그 거래처·납품일에 이미 들어간 발주 (실제 발주·승인한 발주서·수정 발주, 대신 처리된 것 제외).
+
+    다른 기능이 '이미 넣은 발주를 고칠지'를 정할 때 쓴다 (예: 매장 트윈이 결근으로 발주를 줄일 때).
+    돌려주는 것: [{order_id, source('' 실제 발주 | draft | correction), items:[{item, qty, unit}]}], 늦게 넣은 순.
+    """
+    day = _d(delivery_date) if isinstance(delivery_date, str) else delivery_date
+    by_id: dict[str, dict[str, Any]] = {}
+    for o in _orders():
+        if o["supplier"] != supplier or o["delivery_date"] != day:
+            continue
+        rec = by_id.setdefault(
+            o["order_id"],
+            {"order_id": o["order_id"], "source": o.get("source", ""), "items": []},
+        )
+        rec["items"].append({"item": o["item"], "qty": _clean(o["qty"]), "unit": o["unit"]})
+    return list(by_id.values())[::-1]
+
+
 def _ledger_orders() -> dict[str, list[dict[str, Any]]]:
     """장부의 발주번호 → 발주 줄들 (마지막 기록 기준). 빈 품목 목록은 취소."""
     path = ledger_path()

@@ -18,4 +18,8 @@ def brunch_env(tmp_path, monkeypatch):
     monkeypatch.delenv("STORE_TWIN_STATE_DIR", raising=False)
     monkeypatch.setenv("ORDER_DRAFTS_DIR", str(tmp_path / "order_drafts"))
     monkeypatch.setenv("OWNER_PROFILE_PATH", str(ROOT / "data" / "examples" / "owner_profile.json"))
+    # 사장님 알림은 실제 runs/alerts.jsonl 대신 테스트 폴더에
+    from restaurant_agent.features.store_twin import tools as TT
+
+    monkeypatch.setattr(TT, "_alerts_path", lambda: tmp_path / "alerts.jsonl")
     return tmp_path

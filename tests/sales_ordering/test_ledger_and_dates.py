@@ -475,3 +475,25 @@ def test_usage_adjustment_cannot_create_stock_out_of_thin_air():
     big = stock_at_delivery()
     T.record_usage_adjustment("k", day, {item: T._day_need(item, day, T._daily_usage())["qty"]}, "")
     assert big == stock_at_delivery()
+
+
+def test_existing_orders_lists_live_orders_for_supplier_and_day():
+    """다른 기능이 고칠 발주를 찾을 때: 그 거래처·납품일의 살아 있는 발주만 (대신 처리된 발주서 제외)."""
+    bread = {"item": "우유식빵(샌드위치용)", "qty": 8, "unit": "20매 봉"}
+    T.submit_order_draft.invoke(
+        {"supplier": "미금베이커리", "items": [bread], "delivery_date": "2026-12-19"}
+    )
+    found = T.existing_orders("미금베이커리", "2026-12-19")
+    assert [o["source"] for o in found] == ["draft"]
+    assert found[0]["items"] == [bread]
+    assert T.existing_orders("미금베이커리", "2026-12-20") == []
+    T.check_order_mistakes.invoke(
+        {
+            "order_id": "PO-REAL",
+            "supplier": "미금베이커리",
+            "items": [{**bread, "qty": 7}],
+            "delivery_date": "2026-12-19",
+        }
+    )
+    found = T.existing_orders("미금베이커리", "2026-12-19")
+    assert [o["order_id"] for o in found] == ["PO-REAL"]  # 실제 발주가 발주서를 대신

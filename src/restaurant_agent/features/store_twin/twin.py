@@ -389,6 +389,10 @@ def schedules_for(staff_id: str, day: date) -> dict[str, Any]:
 # ---- 6. 발주 조정 ---------------------------------------------------------------------
 
 
+# 발주로 못 줄여 남을 재료 중 이 금액 이상이고 한 포장의 10% 이상만 사장님께 알린다 (자잘한 것 제외)
+CANNOT_CUT_ALERT_KRW = 1000
+
+
 def _first_open_delivery(
     supplier: str, delivery_days: set[int], day: date, now: datetime, shelf: int
 ) -> tuple[date, str] | None:
@@ -439,9 +443,10 @@ def order_cuts(
     부족분에서 덜 쓰는 양만 빼서 포장 단위로 다시 올린다. 기능 1 추천보다 늘리는 일은 없다.
     """
     items = items_table()
-    recs: dict[date, dict[str, Any]] = {}
+    recs: dict[tuple[date, str | None], dict[str, Any]] = {}
     lines: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
+    existing: dict[tuple[str, date], dict[str, Any] | None] = {}
     for item, dq in sorted(
         delta.items(), key=lambda x: -x[1] * items.get(x[0], {}).get("unit_price", 0)
     ):
@@ -453,17 +458,45 @@ def order_cuts(
         )
         if pick is None:
             skipped.append(
-                {"item": item, "reason": "주문 가능한 납품분이 없거나 다음 납품 전에 상하는 품목"}
+                {
+                    "item": item,
+                    "supplier": info["supplier"],
+                    "unit": info["unit"],
+                    "less_usage": round(dq, 3),
+                    "value_krw": round(dq * info["unit_price"]),
+                    "reason": "주문 마감이 지났고 다음 납품 전에 상해서 발주로 줄일 수 없음",
+                }
             )
             continue
         target, how = pick
-        if target not in recs:
-            recs[target] = so.build_recommendation(
-                target, 0.0, safety_stock_pct, max_waste_pct, now=now
+        # 그 거래처·납품일에 이미 들어간 발주(승인한 발주서·실제 발주)가 있으면 새 발주서 대신 그 발주를 고친다
+        key = (info["supplier"], target)
+        if key not in existing:
+            found = so.existing_orders(info["supplier"], target)
+            existing[key] = found[0] if found else None
+        prior = existing[key]
+        rkey = (target, prior["order_id"] if prior else None)
+        if rkey not in recs:
+            recs[rkey] = so.build_recommendation(
+                target,
+                0.0,
+                safety_stock_pct,
+                max_waste_pct,
+                now=now,
+                exclude_order_id=prior["order_id"] if prior else None,
             )
-        rec = recs[target]
+        rec = recs[rkey]
         if rec.get("status") != "ok":
-            skipped.append({"item": item, "reason": rec.get("message", "추천 계산 실패")})
+            skipped.append(
+                {
+                    "item": item,
+                    "supplier": info["supplier"],
+                    "unit": info["unit"],
+                    "less_usage": round(dq, 3),
+                    "value_krw": round(dq * info["unit_price"]),
+                    "reason": rec.get("message", "추천 계산 실패"),
+                }
+            )
             continue
         line = next((r for r in rec["lines"] if r["item"] == item), None)
         if not line:
@@ -474,7 +507,13 @@ def order_cuts(
             float(line["stock_at_delivery"]),
             float(line["buffer_pct"]),
         )
-        base_qty = float(line["recommended_qty"])
+        if prior:
+            # 이미 넣은 수량이 기준: 그보다 늘리지 않는다 (그 발주에 없는 품목은 건드리지 않음)
+            base_qty = float(sum(float(i["qty"]) for i in prior["items"] if i["item"] == item))
+            if not base_qty:
+                continue
+        else:
+            base_qty = float(line["recommended_qty"])
         short = need * (1 + buf / 100) - stock - dq
         new_qty = math.ceil(short / pack - 1e-9) * pack if short > 0 else 0.0
         new_qty = min(base_qty, new_qty)
@@ -485,6 +524,7 @@ def order_cuts(
                 "unit": info["unit"],
                 "delivery_date": target.isoformat(),
                 "how": how,
+                "correction_of": prior["order_id"] if prior else None,
                 "less_usage": round(dq, 3),
                 "less_usage_text": f"{_clean(round(dq, 2))} × {info['unit']}",
                 "base_qty": _clean(base_qty),
@@ -501,16 +541,29 @@ def order_cuts(
             {
                 "supplier": x["supplier"],
                 "delivery_date": x["delivery_date"],
+                "correction_of": x["correction_of"],
                 "cuts": [],
                 "saved_krw": 0,
             },
         )
         s["cuts"].append(x)
         s["saved_krw"] += x["saved_krw"]
-    # 거래처별 완성 발주서(기능 1 추천 + 이번 조정): 승인되면 이대로 발주서를 만든다
     for s in by_supplier.values():
-        rec = recs[date.fromisoformat(s["delivery_date"])]
+        target = date.fromisoformat(s["delivery_date"])
         cut = {c["item"]: c["new_qty"] for c in s["cuts"]}
+        prior = existing.get((s["supplier"], target))
+        rec = recs[(target, prior["order_id"] if prior else None)]
+        s["order_by"] = rec["by_supplier"].get(s["supplier"], {}).get("order_by")
+        if prior:
+            # 이미 넣은 발주를 고친 수정안 (원래 발주 + 이번 조정)
+            s["original_items"] = prior["items"]
+            s["order_items"] = [
+                {**i, "qty": cut.get(i["item"], i["qty"])}
+                for i in prior["items"]
+                if cut.get(i["item"], i["qty"])
+            ]
+            continue
+        # 거래처별 완성 발주서(기능 1 추천 + 이번 조정): 승인되면 이대로 발주서를 만든다
         full = []
         for r in rec["lines"]:
             if r["supplier"] != s["supplier"] or not r["recommended_qty"]:
@@ -519,12 +572,18 @@ def order_cuts(
             if qty:
                 full.append({"item": r["item"], "qty": qty, "unit": r["unit"]})
         s["order_items"] = full
-        s["order_by"] = rec["by_supplier"].get(s["supplier"], {}).get("order_by")
     return {
         "lines": lines,
         "changed": changed,
         "unchanged_count": len(lines) - len(changed),
         "skipped": skipped,
+        # 사장님께 따로 알릴 것: 발주로 못 줄여 남을 재료 (아주 적은 양은 뺀다)
+        "cannot_cut": [
+            x
+            for x in skipped
+            if x.get("value_krw", 0) >= CANNOT_CUT_ALERT_KRW
+            and x.get("less_usage", 0) >= 0.1 * items.get(x["item"], {}).get("pack", 1)
+        ],
         "by_supplier": sorted(
             by_supplier.values(), key=lambda s: (s["delivery_date"], s["supplier"])
         ),

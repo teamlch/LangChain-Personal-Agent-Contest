@@ -187,14 +187,14 @@ def test_applied_cut_is_not_refilled_by_daily_close(monkeypatch, brunch_env):
         "safety_stock_pct": 10,
     }
     _absent("E01", "2026-12-19", FRI_CLOSE)
-    r = TT._apply_cut("E01", "2026-12-19")
-    assert r["status"] == "applied"
     cut_items = {
         c["item"]
         for s in TT.plan("E01", "2026-12-19")["order_plan"]["by_supplier"]
         if s["delivery_date"] == "2026-12-19"
         for c in s["cuts"]
     }
+    r = TT._apply_cut("E01", "2026-12-19")
+    assert r["status"] == "applied"
     assert cut_items
     after = {x["item"]: x for x in so.recommend_order.invoke(args)["lines"]}
     for item in cut_items:
@@ -206,3 +206,78 @@ def test_applied_cut_is_not_refilled_by_daily_close(monkeypatch, brunch_env):
     assert {x["item"]: x["recommended_qty"] for x in so.recommend_order.invoke(args)["lines"]} == {
         k: v["recommended_qty"] for k, v in after.items()
     }
+
+
+def _close_drafts(day="2026-12-19", now="2026-12-18T15:00:00+09:00"):
+    """기능 1 매출 마감처럼 그날 납품분 발주서를 거래처별로 승인해 둔다."""
+    from restaurant_agent.features.sales_ordering import tools as so
+
+    rec = so.recommend_order.invoke(
+        {"target_date": day, "now": now, "max_waste_pct": 4, "safety_stock_pct": 10}
+    )
+    by: dict[str, list] = {}
+    for x in rec["lines"]:
+        if x["recommended_qty"] > 0:
+            by.setdefault(x["supplier"], []).append(
+                {"item": x["item"], "qty": x["recommended_qty"], "unit": x["unit"]}
+            )
+    for sup, items in by.items():
+        so.submit_order_draft.invoke({"supplier": sup, "items": items, "delivery_date": day})
+    return {i["item"]: i["qty"] for v in by.values() for i in v}
+
+
+def _ordered(day: str) -> dict[str, float]:
+    from restaurant_agent.features.sales_ordering import tools as so
+
+    out: dict[str, float] = {}
+    for x in so._orders():
+        if x["delivery_date"].isoformat() == day:
+            out[x["item"]] = out.get(x["item"], 0) + x["qty"]
+    return out
+
+
+def test_cut_corrects_drafts_already_approved_at_daily_close(monkeypatch, brunch_env):
+    """매출 마감(15:00) 발주서를 이미 승인한 뒤 결근(15:10) → 새 발주서 대신 그 발주서를 고친다."""
+    monkeypatch.setenv(
+        "OWNER_PROFILE_PATH", str(BRUNCH / "agent" / "store_twin" / "owner_profile_no_call.json")
+    )
+    before = _close_drafts()
+    _absent("E01", "2026-12-19", FRI_CLOSE)
+    r = TT._apply_cut("E01", "2026-12-19")
+    assert r["status"] == "applied"
+    fixed = {c["supplier"] for c in r["corrections"] if c["delivery_date"] == "2026-12-19"}
+    assert {"미금베이커리", "분당종합식자재"} <= fixed
+    assert all(c["status"] == "corrected" for c in r["corrections"])
+    after = _ordered("2026-12-19")
+    assert after["우유식빵(샌드위치용)"] < before["우유식빵(샌드위치용)"]  # 8 → 7, 이중 발주서 없음
+    assert after["햄(다이스·슬라이스)"] < before["햄(다이스·슬라이스)"]
+    assert not any(d["delivery_date"] == "2026-12-19" for d in r["drafts"])
+
+
+def test_cut_alerts_owner_for_what_it_cannot_cut(monkeypatch, brunch_env):
+    """마감이 지나고 다음 납품 전에 상하는 재료는 줄일 수 없으니 사장님 알림으로 남긴다."""
+    monkeypatch.setenv(
+        "OWNER_PROFILE_PATH", str(BRUNCH / "agent" / "store_twin" / "owner_profile_no_call.json")
+    )
+    real = T._first_open_delivery
+
+    def bread_spoils(supplier, delivery_days, day, now, shelf):
+        # 식빵: 결근일 납품분 마감이 지났고 다음 납품 전에 상한다고 가정
+        return (
+            None if supplier == "미금베이커리" else real(supplier, delivery_days, day, now, shelf)
+        )
+
+    monkeypatch.setattr(T, "_first_open_delivery", bread_spoils)
+    _absent("E01", "2026-12-19", FRI_CLOSE)
+    p = TT.plan("E01", "2026-12-19")
+    left = p["order_plan"]["cannot_cut"]
+    assert [x["item"] for x in left] == ["우유식빵(샌드위치용)"]
+    assert all(x["value_krw"] >= T.CANNOT_CUT_ALERT_KRW for x in left)
+    r = TT._apply_cut("E01", "2026-12-19")
+    assert r["status"] == "applied"
+    alert = r["owner_alert"]
+    assert alert["title"].startswith("[발주 조정 못 함] 12/19(토) 결근")
+    assert "우유식빵(샌드위치용) (미금베이커리): 약 1.1봉(20매)" in alert["body"]
+    assert "강민준" not in alert["body"]
+    saved = (brunch_env / "alerts.jsonl").read_text(encoding="utf-8")
+    assert "발주 조정 못 함" in saved

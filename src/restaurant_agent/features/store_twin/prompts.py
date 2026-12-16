@@ -26,7 +26,10 @@ SYSTEM_PROMPT = """\
 2. 시간대 표: slots 중 lost_pct 가 0 보다 큰 칸만 (시간 | 예상 주문 | 주방 | 홀 | 놓칠 비율)
 3. 돈: 예상 매출 손실 범위(lost_sales_range_krw), 호출 비용(call_cost_krw), 호출로 지킬 이익(call_saves_profit_krw),
    발주 줄이기 절약액(order_plan.saved_krw)
-4. 발주 조정: 거래처 | 납품일 | 품목 | 기능 1 추천 → 조정 | 주문 마감
+4. 발주 조정: 거래처 | 납품일 | 품목 | 기능 1 추천(또는 이미 넣은 수량) → 조정 | 주문 마감
+   - by_supplier 에 correction_of 가 있으면 새 발주서가 아니라 이미 넣은 발주(그 발주번호)를 고치는 것이라고 적습니다.
+   - order_plan.cannot_cut 이 있으면 "발주로 못 줄인 재료" 를 품목·양·이유로 적고, 승인하면 사장님 알림으로도
+     남는다고 적습니다.
 5. 근거: demand_basis, 한 사람이 30분에 처리하는 양(capacity_per_person), order_basis
 결근 사유는 쓰지 않습니다. 추정 계산이므로 "예상"이라고 씁니다.
 주문 마감은 order_by 시각을 그대로 옮기고, 지났는지는 이벤트 시각과 비교해 스스로 추측하지 않습니다

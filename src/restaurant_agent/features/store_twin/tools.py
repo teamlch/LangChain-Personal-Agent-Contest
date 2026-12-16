@@ -6,11 +6,16 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from langchain_core.tools import tool
 
+from restaurant_agent.core.calendar import now_kst
+from restaurant_agent.core.config import Settings
+from restaurant_agent.core.wording import amount as _amount
 from restaurant_agent.features.shift_scheduler import data as SD
 from restaurant_agent.features.store_twin import twin as T
 
@@ -85,9 +90,47 @@ def assess_absence_impact(
 # ---- 외부 영향 도구 (승인 필요) ----------------------------------------------------------------
 
 
+def _alerts_path() -> Path:
+    return Settings.load().runs_dir / "alerts.jsonl"
+
+
+def _owner_alert(title: str, body: str) -> dict[str, Any]:
+    """사장님 알림 화면(runs/alerts.jsonl)에 남긴다. 형식은 기능 2 send_owner_alert 와 같다."""
+    path = _alerts_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record = {"sent_at": now_kst().isoformat(), "title": title, "body": body, "event_ids": []}
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    return record
+
+
+def _cannot_cut_alert(p: dict[str, Any]) -> dict[str, Any] | None:
+    """발주로 못 줄여 남을 재료를 사장님께 알린다. 없으면 None."""
+    left = p["order_plan"].get("cannot_cut") or []
+    if not left:
+        return None
+    lines = [
+        f"- {x['item']} ({x['supplier']}): 약 {_amount(x['less_usage'], x['unit'])} — {x['reason']}"
+        for x in left
+    ]
+    total = round(sum(x["value_krw"] for x in left), -2)
+    body = "\n".join(
+        [
+            f"{p['date_text']} 직원 결근으로 덜 쓰게 될 재료 중 발주로 줄이지 못한 것입니다 "
+            f"(약 {total:,}원어치).",
+            *lines,
+            "다음 매출 마감 추천에는 덜 쓴 양을 반영했습니다. 남는 재료는 유통기한 안에 쓸 메뉴를 검토해 주세요.",
+        ]
+    )
+    return _owner_alert(
+        f"[발주 조정 못 함] {p['date_text']} 결근 — 남을 재료 {len(left)}가지", body
+    )
+
+
 def _apply_cut(staff_id: str, date: str) -> dict[str, Any]:
     from restaurant_agent.features.sales_ordering.tools import (
         record_usage_adjustment,
+        request_order_correction,
         submit_order_draft,
     )
 
@@ -98,39 +141,72 @@ def _apply_cut(staff_id: str, date: str) -> dict[str, Any]:
     p = plan(staff_id, date)
     if p.get("status") != "ok":
         return p
-    if not p.get("order_plan") or not p["order_plan"]["by_supplier"]:
+    op = p.get("order_plan")
+    if not op or not (op["by_supplier"] or op.get("cannot_cut")):
         return {"status": "nothing_to_cut", "key": key, "why": p.get("why")}
     files = []
-    for s in p["order_plan"]["by_supplier"]:
+    for s in op["by_supplier"]:
         cuts = ", ".join(f"{c['item']} {c['base_qty']:g}→{c['new_qty']:g}" for c in s["cuts"])
-        memo = (
-            # 거래처로 가는 문서라 직원 이름·결근 사유는 쓰지 않는다
-            f"{p['date_text']} 직원 긴급 결근으로 일손 부족 → 놓칠 매출만큼 줄인 발주서 "
-            f"(기능 1 추천 대비: {cuts}, 약 {s['saved_krw']:,}원 절약)"
-        )
-        r = submit_order_draft.invoke(
+        if s.get("correction_of"):
+            # 이미 넣은 발주(승인한 발주서·실제 발주)가 있고 주문 마감 전 → 그 발주를 고친다
+            r = request_order_correction.invoke(
+                {
+                    "order_id": s["correction_of"],
+                    "supplier": s["supplier"],
+                    "original_items": s["original_items"],
+                    "proposed_items": s["order_items"],
+                    "reasons": [
+                        f"{p['date_text']} 직원 긴급 결근으로 놓칠 매출만큼 줄임: {cuts} "
+                        f"(약 {s['saved_krw']:,}원 절약)"
+                    ],
+                    "delivery_date": s["delivery_date"],
+                }
+            )
+        else:
+            memo = (
+                # 거래처로 가는 문서라 직원 이름·결근 사유는 쓰지 않는다
+                f"{p['date_text']} 직원 긴급 결근으로 일손 부족 → 놓칠 매출만큼 줄인 발주서 "
+                f"(기능 1 추천 대비: {cuts}, 약 {s['saved_krw']:,}원 절약)"
+            )
+            r = submit_order_draft.invoke(
+                {
+                    "supplier": s["supplier"],
+                    "items": s["order_items"],
+                    "delivery_date": s["delivery_date"],
+                    "memo": memo,
+                }
+            )
+        files.append(
             {
                 "supplier": s["supplier"],
-                "items": s["order_items"],
                 "delivery_date": s["delivery_date"],
-                "memo": memo,
+                "correction_of": s.get("correction_of"),
+                **r,
             }
         )
-        files.append({"supplier": s["supplier"], "delivery_date": s["delivery_date"], **r})
-    entry = {
-        "status": "applied",
-        "applied_at": datetime.now().isoformat(timespec="seconds"),
-        "saved_krw": p["order_plan"]["saved_krw"],
-        "files": [f.get("file") for f in files],
-    }
     # 기능 1 에 그날 덜 쓸 양을 알린다: 이게 없으면 매출 마감 추천이 줄인 수량을 평소대로 다시 채운다.
     # key 가 같으면 덮어써서 두 번 빼지 않는다. 결근이 취소되면 같은 key 에 빈 값을 기록해 지운다.
     # 사유는 사장님 보고에 그대로 나오므로 직원 이름 없이 상황만.
     record_usage_adjustment(
-        f"store_twin|{key}", p["date"], p["order_plan"]["less_usage"], "직원 결근으로 일손 부족"
+        f"store_twin|{key}", p["date"], op["less_usage"], "직원 결근으로 일손 부족"
     )
+    alert = _cannot_cut_alert(p)
+    entry = {
+        "status": "applied",
+        "applied_at": datetime.now().isoformat(timespec="seconds"),
+        "saved_krw": op["saved_krw"],
+        "files": [f.get("file") for f in files],
+        "alert": alert["title"] if alert else None,
+    }
     T.record_applied(key, entry)
-    return {"status": "applied", "key": key, "saved_krw": entry["saved_krw"], "drafts": files}
+    return {
+        "status": "applied",
+        "key": key,
+        "saved_krw": entry["saved_krw"],
+        "drafts": [f for f in files if not f.get("correction_of")],
+        "corrections": [f for f in files if f.get("correction_of")],
+        "owner_alert": alert,
+    }
 
 
 @tool
@@ -138,6 +214,8 @@ def apply_absence_order_cut(staff_id: str, date: str) -> dict[str, Any]:
     """긴급 휴무로 놓칠 매출만큼 줄인 발주서를 거래처별로 만든다. 실행 전 사장님 승인이 필요하다.
 
     assess_absence_impact 의 order_plan 그대로 (기능 1 추천에서 줄일 품목만 바꾼 완성 발주서).
+    그 거래처·납품일에 이미 넣은 발주가 있으면(correction_of) 새 발주서 대신 그 발주를 고친 수정 발주서를 만든다.
+    마감이 지나 못 줄이는 재료(cannot_cut)는 사장님 알림으로 따로 남긴다 (결과의 owner_alert).
     같은 직원·같은 날짜는 한 번만 적용한다 (다시 부르면 duplicate).
     """
     try:
