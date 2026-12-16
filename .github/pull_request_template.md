@@ -1,9 +1,9 @@
 ## 무엇을
 <!-- 기능 1 / 기능 2 / 코어 중 어디, 무엇을 바꿨는지 -->
 
-## 확인
-- [ ] `uv run pytest` 통과
-- [ ] `uv run ruff check .` 통과
+## 확인 (program-gate)
+- [ ] `./scripts/program_gate.sh` 통과 (web 변경 시 `--full`)
+- [ ] 변경 단위마다 재현 가능한 증거(테스트 / runs) 있음
 - [ ] 자기 기능 폴더 밖을 건드렸다면 아래에 이유 작성
 - [ ] API 키, 실제 매장 데이터 미포함
 

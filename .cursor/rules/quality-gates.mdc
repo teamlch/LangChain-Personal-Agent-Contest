@@ -1,0 +1,34 @@
+---
+description: Team quality gates — checkpoints, lint, program-gate
+alwaysApply: true
+---
+
+# Quality gates
+
+## Checkpoints
+
+Finish work in small units you can prove. Before calling a unit done, leave evidence a teammate can re-run:
+
+- Tool / flow change → a test under `tests/<feature>/` or a recorded `runs/` replay outcome
+- Approval / notice path → assert the approval interrupt and deliverable kind when relevant
+- Do not claim "works" from compile-only or unread logs
+
+## Lint
+
+Before push or PR:
+
+```bash
+./scripts/lint.sh          # Python (ruff)
+./scripts/lint.sh --web    # + web eslint and tsc, when web/ changed
+```
+
+## Program-gate
+
+Before merge or contest submit:
+
+```bash
+./scripts/program_gate.sh       # lint + pytest
+./scripts/program_gate.sh --full  # + web lint/tsc/build
+```
+
+CI mirrors these scripts. Fix the gate; do not skip it.

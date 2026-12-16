@@ -14,8 +14,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: uv sync
-      - run: uv run ruff check .
-      - run: uv run pytest
+      - run: chmod +x scripts/lint.sh scripts/program_gate.sh
+      - run: ./scripts/program_gate.sh
 
   web:
     runs-on: ubuntu-latest
@@ -33,3 +33,4 @@ jobs:
       - run: npm run lint
       - run: npx tsc --noEmit
       - run: npm run build
+
