@@ -41,7 +41,7 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "전체" },
   { key: "asked", label: "사장님께 물은 일" },
   { key: "rejected", label: "거절한 일" },
-  { key: "quiet", label: "조용히 넘긴 일" },
+  { key: "quiet", label: "물을 것 없던 일" },
 ];
 
 function isQuiet(r: RunRecord) {
