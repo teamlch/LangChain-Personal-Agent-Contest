@@ -6,3 +6,6 @@
 {"id": "st282-002", "type": "shift_scheduler.urgent_absence", "occurred_at": "2026-12-18T15:30:00+09:00", "payload": {"staff_id": "E08", "date": "2026-12-19", "reason": "학교 행사", "reported_at": "2026-12-18T15:30:00+09:00"}}
 # st282-003 st282-001 재전송 → 중복, 아무것도 안 함
 {"id": "st282-001", "type": "shift_scheduler.urgent_absence", "occurred_at": "2026-12-18T15:10:30+09:00", "payload": {"staff_id": "E01", "date": "2026-12-19", "reason": "독감", "reported_at": "2026-12-18T15:10:00+09:00"}}
+# st282-004 같은 날 저녁 강민준(E01) "열이 내려 내일 나갈 수 있어요" → 결근 취소: 근무표 원래대로(공지 없음),
+#           호출을 요청했다면 일용직에게 취소 연락, 발주를 줄였다면 되돌릴지 승인(무호출 프로필)
+{"id": "st282-004", "type": "shift_scheduler.absence_cancelled", "occurred_at": "2026-12-18T20:00:00+09:00", "payload": {"staff_id": "E01", "date": "2026-12-19", "reported_at": "2026-12-18T20:00:00+09:00"}}

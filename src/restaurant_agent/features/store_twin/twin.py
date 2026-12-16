@@ -359,7 +359,11 @@ def schedules_for(staff_id: str, day: date) -> dict[str, Any]:
     if not published:
         return {"status": "no_published_schedule", "week_start": week}
     draft = D.load_draft(record["draft_id"]) if record and record.get("draft_id") else None
-    absent_today = {k.split("|")[0] for k in log if k.endswith(f"|{ds}")} | {staff_id}
+    absent_today = {
+        k.split("|")[0]
+        for k, v in log.items()
+        if k.endswith(f"|{ds}") and v.get("status") != "cancelled"  # 취소된 결근은 다시 일하는 사람
+    } | {staff_id}
     base = draft["assignments"] if draft else published["assignments"]
     after = [a for a in base if not (a["date"] == ds and a["staff_id"] in absent_today)]
     if draft:
@@ -508,6 +512,11 @@ def plan_absence_orders(
             "status": "not_handled",
             "message": f"{staff_id} {day} 긴급 휴무 처리 기록이 없습니다. "
             "먼저 기능 3 handle_urgent_absence 로 대타를 찾아야 합니다.",
+        }
+    if record.get("status") == "cancelled":
+        return {
+            "status": "cancelled",
+            "message": f"{staff_id} {day} 긴급 휴무는 취소됐습니다 (원래대로 근무).",
         }
     reported_at = reported_at or record.get("reported_at")
     now = _now(reported_at, day)

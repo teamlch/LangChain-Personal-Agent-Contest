@@ -1361,3 +1361,55 @@ def plan_urgent_absence(
         },
     )
     return result
+
+
+def cancel_urgent_absence(
+    staff_id: str, date_str: str, reported_at: str | None = None
+) -> dict[str, Any]:
+    """긴급 휴무 취소(직원이 결국 나올 수 있음). 처리 기록을 cancelled 로 바꾼다.
+
+    - 대타 수정안을 아직 공지하지 않았으면(대타 없음 포함) 공지된 근무표가 그대로이므로 원래대로(restored).
+    - 대타를 이미 공지했으면 근무표는 그대로 두고(cover_kept) 사장님이 판단하게 보고만 한다
+      (대타에게 이미 알렸기 때문에 다시 바꾸면 직원 혼란).
+    같은 취소가 다시 오면 duplicate. 처리 기록이 없으면 not_found.
+    """
+    d = D.parse_date(date_str)
+    key = f"{staff_id}|{d.isoformat()}"
+    record = D.load_urgent_log().get(key)
+    if not record:
+        return {
+            "status": "not_found",
+            "key": key,
+            "message": f"{key} 긴급 휴무 처리 기록이 없습니다.",
+        }
+    if record.get("status") == "cancelled":
+        return {"status": "duplicate", "key": key, "first": record}
+    week = (d - timedelta(days=d.weekday())).isoformat()
+    published = D.load_schedule(week) or {}
+    cover_published = bool(
+        record.get("draft_id") and published.get("source_draft_id") == record["draft_id"]
+    )
+    outcome = "cover_kept" if cover_published else "restored"
+    D.record_urgent(
+        key,
+        {
+            "status": "cancelled",
+            "status_before_cancel": record.get("status"),
+            "cancel_outcome": outcome,
+            "cancel_reported_at": reported_at,
+            "cancelled_at": datetime.now().isoformat(timespec="seconds"),
+        },
+    )
+    name = record.get("name") or staff_id
+    return {
+        "status": outcome,
+        "key": key,
+        "name": name,
+        "date": d.isoformat(),
+        "message": (
+            f"{name} {d.month}/{d.day} 근무는 원래 근무표대로입니다 (대타 공지 전이라 바꿀 칸 없음)."
+            if outcome == "restored"
+            else f"{name} {d.month}/{d.day} 칸은 이미 대타가 공지됐습니다. 근무표는 그대로 두고, "
+            "원래 직원을 다시 넣을지는 사장님이 정합니다."
+        ),
+    }

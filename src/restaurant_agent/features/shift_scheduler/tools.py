@@ -268,9 +268,60 @@ def handle_urgent_absence(
     absence.reason_private(사유)는 직원 공지·대타 요청 문장에 쓰지 않는다.
     """
     try:
-        return E.plan_urgent_absence(staff_id, date, shift_id, reason, reported_at)
+        result = E.plan_urgent_absence(staff_id, date, shift_id, reason, reported_at)
     except Exception as exc:  # noqa: BLE001
         return _error("handle_urgent_absence", exc)
+    impact = _sales_impact(result, staff_id, date, reported_at)
+    if impact:
+        result["sales_impact"] = impact
+    return result
+
+
+def _sales_impact(
+    result: dict[str, Any], staff_id: str, date: str, reported_at: str | None
+) -> dict[str, Any] | None:
+    """빈 칸이 남으면 매장 트윈(store_twin)으로 그날 매출·발주 영향을 바로 붙인다.
+
+    모델이 트윈을 따로 부르지 않아도 사장님 보고에 시간대별 손실·호출 vs 발주 판단이 빠지지 않게.
+    트윈이 없거나 계산에 실패하면 근무표 처리는 그대로 돌려준다.
+    """
+    if result.get("status") not in ("partially_covered", "no_cover"):
+        return None
+    try:
+        from restaurant_agent.features.store_twin import tools as twin
+    except ImportError:
+        return None
+    try:
+        return twin.impact_summary(staff_id, date, reported_at)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+@tool
+def cancel_urgent_absence(
+    staff_id: str, date: str, reported_at: str | None = None
+) -> dict[str, Any]:
+    """긴급 휴무를 취소한다 (직원이 결국 나올 수 있다고 다시 연락한 경우).
+
+    status:
+    - restored: 대타 공지 전이었다 → 공지된 근무표 그대로, 공지할 것 없음
+    - cover_kept: 대타를 이미 공지했다 → 근무표는 그대로 두고 사장님 판단에 맡긴다고 보고
+    - duplicate / not_found: 변경 없음 한 줄
+    결과의 twin_effects 에는 결근 때문에 했던 일(일용직 호출 요청, 줄인 발주)과 되돌릴 일이 있다.
+    줄인 발주가 있으면 실행이 끝난 뒤 되돌릴지 사장님 승인을 따로 묻는다.
+    """
+    try:
+        result = E.cancel_urgent_absence(staff_id, date, reported_at)
+    except Exception as exc:  # noqa: BLE001
+        return _error("cancel_urgent_absence", exc)
+    if result["status"] in ("restored", "cover_kept"):
+        try:
+            from restaurant_agent.features.store_twin import tools as twin
+
+            result["twin_effects"] = twin.cancellation_effects(staff_id, date)
+        except Exception:  # noqa: BLE001
+            pass
+    return result
 
 
 # ---- 외부 영향 도구 (승인 필요) ---------------------------------------------------
@@ -455,6 +506,7 @@ TOOLS = [
     generate_shift_draft,
     validate_schedule,
     handle_urgent_absence,
+    cancel_urgent_absence,
     publish_schedule,
 ]
 

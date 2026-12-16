@@ -17,6 +17,13 @@
 | 빈 칸 있음, 호출 손해·불가·안 부름 | 발주 줄이기 (`cut_order`) | 줄인 발주서 승인 (`apply_absence_order_cut`) |
 
 모델이 트윈을 깜빡해도 `Feature.followups` 가 실행 끝에 위 승인을 **꼭** 묻는다 (`pending_absence_followups`).
+설명도 빠지지 않게, 기능 3 `handle_urgent_absence` 가 빈 칸이 남으면 결과에 `sales_impact`(손실 범위·시간대·판단·다음 단계)를
+코드로 붙인다 → 기능 3 보고에 "매출·발주 영향" 줄이 항상 들어간다.
+
+**결근 취소** (`shift_scheduler.absence_cancelled` → `cancel_urgent_absence`): 대타 공지 전이면 근무표 원래대로(`restored`),
+이미 대타를 공지했으면 그대로 두고 사장님 판단(`cover_kept`). 결근 때문에 줄였던 발주가 있으면 실행 끝에
+"되돌릴까요?"(`revert_absence_order_cut`)를 묻고, 승인하면 기능 1 소진 보정을 지우고 줄였던 수량만큼 추가 발주 메모를 만든다.
+호출을 요청했었다면 "일용직에게 취소 연락"을 보고한다 (자동 전송 안 함).
 같은 결근은 한 번만 적용하고, 같은 실행에서 거절한 도구는 다시 묻지 않는다 (core).
 
 ## 계산 (`twin.py`, 모델 없음)
@@ -58,7 +65,7 @@
 
 ## 예제·채점
 - 이벤트: [`data/examples/282brunch/agent/store_twin/events.jsonl`](../../../../data/examples/282brunch/agent/store_twin/events.jsonl)
-  (st282-001 주방 결근 → 호출 승인, st282-002 같은 날 홀 결근 → 마감조 대타 공지 승인만, 주방이 병목이라 추가 손실 0원·발주 그대로, 재전송 → 중복)
+  (st282-004 결근 취소 → 근무표 원래대로·호출 취소 연락, st282-001 주방 결근 → 호출 승인, st282-002 같은 날 홀 결근 → 마감조 대타 공지 승인만, 주방이 병목이라 추가 손실 0원·발주 그대로, 재전송 → 중복)
 - 정답지: [`data/examples/282brunch/eval/twin/answer_key.csv`](../../../../data/examples/282brunch/eval/twin/answer_key.csv) — `score_runs.py --set eval` 이 자동으로 읽는다
 - 화면 데모 카드: `absence-to-order` (실행·승인 화면 '근무표' 묶음)
 
@@ -72,10 +79,10 @@ uv run pytest tests/store_twin
 ## 알려진 한계
 - 손님 수는 4주 평균, 처리량은 과거 상위값이라 **추정**이다. 그래서 손실을 범위(작은 쪽~큰 쪽)로 보여 준다. 같은 날 두 번째 결근은 이번 결근으로 늘어난 몫만 세므로, 첫 결근에서 덜 잃은 '잘 버팀'이 오히려 클 수 있어 순서를 가정하지 않는다.
 - 직원 숙련도(senior/junior)는 처리량에 아직 반영하지 않는다 (모두 1명으로 셈).
-- 후속 조치(followups)는 core 가 프로필을 넘겨주지 않아 `.env` 의 `OWNER_PROFILE_PATH` 프로필을 읽는다.
-  `--profile` 로 바꾼 프로필은 서브에이전트 프롬프트에만 반영된다 → 개인화 비교는 `OWNER_PROFILE_PATH` 를 바꿔서 돌릴 것.
-- 결근 취소·뒤늦은 대타 이벤트는 기능 3에 아직 없다. 생기면 같은 key(`store_twin|직원ID|날짜`)에
-  `record_usage_adjustment(key, 날짜, {}, "")` 로 소진 보정을 지워야 한다.
+- 후속 조치(followups)는 core 가 프로필을 넘겨주지 않아 설정 경로(`OWNER_PROFILE_PATH`)의 프로필을 읽는다.
+  `replay --profile` 은 그 경로도 같은 프로필로 바꿔 주므로 프롬프트와 후속 조치가 같은 사장님 기준으로 판단한다.
+  (웹 화면·자동 실행기는 원래부터 설정 경로 하나만 쓴다.)
+- 뒤늦게 대타를 구한 경우(결근은 그대로, 빈 칸만 채워짐) 이벤트는 아직 없다. 지금은 결근 취소만 되돌린다.
 - 같은 거래처·납품일에 이미 들어간 발주가 둘 이상이면 가장 늦게 넣은 것만 고친다.
 - 호출 요청·발주서는 실제로 보내지 않고 파일(outbox, order_drafts)만 만든다.
 - 같은 결근이라도 프로필에 따라 줄이는 품목이 다르다: 기본 282 프로필(품절 회피)은 손실 하한·여유분 10% 기준,
