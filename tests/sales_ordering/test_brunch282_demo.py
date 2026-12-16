@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DEMO_DIR = ROOT / "data" / "examples" / "282brunch" / "agent" / "sales_ordering" / "demo_1216"
 SCENARIOS = {
     s["id"]: s
-    for s in json.loads((ROOT / "data" / "examples" / "demo_scenarios.json").read_text())[
+    for s in json.loads((ROOT / "data" / "examples" / "demo_scenarios.json").read_text(encoding="utf-8"))[
         "scenarios"
     ]
 }

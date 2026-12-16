@@ -12,6 +12,8 @@ from restaurant_agent.features.shift_scheduler import data as D
 from restaurant_agent.features.shift_scheduler import engine as E
 from restaurant_agent.features.shift_scheduler import tools as T
 
+BRUNCH = D.PROJECT_ROOT / "data" / "examples" / "282brunch" / "agent" / "shift_scheduler"
+
 
 @pytest.fixture(autouse=True)
 def state_dir(tmp_path, monkeypatch):
@@ -353,3 +355,54 @@ def test_policy_score_uses_preferences_satisfaction_fairness_pairing(tmp_path, m
     alone, _ = E.soft_cost(ctx, [], "S05", sat, "close", "홀")
     together, _ = E.soft_cost(ctx, with_buddy, "S05", sat, "close", "홀")
     assert together < alone
+
+
+# ---- 공지 승인 보장 (Feature.followups, 이슈 #9) ---------------------------------------
+
+
+def test_pending_publish_only_for_drafts_of_this_run(state_dir):
+    from datetime import UTC, datetime
+
+    from restaurant_agent.features.shift_scheduler.tools import pending_publish
+
+    E.generate_draft("2026-12-28", True, 0.0, None)
+    since = datetime.now(UTC)
+    assert pending_publish(since) == []  # 실행 전에 만든 초안은 묻지 않는다
+    draft = E.generate_draft("2026-12-28", True, 0.0, None)
+    [f] = pending_publish(since)
+    assert f.name == "publish_schedule"
+    assert f.args["draft_id"] == draft["draft_id"]
+    assert "12/28~1/3" in f.args["message_to_staff"]
+    out = f.execute()
+    assert out["status"] == "published"
+    assert pending_publish(since) == []  # 공지했으면 다시 묻지 않는다
+
+
+def test_pending_publish_skips_error_and_unchanged_drafts(state_dir, monkeypatch):
+    from datetime import UTC, datetime
+
+    from restaurant_agent.features.shift_scheduler import tools as T
+
+    since = datetime.now(UTC)
+    # 공지된 근무표(12/21)에서 바뀐 칸이 없는 초안 → 알릴 것 없음
+    draft = E.generate_draft("2026-12-21", True, 0.0, None)
+    draft["changes"] = []
+    D.save_draft(draft)
+    assert T.pending_publish(since) == []
+    # 검사 error 가 있으면 공지하지 않는다
+    E.generate_draft("2026-12-28", True, 0.0, None)
+    monkeypatch.setattr(T.E, "validate", lambda d: {"ok": False, "issues": []})
+    assert T.pending_publish(since) == []
+
+
+def test_pending_publish_282_weekly_draft(monkeypatch, state_dir):
+    """282 빨리감기: 12/17 '다음 주 근무표 작성' 초안이 미공지로 끝나면 공지 승인 요청이 뜬다."""
+    from datetime import UTC, datetime
+
+    from restaurant_agent.features.shift_scheduler.tools import pending_publish
+
+    monkeypatch.setenv("SHIFT_SCHEDULER_DATA_DIR", str(BRUNCH))
+    since = datetime.now(UTC)
+    E.generate_draft("2026-12-21", True, 0.0, "2026-12-17T10:00:00+09:00")
+    [f] = pending_publish(since)
+    assert "호출 제안" in f.description

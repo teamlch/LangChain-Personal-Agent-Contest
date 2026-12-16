@@ -2,7 +2,11 @@
 
 from restaurant_agent.core.feature import Feature
 from restaurant_agent.features.shift_scheduler.prompts import build_system_prompt
-from restaurant_agent.features.shift_scheduler.tools import APPROVAL_REQUIRED, TOOLS
+from restaurant_agent.features.shift_scheduler.tools import (
+    APPROVAL_REQUIRED,
+    TOOLS,
+    pending_publish,
+)
 
 FEATURE = Feature(
     name="shift_scheduler",
@@ -14,4 +18,5 @@ FEATURE = Feature(
     tools=TOOLS,
     build_system_prompt=build_system_prompt,
     approval_required=APPROVAL_REQUIRED,
+    followups=pending_publish,
 )
