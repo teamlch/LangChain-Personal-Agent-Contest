@@ -49,6 +49,8 @@ class EventRun:
         self.event = event
         self.store_name = store_name  # 결과물 문장에 쓰는 가게 이름
         self.deliverables: list[dict[str, Any]] = []
+        # 에이전트가 끝난 뒤 받은 승인(후속 조치)의 결과. 최종 보고는 그 전에 쓰였으므로 기록에 덧붙인다
+        self.after: list[dict[str, Any]] = []
         self.features = list(features) if features is not None else discover_features()
         self.started_at = datetime.now(UTC)
         self._followups: list[Followup] = []
@@ -82,6 +84,7 @@ class EventRun:
             "approvals": self.approvals,
             "pending": self.pending,
             "deliverables": self.deliverables,
+            "after": self.after,
             "followups_pending": bool(self._followups),
             "calls": calls,
             "waiting": waiting,
@@ -99,6 +102,7 @@ class EventRun:
         run.started_at = datetime.fromisoformat(data["started_at"])
         run.approvals = list(data.get("approvals", []))
         run.deliverables = list(data.get("deliverables", []))
+        run.after = list(data.get("after", []))
         run.trace.calls = list(data.get("calls", []))
         run.trace._waiting = {k: run.trace.calls[i] for k, i in data.get("waiting", {}).items()}
         run.trace.keep_full = set(data.get("keep_full", []))
@@ -138,6 +142,7 @@ class EventRun:
             followups, self._followups = self._followups, []
             for f, d in zip(followups, decisions, strict=True):
                 call = {"name": f.name, "agent": "followup", "args": f.args}
+                made = None
                 if d["type"] == "approve":
                     out = f.execute()
                     call |= {"status": "ok", "output": "사장님 승인 후 실행"}
@@ -146,6 +151,9 @@ class EventRun:
                         self.deliverables.append(made)
                 else:
                     call |= {"status": "rejected", "output": d.get("message", "")}
+                self.after.append(
+                    {"name": f.name, "approved": d["type"] == "approve", "deliverable": made}
+                )
                 self.trace.calls.append(call)
             return None
         return self._step(self.agent.invoke(Command(resume={"decisions": decisions}), self.config))
@@ -204,6 +212,7 @@ class EventRun:
             outcome = "no_action"
         else:
             outcome = "acted"
+        final = with_after(final, self.after)
         return RunRecord(
             event_id=self.event.id,
             event_type=self.event.type,
@@ -215,3 +224,52 @@ class EventRun:
             approvals=self.approvals,
             deliverables=made,
         )
+
+
+# ---- 실행 뒤 승인 결과를 최종 보고에 반영 ----------------------------------------------
+# 최종 보고는 후속 조치 승인 전에 쓰여 "공지 미발송" 같은 말이 남는다. 승인 결과로 첫 줄을 고치고
+# 맨 아래에 무엇이 실행됐는지 적는다. 모델이 쓴 본문은 그대로 둔다.
+
+_AFTER_LABEL = {"publish_schedule": "근무표 공지", "send_owner_alert": "사장님 알림"}
+_DONE_WORD = {"publish_schedule": "승인 후 공지 완료", "send_owner_alert": "승인 후 알림 보냄"}
+_REJECT_WORD = {
+    "publish_schedule": "공지 안 함(사장님 거절)",
+    "send_owner_alert": "알림 안 함(사장님 거절)",
+}
+# 승인 전 상태를 말하는 키워드: 승인 결과와 어긋나므로 첫 줄에서 뺀다
+_STALE = (
+    "미발송",
+    "미공지",
+    "공지 전",
+    "공지 안 함",
+    "승인 대기",
+    "확인 대기",
+    "알림 전",
+    "전송 전",
+)
+
+
+def with_after(final: str, after: list[dict[str, Any]]) -> str:
+    if not after:
+        return final
+    lines = []
+    for a in after:
+        made = a.get("deliverable") or {}
+        label = made.get("title") or _AFTER_LABEL.get(a["name"], a["name"])
+        if a["approved"]:
+            to = f" → {made['to']}" if made.get("to") else ""
+            lines.append(f"- 승인: {label}{to}")
+        else:
+            lines.append(f"- 거절: {label} (실행하지 않음)")
+    note = from_text(final)
+    if note.title and final.strip().startswith(("[", "**[", "#")) and note.keywords:
+        words = [k for k in note.keywords if not any(s in k for s in _STALE)]
+        status = [
+            (_DONE_WORD if a["approved"] else _REJECT_WORD).get(a["name"], "")
+            or ("승인 후 실행" if a["approved"] else "사장님 거절")
+            for a in after
+        ]
+        note.keywords = list(dict.fromkeys(status)) + words
+        body = note.detail
+        final = note.headline() + ("\n\n" + body if body else "")
+    return final.rstrip() + "\n\n**실행 뒤 사장님 결정**\n" + "\n".join(lines)

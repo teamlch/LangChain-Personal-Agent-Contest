@@ -59,3 +59,27 @@ def test_urgent_notice_goes_only_to_changed_staff():
     d = D.build("publish_schedule", {"draft_id": "U-1"}, out)
     assert d["kind"] == "notice" and d["title"] == "긴급 근무 변경 공지"
     assert d["to"] == "정유나, 윤서연" and d["text"].startswith("[근무 변경]")
+
+
+def test_final_report_reflects_approval_after_run():
+    """모델이 '공지 미발송'으로 끝냈어도, 실행 뒤 승인으로 공지됐으면 첫 줄과 끝에 반영한다."""
+    from restaurant_agent.core.notify import from_text
+    from restaurant_agent.core.runner import with_after
+
+    final = "[대타 확인] 윤서연 · 홀 10:00–15:00 · 공백 없음 · 공지 미발송\n\n대타 배정안입니다."
+    made = {"title": "긴급 근무 변경 공지", "to": "정유나, 윤서연"}
+    out = with_after(final, [{"name": "publish_schedule", "approved": True, "deliverable": made}])
+    assert (
+        from_text(out).headline()
+        == "[대타 확인] 승인 후 공지 완료 · 윤서연 · 홀 10:00–15:00 · 공백 없음"
+    )
+    assert "대타 배정안입니다." in out
+    assert out.endswith("- 승인: 긴급 근무 변경 공지 → 정유나, 윤서연")
+
+    rejected = with_after(final, [{"name": "publish_schedule", "approved": False}])
+    assert from_text(rejected).keywords[0] == "공지 안 함(사장님 거절)"
+    assert rejected.endswith("- 거절: 근무표 공지 (실행하지 않음)")
+
+    plain = with_after("그냥 보고", [{"name": "send_owner_alert", "approved": True}])
+    assert plain.startswith("그냥 보고") and "- 승인: 사장님 알림" in plain
+    assert with_after(final, []) == final
