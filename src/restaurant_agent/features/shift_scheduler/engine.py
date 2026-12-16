@@ -1355,6 +1355,9 @@ def plan_urgent_absence(
             "draft_id": result.get("draft_id"),
             "reported_at": reported_at,
             "handled_at": datetime.now().isoformat(timespec="seconds"),
+            # 매장 트윈(store_twin)이 '못 채운 칸 → 놓칠 매출 → 발주'를 계산할 때 읽는다
+            "name": st.name,
+            "gaps": gaps,
         },
     )
     return result

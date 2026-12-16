@@ -13,6 +13,7 @@ LangChain **Deep Agents** 로 만든, 동네 식당 사장님 한 분을 위한 
 | 1 | 매출·발주 비서 | 동혁 | [`features/sales_ordering`](src/restaurant_agent/features/sales_ordering) | 매출·발주 이력 분석 → 발주 추천 → 입력된 발주의 실수 확인 |
 | 2 | 이벤트 탐색 비서 | 진범 | [`features/event_scout`](src/restaurant_agent/features/event_scout) | 웹 검색으로 국가대표 경기·지역 행사·SNS 화제 등 매출 영향 이벤트 탐지 및 알림 |
 | 3 | 근무표 비서 | 경찬 | [`features/shift_scheduler`](src/restaurant_agent/features/shift_scheduler) | 직원 요청(휴무·교대)을 반영해 주간 근무표 초안 자동 작성·검사. 직원 평가·근태·불화 판단은 사장님이 직접 입력 |
+| 1↔3 | 매장 트윈 (근무표↔발주 연결) | 경찬 | [`features/store_twin`](src/restaurant_agent/features/store_twin) | 긴급 결근으로 빈 칸이 생기면 30분 단위로 손님·일손을 비교해 놓칠 매출 계산 → 일용직 호출 vs 발주 줄이기 판단 후 승인 요청 |
 
 ## 구조
 

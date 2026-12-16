@@ -48,7 +48,7 @@
 | `estimate_staffing_needs` | 분석 | 기본 인원 × (1 + 수요 예측% + 이벤트%) |
 | `generate_shift_draft` | 작성 | 초안. `keep_existing=True` 면 공지본에서 필요한 칸만 변경. `as_of` 로 그 시각까지 접수된 요청만 |
 | `validate_schedule` | 검사 | 공백·숙련자·주 52시간·개인 상한·연소자·휴무·가능 시간·7일 연속·관리자 제약·미반영 요청, 예상 인건비(주휴 포함) |
-| `handle_urgent_absence` | 작성 | 공지된 근무표에서 그 직원의 그날(또는 그 근무조) 칸만 대타. 한 사람이 전부 → 칸마다 따로 → 겸직 순. 대타 요청 문장·바뀐 사람용 공지문 준비. 처리 기록으로 중복 방지 |
+| `handle_urgent_absence` | 작성 | 공지된 근무표에서 그 직원의 그날(또는 그 근무조) 칸만 대타. 한 사람이 전부 → 칸마다 따로 → 겸직 순. 대타 요청 문장·바뀐 사람용 공지문 준비. 처리 기록으로 중복 방지 (기록에 못 채운 칸 `gaps` 도 남겨 [매장 트윈](../store_twin/README.md)이 놓칠 매출·발주 영향을 계산) |
 | `publish_schedule` | 외부 영향 (승인 필요) | error 있으면 차단. 공지본 저장, 요청 상태 applied/rejected, 공지문 생성 |
 
 ### 공지 승인 보장 (`pending_publish`, core `Feature.followups`)
