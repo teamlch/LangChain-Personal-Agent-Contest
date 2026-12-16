@@ -39,7 +39,8 @@ if [[ "$web" == "1" ]]; then
   echo "== web eslint =="
   (cd web && npm run lint)
   echo "== web tsc =="
-  (cd web && npx tsc --noEmit)
+  # LayoutProps/PageProps live in .next/types; generate them before tsc on a fresh clone.
+  (cd web && npx next typegen && npx tsc --noEmit)
 fi
 
 echo "lint ok"
