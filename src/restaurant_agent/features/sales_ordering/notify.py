@@ -9,14 +9,14 @@ import statistics
 from typing import Any
 
 from restaurant_agent.core.notify import Notification
+from restaurant_agent.core.wording import josa as _josa
+from restaurant_agent.core.wording import pack_parts as _pack_parts
+from restaurant_agent.core.wording import with_unit as _with_unit
 from restaurant_agent.features.sales_ordering.tools import (
     _clean,
     _items,
-    _josa,
     _orders_by_item,
-    _pack_parts,
     _try_num,
-    _with_unit,
 )
 
 MAX_CHANGE_KEYWORDS = 2
@@ -88,7 +88,7 @@ def _typical(item: str) -> float | None:
 
 
 def _unusual(items: list[dict[str, Any]]) -> list[str]:
-    """평소보다 터무니없이 많은 수량 설명 (예: '닭(10호) 1조마리는 평소(76마리)의 1.3e10배')."""
+    """평소보다 터무니없이 많은 수량 설명 (예: '닭(10호) 1조마리는 평소 76마리의 1.3e10배')."""
     out = []
     for it in items:
         name, qty = str(it.get("item")), _try_num(it.get("qty"))
@@ -96,7 +96,7 @@ def _unusual(items: list[dict[str, Any]]) -> list[str]:
         if qty and typical and qty >= typical * UNUSUAL_RATIO:
             unit = _unit(name, it.get("unit"))
             out.append(
-                f"{_josa(f'{name} {_qu(qty, unit)}', '는')} 평소({_qu(typical, unit)})의 "
+                f"{_josa(f'{name} {_qu(qty, unit)}', '는')} 평소 {_qu(typical, unit)}의 "
                 f"{_compact(round(qty / typical))}배"
             )
     return out
@@ -209,7 +209,7 @@ def correction_notification(args: dict[str, Any]) -> Notification:
             f"({_won(after_cost - before_cost)})",
         ]
     if unusual_old:
-        lines += ["", "원래 입력: " + "; ".join(unusual_old) + ". 0 을 더 입력했을 수 있습니다."]
+        lines += ["", "원래 입력: " + "; ".join(unusual_old) + ". 0을 더 입력했을 수 있습니다."]
     if unusual_new:
         lines += ["", "주의: 수정안 " + "; ".join(unusual_new) + ". 숫자를 다시 확인해 주세요."]
     if bad or not proposed:
@@ -252,7 +252,7 @@ def draft_notification(args: dict[str, Any]) -> Notification:
     if cost is not None:
         lines += ["", f"예상 금액: {_compact(round(cost))}원"]
     if unusual:
-        lines += ["", "주의: " + "; ".join(unusual) + ". 0 을 더 입력했을 수 있습니다."]
+        lines += ["", "주의: " + "; ".join(unusual) + ". 0을 더 입력했을 수 있습니다."]
     if args.get("memo"):
         lines += ["", f"메모: {args['memo']}"]
     lines += ["", "승인하면 발주서를 만듭니다 (거래처 전송 연동 전)."]

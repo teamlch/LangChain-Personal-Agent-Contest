@@ -14,6 +14,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from restaurant_agent.core.wording import with_unit
+
 WEEKDAYS = "월화수목금토일"
 
 
@@ -41,8 +43,9 @@ def _qty(it: dict[str, Any]) -> str:
     q = it.get("qty")
     if isinstance(q, float) and q.is_integer():
         q = int(q)
-    unit = str(it.get("unit") or "")
-    return f"{q} {unit}".strip() if unit[:1].isdigit() else f"{q}{unit}"
+    if isinstance(q, int | float) and not isinstance(q, bool):
+        q = f"{q:,}"
+    return with_unit(str(q), str(it.get("unit") or ""))  # 11 + '30구 판' → '11판(30구)'
 
 
 def _order_text(

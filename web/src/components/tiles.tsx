@@ -136,13 +136,29 @@ function ArgValue({ value }: { value: unknown }) {
   return <span>{String(value)}</span>;
 }
 
+/**
+ * 수량+단위를 사람이 읽는 순서로 (core/wording.py 의 with_unit 과 같은 규칙):
+ * 160+'30구 판' → '160판(30구)', 2+'4kg 박스(8통)' → '2박스(4kg·8통)', 40+'1개' → '40개',
+ * 2+'3kg' → '2개(3kg)', 3+'판' → '3판'
+ */
+function withUnit(qty: unknown, rawUnit: unknown): string {
+  const unit = String(rawUnit ?? "").trim();
+  if (!/^\d/.test(unit)) return `${qty}${unit}`;
+  const pack = unit.match(/^(\d[\d.,]*\s*[^\d\s]*)\s+(\S+)$/);
+  if (pack) {
+    const note = pack[2].match(/^([^()]+)\((.+)\)$/);
+    const counter = note ? note[1] : pack[2];
+    const spec = note ? `${pack[1]}·${note[2]}` : pack[1];
+    return `${qty}${counter}(${spec})`;
+  }
+  const single = unit.match(/^1\s*([^\d\s()×*]+)$/);
+  if (single) return `${qty}${single[1]}`;
+  return `${qty}개(${unit})`;
+}
+
 /** {item: 계란, qty: 3, unit: 판} → "계란 3판", 그 밖은 "항목: 값" 나열 */
 function objectLine(o: Record<string, unknown>): string {
-  if ("item" in o && "qty" in o) {
-    const unit = String(o.unit ?? "");
-    // '30구 판'·'1L 팩' 같은 포장 단위는 숫자와 붙지 않게 띄운다
-    return `${o.item} ${o.qty}${/^\d/.test(unit) ? " " : ""}${unit}`;
-  }
+  if ("item" in o && "qty" in o) return `${o.item} ${withUnit(o.qty, o.unit)}`;
   return Object.entries(o)
     .map(([k, v]) => `${ARG_LABEL[k] ?? k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
     .join(" · ");

@@ -38,6 +38,8 @@ from typing import Any
 from langchain_core.tools import tool
 
 from restaurant_agent.core.config import PROJECT_ROOT
+from restaurant_agent.core.wording import amount as _amt  # 수량+단위 ('160판(30구)')
+from restaurant_agent.core.wording import josa as _josa  # 받침에 맞는 조사
 
 WEEKDAYS = "월화수목금토일"
 MAX_HISTORY_DAYS = 62
@@ -261,100 +263,6 @@ def _clean(x: float) -> float | int:
     """표시용: 정수면 int, 아니면 소수 둘째 자리."""
     r = round(x, 2)
     return int(r) if r == int(r) else r
-
-
-_PACK_UNIT = re.compile(r"(\d[\d.,]*\s*[^\d\s]*)\s+(\S+)")  # '30구 판', '1kg 박스', '1L 팩'
-_SINGLE_UNIT = re.compile(r"1\s*([^\d\s]+)")  # '1개' (1개짜리 포장 = 그냥 개)
-
-
-def _pack_parts(unit: str) -> tuple[str, str] | None:
-    """포장 단위를 (세는 말, 규격) 으로 나눈다. '30구 판' → ('판', '30구'), '1개' → ('개', '').
-    숫자로 시작하지 않는 기본 단위(g, ml, 마리 …)는 None."""
-    unit = (unit or "").strip()
-    if not unit[:1].isdigit():
-        return None
-    if m := _PACK_UNIT.fullmatch(unit):
-        return m.group(2), m.group(1)
-    if m := _SINGLE_UNIT.fullmatch(unit):
-        return m.group(1), ""
-    return None
-
-
-def _with_unit(num: str, unit: str) -> str:
-    """숫자 글자와 단위를 사람이 읽는 순서로: '160'+'30구 판' → '160판(30구)', '500'+'g' → '500g'."""
-    unit = (unit or "").strip()
-    parts = _pack_parts(unit)
-    if parts is None:
-        return f"{num}{unit}"
-    counter, spec = parts
-    return f"{num}{counter}" + (f"({spec})" if spec else "")
-
-
-def _amt(qty: float, unit: str) -> str:
-    """수량+단위 표시. 포장 단위(판·박스·팩)는 사람이 세는 단위라 소수 한 자리까지만.
-    (0.04포대처럼 한 자리로 줄이면 0 이 되는 작은 양은 0 으로 보이지 않게 유효숫자 하나를 남긴다.)"""
-    if _pack_parts(unit) is not None:
-        r = round(qty, 1)
-        if r == 0 and qty:
-            return _with_unit(f"{qty:.1g}", unit)
-        return _with_unit(str(int(r)) if r == int(r) else str(r), unit)
-    return _with_unit(str(_clean(qty)), unit)
-
-
-# 숫자를 읽을 때 마지막 소리의 받침 (0 영, 1 일, 3 삼, 6 육, 7 칠, 8 팔 / 10 십, 100 백, 1000 천, 10000 만)
-_DIGIT_FINAL = {"0": "ㅇ", "1": "ㄹ", "3": "ㅁ", "6": "ㄱ", "7": "ㄹ", "8": "ㄹ"}
-_TENS_FINAL = {1: "ㅂ", 2: "ㄱ", 3: "ㄴ"}
-_LATIN_FINAL = {"g": "ㅁ", "m": "ㅁ", "l": "", "L": "", "%": ""}  # 그램·미터 / 리터·퍼센트
-_JONG = "_ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ"
-_JOSA = {  # 받침 있을 때 / 없을 때
-    "은": ("은", "는"),
-    "는": ("은", "는"),
-    "이": ("이", "가"),
-    "가": ("이", "가"),
-    "을": ("을", "를"),
-    "를": ("을", "를"),
-    "과": ("과", "와"),
-    "와": ("과", "와"),
-    "이라": ("이라", "라"),
-    "라": ("이라", "라"),
-    "으로": ("으로", "로"),
-    "로": ("으로", "로"),
-}
-
-
-def _final(text: str) -> str | None:
-    """글자의 마지막 소리 받침 ('' = 받침 없음, None = 모름). 끝의 괄호 설명·따옴표는 건너뛴다."""
-    t = re.sub(r"(\([^()]*\))+$", "", text.strip()).rstrip("'\" ")
-    if not t:
-        return None
-    c = t[-1]
-    if "가" <= c <= "힣":
-        return _JONG[(ord(c) - 0xAC00) % 28].replace("_", "")
-    if c.isdigit():
-        digits = re.search(r"[\d,.]*$", t).group().replace(",", "")
-        whole, _, frac = digits.partition(".")
-        if frac or not whole.strip("0"):
-            return _DIGIT_FINAL.get(c, "")
-        zeros = len(whole) - len(whole.rstrip("0"))
-        if zeros == 0:
-            return _DIGIT_FINAL.get(c, "")
-        return _TENS_FINAL.get(zeros, "ㄴ")  # 만·십만·억 … 은 모두 ㄴ
-    return _LATIN_FINAL.get(c)
-
-
-def _josa(text: str, josa: str) -> str:
-    """받침에 맞춰 조사를 붙인다: _josa('11판(30구)', '로') → '11판(30구)으로'."""
-    with_final, without = _JOSA[josa]
-    final = _final(text)
-    if final is None:
-        return (
-            f"{text}{with_final[0]}({without})"
-            if len(with_final) == 1
-            else f"{text}({with_final[0]}){without}"
-        )
-    if josa in ("으로", "로") and final == "ㄹ":
-        return f"{text}로"
-    return f"{text}{with_final if final else without}"
 
 
 @dataclass(frozen=True)
@@ -770,7 +678,7 @@ def build_recommendation(
                     "cover_days": 0,
                     "stock_at_delivery": _clean(at_delivery),
                     "buffer_pct": 0,
-                    "basis": f"{info.supplier} 은(는) {WEEKDAYS[target.weekday()]}요일 배송 없음 ({days})",
+                    "basis": f"{_josa(info.supplier, '은')} {WEEKDAYS[target.weekday()]}요일 배송 없음 ({days})",
                     "notes": ["배송 요일이 아니라 이 날 납품분은 발주할 수 없음"],
                 }
             )
@@ -849,6 +757,11 @@ def build_recommendation(
                 "notes": notes,
             }
         )
+
+    # 보고표에 그대로 옮겨 쓸 글자 ('11판(30구)'): 모델이 숫자와 포장 단위를 '11 30구 판' 처럼 붙이지 않게
+    for r in rows:
+        for key in ("recommended_qty", "forecast_usage", "stock_at_delivery"):
+            r[key.removesuffix("_qty") + "_text"] = _amt(r[key], r["unit"])
 
     by_supplier: dict[str, dict[str, Any]] = {}
     for r in rows:
@@ -1197,7 +1110,7 @@ def find_order_mistakes(
             "high",
             "past_delivery",
             None,
-            f"납품일 {delivery_date} 이(가) 재고 기준일 {stock_as_of} 와 같거나 이전입니다. "
+            f"납품일({delivery_date})이 재고 기준일({stock_as_of})과 같거나 이전입니다. "
             "날짜를 확인하세요 (수량 비교는 건너뜀).",
         )
 
@@ -1215,7 +1128,7 @@ def find_order_mistakes(
                 "high",
                 "invalid_qty",
                 name,
-                f"{name} 수량 '{line.get('qty')}' 을(를) 숫자로 읽을 수 없습니다.",
+                f"{name} 수량을 숫자로 읽을 수 없습니다 (입력: '{line.get('qty')}').",
             )
             q = 0.0
         if name in merged:
@@ -1234,11 +1147,13 @@ def find_order_mistakes(
         qty = line["qty"]
         unit = line.get("unit")
         if line["lines"] > 1:
+            known = master.get(name)
+            total = _amt(qty, unit or (known.unit if known else ""))
             add(
                 "high",
                 "duplicate_line",
                 name,
-                f"같은 발주 안에 {name} 이(가) {line['lines']}줄 들어 있습니다 (합계 {_clean(qty)}).",
+                f"같은 발주 안에 {_josa(name, '이')} {line['lines']}줄 들어 있습니다 (합계 {total}).",
             )
 
         info = master.get(name)
@@ -1246,9 +1161,10 @@ def find_order_mistakes(
             guess = difflib.get_close_matches(name, list(master), n=1, cutoff=0.6)
             if guess:
                 seen_items.add(guess[0])
-                msg = f"{name} 은(는) 등록된 품목이 아닙니다. '{guess[0]}' 을(를) 말씀하신 건가요?"
+                guessed = _josa(f"'{guess[0]}'", "을")
+                msg = f"{_josa(name, '은')} 등록된 품목이 아닙니다. {guessed} 말씀하신 건가요?"
             else:
-                msg = f"{name} 은(는) 등록된 품목이 아닙니다. 품목명을 확인하세요."
+                msg = f"{_josa(name, '은')} 등록된 품목이 아닙니다. 품목명을 확인하세요."
             add("medium", "unknown_item", name, msg, suggestion=guess[0] if guess else None)
             if not guess or guess[0] in merged:
                 continue
@@ -1267,7 +1183,7 @@ def find_order_mistakes(
                 "medium",
                 "supplier_mismatch",
                 name,
-                f"{name} 은(는) 평소 {info.supplier} 에서 받는 품목입니다.",
+                f"{_josa(name, '은')} 평소 {info.supplier}에서 받는 품목입니다.",
             )
         unit_ok = not unit or unit == info.unit
         if not unit_ok:
@@ -1279,7 +1195,7 @@ def find_order_mistakes(
                 f"단위가 {given} 입력됐습니다. 평소 단위는 '{info.unit}'입니다.",
             )
         if qty <= 0:
-            add("high", "invalid_qty", name, f"{name} 수량이 {_clean(qty)} 입니다.")
+            add("high", "invalid_qty", name, f"{name} 수량이 {_clean(qty)}입니다.")
             continue
 
         key = info.item  # 오타였다면 등록된 품목명
@@ -1293,13 +1209,13 @@ def find_order_mistakes(
             if ratio >= QTY_RATIO_ALERT or ratio <= 1 / QTY_RATIO_ALERT:
                 hint = ""
                 if 8 <= ratio <= 12 or 0.08 <= ratio <= 0.12:
-                    hint = " 0 을 하나 더/덜 입력했을 수 있습니다."
+                    hint = " 0을 하나 더/덜 입력했을 수 있습니다."
                 add(
                     "high",
                     "qty_outlier",
                     name,
                     f"{name} {_amt(qty, info.unit)}: 평소 발주량 중앙값 {_amt(typical, info.unit)}의 "
-                    f"{ratio:.1f}배입니다.{hint}",
+                    f"{ratio:,.1f}배입니다.{hint}",
                     typical_qty=_clean(typical),
                     ratio=round(ratio, 2),
                 )
@@ -1384,7 +1300,7 @@ def find_order_mistakes(
                     "high",
                     "duplicate_delivery",
                     name,
-                    f"{delivery_date} 납품분 {name} 은(는) 이미 {', '.join(sorted(set(dup)))} 로 발주돼 있습니다.",
+                    f"{delivery_date} 납품분 {_josa(name, '은')} 이미 {_josa(', '.join(sorted(set(dup))), '로')} 발주돼 있습니다.",
                 )
 
     # 평소 같은 거래처에 함께 넣던 품목 누락
@@ -1404,7 +1320,7 @@ def find_order_mistakes(
                 suggested = rec_line["recommended_qty"] if rec_line else None
                 if suggested == 0:
                     continue  # 재고로 충분해서 이번엔 안 시켜도 되는 품목
-                msg = f"{supplier} 발주의 {share:.0%} 에 들어가던 {name} 이(가) 빠졌습니다."
+                msg = f"{supplier} 발주의 {share:.0%}에 들어가던 {_josa(name, '이')} 빠졌습니다."
                 if suggested:
                     msg += f" 추천 {_amt(suggested, rec_line['unit'])} 추가를 제안합니다."
                     additions[name] = suggested
