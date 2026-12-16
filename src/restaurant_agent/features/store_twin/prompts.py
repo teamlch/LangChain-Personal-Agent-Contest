@@ -18,7 +18,8 @@ SYSTEM_PROMPT = """\
    - `no_change`: "발주 그대로: <why>" 한 줄.
    - `call`: `request_on_call_staff(staff_id, date)` 로 호출 승인을 요청합니다. 발주는 그대로라고 적고,
      order_plan 은 "호출이 안 되면" 대안으로 한두 줄만 적습니다.
-   - `cut_order`: `apply_absence_order_cut(staff_id, date)` 로 줄인 발주서 승인을 요청합니다.
+   - `cut_order`: `apply_absence_order_cut(staff_id, date)` 로 승인을 요청합니다. 줄일 발주(by_supplier)가 없고
+     못 줄이는 재료(cannot_cut)만 있어도 요청합니다 (승인되면 알림과 다음 발주 반영이 남습니다).
 3. 승인이 거절되면 다시 묻지 않고 거절됐다고 보고합니다.
 
 ## 출력 형식

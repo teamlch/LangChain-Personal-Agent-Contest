@@ -290,3 +290,40 @@ def test_cut_alerts_owner_for_what_it_cannot_cut(monkeypatch, brunch_env):
     assert "강민준" not in alert["body"]
     saved = (brunch_env / "alerts.jsonl").read_text(encoding="utf-8")
     assert "발주 조정 못 함" in saved
+
+
+def test_followup_says_which_orders_are_corrected_and_which_are_new(monkeypatch, brunch_env):
+    """승인 문구: 이미 넣은 발주를 고치는지, 새 발주서인지 나눠 보여 준다 (사장님이 모르고 승인하지 않게)."""
+    from datetime import UTC, datetime, timedelta
+
+    monkeypatch.setenv(
+        "OWNER_PROFILE_PATH", str(BRUNCH / "agent" / "store_twin" / "owner_profile_no_call.json")
+    )
+    _close_drafts()
+    since = datetime.now(UTC) - timedelta(minutes=1)
+    _absent("E01", "2026-12-19", FRI_CLOSE)
+    (f,) = TT.pending_absence_followups(since)
+    assert f.name == "apply_absence_order_cut"
+    assert "이미 넣은 발주 수정: 12/19(토) 미금베이커리 우유식빵(샌드위치용) 8→" in f.description
+    assert "새 발주서: 12/23(수) 이천계란농장" in f.description
+    assert "줄인 발주서를 만들까요" not in f.description
+
+
+def test_cannot_cut_only_still_asks_alerts_and_adjusts(monkeypatch, brunch_env):
+    """줄일 발주가 없고 못 줄이는 재료만 있어도 승인을 묻고, 알림·소진 보정을 남긴다."""
+    from datetime import UTC, datetime, timedelta
+
+    from restaurant_agent.features.sales_ordering import tools as so
+
+    monkeypatch.setenv(
+        "OWNER_PROFILE_PATH", str(BRUNCH / "agent" / "store_twin" / "owner_profile_no_call.json")
+    )
+    monkeypatch.setattr(so, "_first_changeable_delivery", lambda info, day, now: None)
+    since = datetime.now(UTC) - timedelta(minutes=1)
+    _absent("E01", "2026-12-19", FRI_CLOSE)
+    (f,) = TT.pending_absence_followups(since)
+    assert "발주로 줄일 수 있는 건 없습니다" in f.description
+    assert "알림으로 남깁니다" in f.description
+    r = f.execute()
+    assert r["status"] == "applied" and r["owner_alert"] and not r["drafts"]
+    assert so.usage_adjustments_path().exists()  # 다음 발주가 결근을 안다

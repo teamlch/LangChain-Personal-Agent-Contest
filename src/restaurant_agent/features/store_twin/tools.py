@@ -127,6 +127,33 @@ def _cannot_cut_alert(p: dict[str, Any]) -> dict[str, Any] | None:
     )
 
 
+def _order_change_text(op: dict[str, Any]) -> str:
+    """승인 문구: 이미 넣은 발주를 고치는 것과 새 발주서, 못 줄이는 재료를 나눠 보여 준다."""
+
+    def group(s: dict[str, Any]) -> str:
+        day = T._md(datetime.fromisoformat(s["delivery_date"]).date())
+        cuts = ", ".join(f"{c['item']} {c['base_qty']:g}→{c['new_qty']:g}" for c in s["cuts"])
+        return f"{day} {s['supplier']} {cuts}"
+
+    fix = [group(s) for s in op.get("by_supplier", []) if s.get("correction_of")]
+    new = [group(s) for s in op.get("by_supplier", []) if not s.get("correction_of")]
+    left = op.get("cannot_cut") or []
+    parts = []
+    if fix:
+        parts.append("이미 넣은 발주 수정: " + "; ".join(fix) + ".")
+    if new:
+        parts.append("새 발주서: " + "; ".join(new) + ".")
+    if not fix and not new:
+        parts.append("발주로 줄일 수 있는 건 없습니다.")
+    if left:
+        names = ", ".join(x["item"] for x in left[:3]) + (
+            f" 등 {len(left)}가지" if len(left) > 3 else ""
+        )
+        parts.append(f"발주로 못 줄이는 재료({names})는 알림으로 남깁니다.")
+    parts.append("다음 매출 마감 추천에 덜 쓸 양을 반영합니다.")
+    return " ".join(parts)
+
+
 def _apply_cut(staff_id: str, date: str) -> dict[str, Any]:
     from restaurant_agent.features.sales_ordering.tools import (
         record_usage_adjustment,
@@ -142,8 +169,9 @@ def _apply_cut(staff_id: str, date: str) -> dict[str, Any]:
     if p.get("status") != "ok":
         return p
     op = p.get("order_plan")
-    if not op or not (op["by_supplier"] or op.get("cannot_cut")):
+    if not op or not op.get("less_usage"):
         return {"status": "nothing_to_cut", "key": key, "why": p.get("why")}
+    # 줄일 발주가 없어도(못 줄이는 재료만 있어도) 알림과 소진 보정은 남긴다: 다음 발주가 결근을 알게
     files = []
     for s in op["by_supplier"]:
         cuts = ", ".join(f"{c['item']} {c['base_qty']:g}→{c['new_qty']:g}" for c in s["cuts"])
@@ -319,11 +347,7 @@ def pending_absence_followups(since: datetime) -> list:
             f"(하루 예상 {_won(p['expected_day_sales_krw'])}). "
         )
         plan_b = p.get("order_plan") or {}
-        cut_text = ", ".join(
-            f"{c['item']} {c['base_qty']:g}→{c['new_qty']:g}"
-            for s in plan_b.get("by_supplier", [])
-            for c in s["cuts"]
-        )
+        cut_text = _order_change_text(plan_b)
         if p["decision"] == "call" and f"{p['key']}|call" not in T.load_applied():
             out.append(
                 Followup(
@@ -335,13 +359,13 @@ def pending_absence_followups(since: datetime) -> list:
                     execute=lambda s=staff_id, d=day: _request_call(s, d),
                 )
             )
-        elif p["decision"] == "cut_order" and plan_b.get("by_supplier"):
+        elif p["decision"] == "cut_order" and plan_b.get("less_usage"):
+            saved = f" (약 {_won(plan_b['saved_krw'])} 절약)" if plan_b.get("saved_krw") else ""
             out.append(
                 Followup(
                     name="apply_absence_order_cut",
                     args={"staff_id": staff_id, "date": day},
-                    description=head
-                    + f"{p['why']}. 줄인 발주서를 만들까요? {cut_text} (약 {_won(plan_b['saved_krw'])} 절약)",
+                    description=head + f"{p['why']}. {cut_text} 진행할까요?{saved}",
                     execute=lambda s=staff_id, d=day: _apply_cut(s, d),
                 )
             )
