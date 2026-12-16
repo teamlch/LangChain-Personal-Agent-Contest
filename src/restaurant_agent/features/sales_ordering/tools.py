@@ -588,10 +588,64 @@ def replace_drafts(
 
 
 def reset_order_ledger() -> None:
-    """장부를 비운다 (이벤트 재생을 처음부터 다시 할 때)."""
+    """장부와 소진 보정을 비운다 (이벤트 재생을 처음부터 다시 할 때)."""
     global _LEDGER_WRITES
     ledger_path().unlink(missing_ok=True)
     _LEDGER_WRITES += 1
+    usage_adjustments_path().unlink(missing_ok=True)
+
+
+# ---- 소진 보정: 다른 기능이 '그날 이 재료는 평소보다 덜(더) 쓴다'를 알려 두는 곳 -------------------
+
+
+def usage_adjustments_path() -> Path:
+    return drafts_dir() / "usage_adjustments.jsonl"
+
+
+def record_usage_adjustment(
+    key: str, day: str | date, less_usage: dict[str, float], reason: str
+) -> None:
+    """그날 품목별로 평소 예측보다 덜 쓸 양을 기록한다 (예: 직원 결근으로 놓칠 매출만큼).
+
+    기능 1 매출 마감 추천(recommend_order)과 발주 검사가 그날 예상 소진에서 이만큼 빼고 계산한다.
+    key 가 같으면 마지막 기록이 이긴다 (같은 결근을 다시 적용해도 두 번 빼지 않음).
+    빈 less_usage 로 기록하면 그 key 의 보정을 취소한다.
+    reason 은 사장님 보고에 날짜 뒤에 붙어 나오므로 직원 이름 없이 상황만 적는다 ('직원 결근으로 일손 부족').
+    """
+    rec = {
+        "key": str(key),
+        "day": (_d(day) if isinstance(day, str) else day).isoformat(),
+        "less_usage": {str(k): float(v) for k, v in less_usage.items() if float(v) > 0},
+        "reason": str(reason),
+    }
+    path = usage_adjustments_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+
+def _usage_adjustments() -> dict[tuple[date, str], list[tuple[float, str]]]:
+    """(날짜, 품목) → [(덜 쓸 양, 사유)]. key 별 마지막 기록만."""
+    path = usage_adjustments_path()
+    if not path.exists():
+        return {}
+    latest: dict[str, dict[str, Any]] = {}
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        try:
+            rec = json.loads(raw)
+            latest[str(rec["key"])] = rec
+        except (ValueError, KeyError, TypeError):
+            continue
+    out: dict[tuple[date, str], list[tuple[float, str]]] = defaultdict(list)
+    for rec in latest.values():
+        try:
+            day = _d(rec["day"])
+            for item, qty in (rec.get("less_usage") or {}).items():
+                if float(qty) > 0:
+                    out[(day, str(item))].append((float(qty), str(rec.get("reason") or "")))
+        except (KeyError, ValueError, TypeError):
+            continue
+    return out
 
 
 def _ordered_at(r: dict[str, str]) -> datetime | None:
@@ -833,7 +887,14 @@ def build_recommendation(
     exclude_order_id: str | None = None,
     variability_z: float | None = None,
     now: datetime | None = None,
+    usage_adjustments: bool = False,
 ) -> dict[str, Any]:
+    """target 납품분 품목별 추천.
+
+    usage_adjustments: record_usage_adjustment 로 기록된 '그날 덜 쓸 양'을 반영한다.
+    납품 전날까지의 날이면 납품일 재고가 그만큼 늘고, 발주가 책임지는 기간의 날이면 예상 소진이 준다.
+    매출 마감 추천·발주 검사용. 기준 추천이 필요한 곳(매장 트윈 계산, 백테스트)은 끈 채로 부른다.
+    """
     if variability_z is None:
         variability_z = VARIABILITY_Z
     items = _items()
@@ -858,6 +919,7 @@ def build_recommendation(
         return {"status": "error", "message": bad}
     factor = 1 + demand_adjustment_pct / 100
     orders_by_item = _orders_by_item()
+    adjustments = _usage_adjustments() if usage_adjustments else {}
     rows = []
     for info in items.values():
         at_delivery = _stock_at_delivery(
@@ -891,6 +953,23 @@ def build_recommendation(
         cover = info.cover_days(target)
         fc = _daily_forecasts(info.item, target, cover, usage)
         need = sum(f["qty"] for f in fc) * factor
+        adjust_notes = []
+        need_usual, at_usual = need, at_delivery
+        if adjustments:
+            # 납품 전에 덜 쓰면 납품일 재고가 늘고, 발주가 책임지는 기간에 덜 쓰면 필요량이 준다
+            for k in range(1, (target - as_of).days + cover):
+                day = as_of + timedelta(days=k)
+                for less, reason in adjustments.get((day, info.item), []):
+                    less = min(less, _day_need(info.item, day, usage)["qty"] * factor)
+                    if less <= 0:
+                        continue
+                    if day < target:
+                        at_delivery += less
+                    else:
+                        need = max(0.0, need - less)
+                    adjust_notes.append(
+                        f"{_md(day)} {reason or '사용량 감소'} → 덜 쓸 양 {_amt(less, info.unit)} 반영"
+                    )
 
         buffer_pct = safety_stock_pct
         notes = []
@@ -938,6 +1017,15 @@ def build_recommendation(
                     f"쓰는 양 {_amt(in_shelf, info.unit)}보다 커서 사면 남고 안 사면 모자람 "
                     "→ 소포장 거래처나 이 재료를 쓰는 메뉴 조정 검토"
                 )
+        if adjust_notes:
+            # 보정으로 포장 수가 바뀐 품목만 알린다 (0.01병 같은 자잘한 보정까지 보고에 올리지 않게)
+            grow, pack = 1 + buffer_pct / 100, info.pack_size
+            now_packs, usual_packs = (
+                max(0, math.ceil((n * grow - a) / pack - 1e-9))
+                for n, a in ((need, at_delivery), (need_usual, at_usual))
+            )
+            if now_packs != usual_packs:
+                notes.extend(adjust_notes)
         if qty == 0:
             notes.append("납품일 재고로 발주 주기 동안 충분 → 발주 불필요")
         if info.pack_size > 1 and qty:
@@ -1457,7 +1545,12 @@ def find_order_mistakes(
     recommendation = None
     if delivery_date is not None:
         rec = build_recommendation(
-            delivery_date, 0.0, safety_stock_pct, max_waste_pct, exclude_order_id=order_id
+            delivery_date,
+            0.0,
+            safety_stock_pct,
+            max_waste_pct,
+            exclude_order_id=order_id,
+            usage_adjustments=True,
         )
         if rec["status"] == "ok":
             recommendation = {r["item"]: r for r in rec["lines"]}
@@ -2097,6 +2190,7 @@ def recommend_order(
         safety_stock_pct,
         max_waste_pct,
         now=_dt(now) if now else None,
+        usage_adjustments=True,
     )
 
 

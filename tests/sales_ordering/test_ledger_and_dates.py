@@ -416,3 +416,48 @@ def test_late_note_uses_readable_deadline():
     )
     late = rec["by_supplier"]["치즈앤델리"]["late"]["message"]
     assert "주문 마감(12/17(목) 15:00)" in late and "2026-12-17" not in late
+
+
+def test_usage_adjustment_lowers_daily_close_recommendation():
+    """다른 기능이 '그날 덜 쓴다'고 기록하면 매출 마감 추천이 그만큼 줄인다 (예: 직원 결근)."""
+    args = {"target_date": "2026-12-19", "max_waste_pct": 4, "safety_stock_pct": 10}
+
+    def bread(out):
+        return next(x for x in out["lines"] if x["item"] == "우유식빵(샌드위치용)")
+
+    usual = bread(T.recommend_order.invoke(args))
+    assert usual["recommended_qty"] >= 2
+    less = float(usual["forecast_usage"]) / 2
+    T.record_usage_adjustment(
+        "absence|E01|2026-12-19",
+        "2026-12-19",
+        {"우유식빵(샌드위치용)": less},
+        "직원 결근으로 일손 부족",
+    )
+    cut = bread(T.recommend_order.invoke(args))
+    assert cut["recommended_qty"] < usual["recommended_qty"]
+    assert any(n.startswith("12/19(토) 직원 결근으로 일손 부족 → 덜 쓸 양") for n in cut["notes"])
+
+    # 같은 key 로 다시 기록해도 두 번 빼지 않는다
+    T.record_usage_adjustment(
+        "absence|E01|2026-12-19",
+        "2026-12-19",
+        {"우유식빵(샌드위치용)": less},
+        "직원 결근으로 일손 부족",
+    )
+    assert bread(T.recommend_order.invoke(args))["recommended_qty"] == cut["recommended_qty"]
+
+    # 납품 전날 덜 쓰면 납품일 재고가 는다 (12/18 기록 → 12/19 납품분)
+    T.record_usage_adjustment("other", "2026-12-18", {"우유식빵(샌드위치용)": 1}, "단체 예약 취소")
+    assert float(bread(T.recommend_order.invoke(args))["stock_at_delivery"]) > float(
+        cut["stock_at_delivery"]
+    )
+
+    # 기준 추천(매장 트윈·백테스트용)은 보정 없이 그대로
+    base = bread(T.build_recommendation(T._d("2026-12-19"), 0.0, 10, 4))
+    assert base["recommended_qty"] == usual["recommended_qty"]
+
+    # 빈 보정으로 취소, 장부 초기화로 모두 비움
+    T.record_usage_adjustment("other", "2026-12-18", {}, "")
+    T.reset_order_ledger()
+    assert bread(T.recommend_order.invoke(args))["recommended_qty"] == usual["recommended_qty"]

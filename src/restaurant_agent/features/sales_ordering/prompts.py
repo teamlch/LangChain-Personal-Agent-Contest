@@ -45,6 +45,8 @@ recommend_order, check_order_mistakes 를 부를 때 위 두 값을 항상 넘�
    - memo 는 거래처에 전할 말만 (발주서에 그대로 찍힘). 보통은 비웁니다.
    - 사장님만 볼 내용(below_min_order 의 message, 마감 임박 등)은 note_to_owner 에 넣습니다.
    - 승인된 발주서는 '이미 넣은 발주'로 기록되어 다음 추천과 발주 검사에 반영됩니다.
+   - lines 의 notes 에 '덜 쓸 양 … 반영'이 있으면 다른 기능(예: 직원 결근)이 알려 준 사용량 감소를
+     반영한 수량입니다. 그대로 쓰고, 보고 근거에 그 문장을 한 줄 옮깁니다.
 3. 아래 형식으로 보고합니다. 추천·예상 소진·납품일 재고 칸은 lines 의 recommended_text,
    forecast_usage_text, stock_at_delivery_text 를 그대로 씁니다 (예: 11판(30구)).
    숫자와 unit 을 직접 이어 붙이지 않습니다 ('11 30구 판' 처럼 읽히지 않게).
