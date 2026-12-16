@@ -154,3 +154,36 @@ def test_followup_skipped_when_owner_already_rejected_same_tool(profile, order_e
     ]
     pending = run._check_followups()
     assert [p["name"] for p in pending] == ["send_owner_alert"]
+
+
+def test_trace_names_subagent_without_parent_chain():
+    """실제 모델이 도구를 한꺼번에 부르면 부모 체인 콜백이 없어도, 에이전트 이름으로 하위 에이전트를 남긴다."""
+    from uuid import uuid4
+
+    from restaurant_agent.core.trace import MAIN_AGENT_NAME, ToolTrace
+
+    trace = ToolTrace()
+    trace.on_tool_start(
+        {"name": "task"},
+        "",
+        run_id=uuid4(),
+        parent_run_id=uuid4(),
+        inputs={"subagent_type": "shift_scheduler"},
+        metadata={"lc_agent_name": MAIN_AGENT_NAME},
+    )
+    trace.on_tool_start(
+        {"name": "load_staff_roster"},
+        "",
+        run_id=uuid4(),
+        parent_run_id=uuid4(),
+        inputs={},
+        metadata={"lc_agent_name": "shift_scheduler"},
+    )
+    trace.on_tool_start(
+        {"name": "web_search"}, "", run_id=uuid4(), parent_run_id=uuid4(), inputs={}
+    )
+    assert [(c["agent"], c["name"]) for c in trace.calls] == [
+        ("main", "task"),
+        ("shift_scheduler", "load_staff_roster"),
+        ("main", "web_search"),
+    ]

@@ -17,6 +17,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from restaurant_agent.core.feature import Feature, discover_features
 from restaurant_agent.core.profile import OwnerProfile
+from restaurant_agent.core.trace import MAIN_AGENT_NAME
 
 NO_ACTION_MARKER = "[NO_ACTION]"
 
@@ -70,5 +71,5 @@ def build_agent(
         subagents=[f.to_subagent(profile) for f in features],
         # 승인(interrupt) 후 재개하려면 체크포인터가 필요하다.
         checkpointer=checkpointer if checkpointer is not None else InMemorySaver(),
-        name="restaurant-owner-agent",
+        name=MAIN_AGENT_NAME,
     )

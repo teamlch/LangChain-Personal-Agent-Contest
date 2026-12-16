@@ -17,6 +17,7 @@ from uuid import UUID
 from langchain_core.callbacks import BaseCallbackHandler
 
 MAIN = "main"
+MAIN_AGENT_NAME = "restaurant-owner-agent"  # core/agent.py 의 메인 에이전트 이름
 # 도구 함수에 주입되는 실행 문맥. 입력 기록에서 뺀다.
 _INJECTED = {"runtime", "state", "tool_call_id", "config", "store", "callbacks"}
 MAX_TEXT = 600
@@ -62,6 +63,14 @@ def _output_text(output: Any) -> str:
         except (TypeError, ValueError):
             content = str(content)
     return _clip(content)
+
+
+def _agent_name(metadata: dict[str, Any] | None) -> str | None:
+    """도구를 부른 에이전트 이름. 메인 에이전트면 MAIN, 알 수 없으면 None."""
+    name = (metadata or {}).get("lc_agent_name")
+    if not name:
+        return None
+    return MAIN if name == MAIN_AGENT_NAME else str(name)
 
 
 class ToolTrace(BaseCallbackHandler):
@@ -114,7 +123,9 @@ class ToolTrace(BaseCallbackHandler):
             self._parents[run_id] = parent_run_id
             if name == "task":
                 self._agent_of_task[run_id] = str(args.get("subagent_type") or "subagent")
-            agent = self._agent(run_id)
+            # 실제 모델은 도구를 여러 개 한꺼번에 부르면 도구 실행의 부모 체인 콜백이 오지 않아
+            # 부모를 따라 올라가지 못한다. LangChain 이 붙여 주는 에이전트 이름을 먼저 쓴다.
+            agent = _agent_name(kw.get("metadata")) or self._agent(run_id)
             key = _key(name, agent, args)
             call = self._waiting.pop(key, None)
             if call is None:
