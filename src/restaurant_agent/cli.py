@@ -110,7 +110,14 @@ def cmd_replay(args: argparse.Namespace) -> None:
     passed_ids = {id(e) for e in passed}
     for event in events:
         if id(event) not in passed_ids:
-            record = RunRecord(event.id, event.type, "-", "duplicate", "중복 이벤트, 처리 생략")
+            record = RunRecord(
+                event.id,
+                event.type,
+                "-",
+                "duplicate",
+                "중복 이벤트, 처리 생략",
+                occurred_at=event.occurred_at.isoformat(),
+            )
         else:
             print(f"\n=== {event.type} ({event.id}) ===")
             record = run_event(agent, event, args.auto_approve, profile.restaurant_name)

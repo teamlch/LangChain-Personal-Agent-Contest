@@ -499,6 +499,7 @@ def _record_duplicate(event: Event, title: str) -> None:
             "duplicate",
             "같은 일이 다시 들어와 처리하지 않았습니다 (이벤트 id 중복).",
             title=title,
+            occurred_at=event.occurred_at.isoformat(),
         ),
     )
 

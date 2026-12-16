@@ -130,6 +130,7 @@ def test_followup_asks_approval_after_agent_finishes(profile, order_event):
         assert run.resume([decision]) is None
         assert sent == expected_sent
         assert run.record().outcome == outcome
+        assert run.record().occurred_at == order_event.occurred_at.isoformat()  # 일어난 시각
         last = run.record().tool_calls[-1]
         assert (last["name"], last["agent"]) == ("send_owner_alert", "followup")
         assert last["status"] == ("ok" if expected_sent else "rejected")

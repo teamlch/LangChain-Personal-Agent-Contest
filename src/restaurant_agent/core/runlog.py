@@ -32,6 +32,8 @@ class RunRecord:
     title: str = ""
     # 사장님 승인 후 실행된 행동이 만든 결과물 (core/deliverable.py 형식). 복사해서 보낼 문장 포함.
     deliverables: list[dict[str, Any]] = field(default_factory=list)
+    # 일이 실제로 일어난 시각 (이벤트 occurred_at). recorded_at 은 비서가 처리를 끝낸 시각.
+    occurred_at: str = ""
 
 
 def write_record(runs_dir: Path, record: RunRecord) -> Path:
