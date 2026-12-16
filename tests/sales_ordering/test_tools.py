@@ -667,8 +667,8 @@ def test_correction_notification_keywords_and_detail():
         "[발주 수정 요청] 한빛축산 · 닭 400→70마리 · 치킨무 +60개 · 폐기 위험 · -"
     )
     assert "원" in head.split(" · ")[-1]
-    assert "닭(10호): 400 → 70마리" in note.detail
-    assert "치킨무: 0 → 60개 (추가)" in note.detail
+    assert "닭(10호): 400마리 → 70마리" in note.detail
+    assert "치킨무: 60개 추가" in note.detail
     assert "거절하면 원래 발주를 그대로 둡니다" in note.detail
 
 
@@ -747,7 +747,7 @@ def test_order_after_cutoff_needs_confirmation(tmp_path, monkeypatch):
     assert "past_cutoff" not in {i["type"] for i in ok["issues"]}
     late = check_order_mistakes.invoke({**args, "ordered_at": "2026-12-14T15:30:00+09:00"})
     issue = next(i for i in late["issues"] if i["type"] == "past_cutoff")
-    assert issue["action"] == "확인 필요" and "2026-12-16" in issue["message"]
+    assert issue["action"] == "확인 필요" and "12/16" in issue["message"]
     bad = check_order_mistakes.invoke({**args, "ordered_at": "어제 밤"})
     assert bad["status"] == "error" and "ISO" in bad["message"]
 

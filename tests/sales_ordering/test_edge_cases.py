@@ -79,7 +79,11 @@ def test_past_delivery_date_flagged(data, d):
 def test_slash_date_accepted_and_garbage_date_explained(data):
     assert _check(items=[{**CHICKEN, "qty": 70}], delivery_date="2026/12/16")["status"] != "error"
     out = _check(items=[{**CHICKEN, "qty": 70}], delivery_date="내일")
-    assert out["status"] == "error" and "YYYY-MM-DD" in out["message"]
+    assert out["status"] == "error" and "12월 18일처럼 적어 주세요" in out["message"]
+    # 사람이 적는 날짜도 읽는다
+    assert _check(items=[{**CHICKEN, "qty": 70}], delivery_date="12월 16일")["delivery_date"] == (
+        "2026-12-16"
+    )
 
 
 @pytest.mark.parametrize(
@@ -259,7 +263,7 @@ def test_unusual_proposal_needs_check(data):
         }
     )
     assert "수량 확인 필요" in note.headline()
-    assert "평소 76마리의 92배" in note.detail
+    assert "평소 76마리의 92.1배" in note.detail
 
 
 def test_unusual_draft_needs_check(data):

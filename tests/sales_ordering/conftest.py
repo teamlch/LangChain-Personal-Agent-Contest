@@ -15,3 +15,9 @@ def _chicken_profile(monkeypatch):
 def _chicken_data(monkeypatch):
     """.env 에 282 발주 데이터 경로가 있어도 여기 테스트는 치킨집 예제 데이터로."""
     monkeypatch.delenv("SALES_ORDERING_DATA_DIR", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_order_drafts(tmp_path_factory, monkeypatch):
+    """발주 장부(order_ledger.jsonl)가 테스트끼리 섞이지 않게 테스트마다 새 발주서 폴더."""
+    monkeypatch.setenv("ORDER_DRAFTS_DIR", str(tmp_path_factory.mktemp("order_drafts")))
