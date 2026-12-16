@@ -1,7 +1,7 @@
 """매장 트윈: 일손(근무표) → 시간대별로 받을 수 있는 주문 → 놓치는 매출 → 덜 쓰는 재료 → 발주.
 
 기능 3(근무표)과 기능 1(발주)을 잇는 계산부. 모델 없이 결정적으로 계산한다.
-기능 1 코드는 고치지 않고 공개 함수(build_recommendation, order_deadline, data_dir)만 부른다.
+기능 1 코드는 고치지 않고 공개 함수만 부른다. 발주 수량은 기능 1 plan_usage_change 가 정한다 (같은 계산을 두 곳에 두지 않음).
 
 계산 순서
 1. 그날 30분 칸마다 예상 수요 = 최근 4주 같은 요일 평균 (09_slot_staffing_outcome 의 주문수·메인메뉴,
@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import csv
 import json
-import math
 import os
 from collections import defaultdict
 from datetime import date, datetime, timedelta
@@ -389,45 +388,12 @@ def schedules_for(staff_id: str, day: date) -> dict[str, Any]:
 # ---- 6. 발주 조정 ---------------------------------------------------------------------
 
 
-# 발주로 못 줄여 남을 재료 중 이 금액 이상이고 한 포장의 10% 이상만 사장님께 알린다 (자잘한 것 제외)
-CANNOT_CUT_ALERT_KRW = 1000
+ABSENCE_REASON = "직원 결근으로 일손 부족"  # 사장님 보고에 그대로 나온다: 직원 이름 없이 상황만
 
 
-def _first_open_delivery(
-    supplier: str, delivery_days: set[int], day: date, now: datetime, shelf: int
-) -> tuple[date, str] | None:
-    """덜 쓴 재료를 반영할 납품일: 아직 주문 마감 전인 납품 중 휴무일을 덮거나 그 뒤 첫 납품.
-
-    돌려주는 how: "window"(그 납품분이 휴무일을 덮음 → 예상 소진이 준다),
-                  "after"(휴무일 뒤 첫 납품 → 납품일 재고가 는다).
-    """
-    start = now.date()
-    for k in range(0, 15):
-        t = start + timedelta(days=k)
-        if delivery_days and t.weekday() not in delivery_days:
-            continue
-        deadline = so.order_deadline(supplier, t)
-        if deadline is None:
-            deadline = datetime.combine(t - timedelta(days=1), datetime.max.time())
-        if now > deadline:
-            continue
-        if t <= day:
-            # t 납품분이 day 까지 버티는지: 다음 배송일이 day 이후면 덮는다
-            nxt = next(
-                (
-                    t + timedelta(days=j)
-                    for j in range(1, 15)
-                    if not delivery_days or (t + timedelta(days=j)).weekday() in delivery_days
-                ),
-                t + timedelta(days=1),
-            )
-            if nxt > day:
-                return t, "window"
-            continue
-        if shelf and (t - day).days >= shelf:
-            return None  # 덜 쓴 재료가 다음 납품 전에 상한다 → 발주로는 못 줄임
-        return t, "after"
-    return None
+def adjustment_key(staff_id: str, day: date) -> str:
+    """기능 1 소진 보정 key: 같은 결근은 같은 key 라 다시 적용해도 두 번 빼지 않는다."""
+    return f"store_twin|{staff_id}|{day.isoformat()}"
 
 
 def order_cuts(
@@ -436,159 +402,17 @@ def order_cuts(
     now: datetime,
     safety_stock_pct: float,
     max_waste_pct: float | None,
+    key: str,
 ) -> dict[str, Any]:
-    """덜 쓰는 재료(delta) → 거래처·납품일별 발주 줄이기 제안.
+    """덜 쓰는 재료(delta) → 거래처·납품일별 발주 조정. 계산은 기능 1 이 한다.
 
-    기능 1 build_recommendation 의 같은 품목 줄(예상 소진·납품일 재고·여유분)을 그대로 쓰고,
-    부족분에서 덜 쓰는 양만 빼서 포장 단위로 다시 올린다. 기능 1 추천보다 늘리는 일은 없다.
+    기능 1 plan_usage_change 가 매출 마감 추천과 같은 계산으로 납품분마다 정한다:
+    이미 넣은 발주가 있으면 수정안(correction_of), 없으면 새 발주서, 마감이 지나 상하면 cannot_cut.
+    그래서 줄인 뒤 마감 추천이 다시 채우거나 더 줄이는 어긋남이 없다. 기능 1 추천보다 늘리는 일도 없다.
     """
-    items = items_table()
-    recs: dict[tuple[date, str | None], dict[str, Any]] = {}
-    lines: list[dict[str, Any]] = []
-    skipped: list[dict[str, Any]] = []
-    existing: dict[tuple[str, date], dict[str, Any] | None] = {}
-    for item, dq in sorted(
-        delta.items(), key=lambda x: -x[1] * items.get(x[0], {}).get("unit_price", 0)
-    ):
-        info = items.get(item)
-        if not info or dq <= 0:
-            continue
-        pick = _first_open_delivery(
-            info["supplier"], info["delivery_days"], day, now, info["shelf"]
-        )
-        if pick is None:
-            skipped.append(
-                {
-                    "item": item,
-                    "supplier": info["supplier"],
-                    "unit": info["unit"],
-                    "less_usage": round(dq, 3),
-                    "value_krw": round(dq * info["unit_price"]),
-                    "reason": "주문 마감이 지났고 다음 납품 전에 상해서 발주로 줄일 수 없음",
-                }
-            )
-            continue
-        target, how = pick
-        # 그 거래처·납품일에 이미 들어간 발주(승인한 발주서·실제 발주)가 있으면 새 발주서 대신 그 발주를 고친다
-        key = (info["supplier"], target)
-        if key not in existing:
-            found = so.existing_orders(info["supplier"], target)
-            existing[key] = found[0] if found else None
-        prior = existing[key]
-        rkey = (target, prior["order_id"] if prior else None)
-        if rkey not in recs:
-            recs[rkey] = so.build_recommendation(
-                target,
-                0.0,
-                safety_stock_pct,
-                max_waste_pct,
-                now=now,
-                exclude_order_id=prior["order_id"] if prior else None,
-            )
-        rec = recs[rkey]
-        if rec.get("status") != "ok":
-            skipped.append(
-                {
-                    "item": item,
-                    "supplier": info["supplier"],
-                    "unit": info["unit"],
-                    "less_usage": round(dq, 3),
-                    "value_krw": round(dq * info["unit_price"]),
-                    "reason": rec.get("message", "추천 계산 실패"),
-                }
-            )
-            continue
-        line = next((r for r in rec["lines"] if r["item"] == item), None)
-        if not line:
-            continue
-        pack = info["pack"]
-        need, stock, buf = (
-            float(line["forecast_usage"]),
-            float(line["stock_at_delivery"]),
-            float(line["buffer_pct"]),
-        )
-        if prior:
-            # 이미 넣은 수량이 기준: 그보다 늘리지 않는다 (그 발주에 없는 품목은 건드리지 않음)
-            base_qty = float(sum(float(i["qty"]) for i in prior["items"] if i["item"] == item))
-            if not base_qty:
-                continue
-        else:
-            base_qty = float(line["recommended_qty"])
-        short = need * (1 + buf / 100) - stock - dq
-        new_qty = math.ceil(short / pack - 1e-9) * pack if short > 0 else 0.0
-        new_qty = min(base_qty, new_qty)
-        lines.append(
-            {
-                "item": item,
-                "supplier": info["supplier"],
-                "unit": info["unit"],
-                "delivery_date": target.isoformat(),
-                "how": how,
-                "correction_of": prior["order_id"] if prior else None,
-                "less_usage": round(dq, 3),
-                "less_usage_text": f"{_clean(round(dq, 2))} × {info['unit']}",
-                "base_qty": _clean(base_qty),
-                "new_qty": _clean(new_qty),
-                "cut_qty": _clean(base_qty - new_qty),
-                "saved_krw": round((base_qty - new_qty) * info["unit_price"]),
-            }
-        )
-    changed = [x for x in lines if x["cut_qty"]]
-    by_supplier: dict[str, dict[str, Any]] = {}
-    for x in changed:
-        s = by_supplier.setdefault(
-            f"{x['supplier']}|{x['delivery_date']}",
-            {
-                "supplier": x["supplier"],
-                "delivery_date": x["delivery_date"],
-                "correction_of": x["correction_of"],
-                "cuts": [],
-                "saved_krw": 0,
-            },
-        )
-        s["cuts"].append(x)
-        s["saved_krw"] += x["saved_krw"]
-    for s in by_supplier.values():
-        target = date.fromisoformat(s["delivery_date"])
-        cut = {c["item"]: c["new_qty"] for c in s["cuts"]}
-        prior = existing.get((s["supplier"], target))
-        rec = recs[(target, prior["order_id"] if prior else None)]
-        s["order_by"] = rec["by_supplier"].get(s["supplier"], {}).get("order_by")
-        if prior:
-            # 이미 넣은 발주를 고친 수정안 (원래 발주 + 이번 조정)
-            s["original_items"] = prior["items"]
-            s["order_items"] = [
-                {**i, "qty": cut.get(i["item"], i["qty"])}
-                for i in prior["items"]
-                if cut.get(i["item"], i["qty"])
-            ]
-            continue
-        # 거래처별 완성 발주서(기능 1 추천 + 이번 조정): 승인되면 이대로 발주서를 만든다
-        full = []
-        for r in rec["lines"]:
-            if r["supplier"] != s["supplier"] or not r["recommended_qty"]:
-                continue
-            qty = cut.get(r["item"], r["recommended_qty"])
-            if qty:
-                full.append({"item": r["item"], "qty": qty, "unit": r["unit"]})
-        s["order_items"] = full
-    return {
-        "lines": lines,
-        "changed": changed,
-        "unchanged_count": len(lines) - len(changed),
-        "skipped": skipped,
-        # 사장님께 따로 알릴 것: 발주로 못 줄여 남을 재료 (아주 적은 양은 뺀다)
-        "cannot_cut": [
-            x
-            for x in skipped
-            if x.get("value_krw", 0) >= CANNOT_CUT_ALERT_KRW
-            and x.get("less_usage", 0) >= 0.1 * items.get(x["item"], {}).get("pack", 1)
-        ],
-        "by_supplier": sorted(
-            by_supplier.values(), key=lambda s: (s["delivery_date"], s["supplier"])
-        ),
-        "saved_krw": sum(x["saved_krw"] for x in changed),
-    }
+    return so.plan_usage_change(
+        key, day, delta, ABSENCE_REASON, now, safety_stock_pct, max_waste_pct
+    )
 
 
 # ---- 전체: 긴급 휴무 → 발주 계획 ---------------------------------------------------------------
@@ -771,13 +595,17 @@ def plan_absence_orders(
 
     basis = light if stockout_first else main
     plan = (
-        order_cuts(basis["_delta"], day, now, safety_stock_pct, max_waste_pct)
+        order_cuts(
+            basis["_delta"],
+            day,
+            now,
+            safety_stock_pct,
+            max_waste_pct,
+            adjustment_key(staff_id, day),
+        )
         if decision != "no_change"
         else None
     )
-    if plan is not None:
-        # 그날 덜 쓸 재료 전부 (발주를 못 줄이는 품목 포함). 적용하면 기능 1 소진 보정으로 넘긴다
-        plan["less_usage"] = {i: round(q, 3) for i, q in basis["_delta"].items() if q > 0}
     for x in (*scenarios.values(), *with_call.values()):
         x.pop("_delta")
     return {

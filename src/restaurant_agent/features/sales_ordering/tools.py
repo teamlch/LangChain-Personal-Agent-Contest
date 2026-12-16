@@ -498,6 +498,193 @@ def existing_orders(supplier: str, delivery_date: str | date) -> list[dict[str, 
     return list(by_id.values())[::-1]
 
 
+# 발주로 못 줄여 남을 재료 중 이 금액 이상이고 한 포장의 10% 이상만 알린다 (자잘한 것 제외)
+CANNOT_CUT_ALERT_KRW = 1000
+
+
+def _first_changeable_delivery(info: ItemInfo, day: date, now: datetime) -> date | None:
+    """그날(day) 덜 쓰는 양을 반영할 납품일: 아직 주문 마감 전인 납품 중 day 를 덮거나 그 뒤 첫 납품.
+
+    None: 마감이 지났고, 다음 납품 전에 남은 재료가 상한다 (발주로는 못 줄임).
+    """
+    as_of = _inventory()[0]
+    for k in range(0, 15):
+        t = now.date() + timedelta(days=k)
+        if as_of is not None and t <= as_of:
+            continue
+        if _undeliverable(info.supplier, t) or (
+            info.delivery_days and t.weekday() not in info.delivery_days
+        ):
+            continue
+        deadline = order_deadline(info.supplier, t)
+        if deadline is None:
+            deadline = datetime.combine(t - timedelta(days=1), datetime.max.time())
+        if now > deadline:
+            continue
+        if t <= day:
+            if t + timedelta(days=info.cover_days(t)) > day:
+                return t  # 이 납품분이 day 까지 버틴다 → 예상 소진이 준다
+            continue
+        if info.shelf_life_days and (t - day).days >= info.shelf_life_days:
+            return None
+        return t  # day 뒤 첫 납품 → 납품일 재고가 는다
+    return None
+
+
+def plan_usage_change(
+    key: str,
+    day: str | date,
+    less_usage: dict[str, float],
+    reason: str,
+    now: datetime,
+    safety_stock_pct: float = 10.0,
+    max_waste_pct: float | None = None,
+) -> dict[str, Any]:
+    """'그날 이 재료를 덜 쓴다'가 발주를 어떻게 바꿔야 하는지 (기록·실행은 하지 않는 미리보기).
+
+    다른 기능(예: 매장 트윈의 직원 결근)이 줄일 발주를 직접 계산하지 않고 이걸 부른다.
+    매출 마감 추천과 같은 계산(build_recommendation + 소진 보정)을 쓰므로, 줄인 뒤 다음 추천이
+    다시 채우거나 더 줄이는 일이 없다.
+
+    품목마다 아직 주문 마감 전인 첫 납품분(그날을 덮거나 그 뒤)을 고르고,
+    - 그 거래처·납품일에 이미 넣은 발주가 있으면: 그 발주를 기준으로 줄인 수정안 (correction_of)
+    - 없으면: 보정 반영 추천으로 만든 새 발주서 (기존 추천보다 줄어든 품목이 있을 때만)
+    - 마감이 지났고 다음 납품 전에 상하면: cannot_cut (사장님께 알릴 것)
+    적용할 때는 record_usage_adjustment(key, …) 로 같은 보정을 기록한다.
+    """
+    day = _d(day) if isinstance(day, str) else day
+    less = {str(k): float(v) for k, v in less_usage.items() if float(v) > 0}
+    change: UsageChange = (str(key), day, less, reason)
+    items = _items()
+    recs: dict[tuple[date, str | None, bool], dict[str, Any]] = {}
+
+    def rec(target: date, exclude: str | None, adjusted: bool) -> dict[str, Any]:
+        k = (target, exclude, adjusted)
+        if k not in recs:
+            recs[k] = build_recommendation(
+                target,
+                0.0,
+                safety_stock_pct,
+                max_waste_pct,
+                exclude_order_id=exclude,
+                now=now,
+                usage_adjustments=True,
+                extra_usage=change if adjusted else None,
+            )
+        return recs[k]
+
+    def qty_in(r: dict[str, Any], item: str) -> float | None:
+        if r.get("status") != "ok":
+            return None
+        return next((float(x["recommended_qty"]) for x in r["lines"] if x["item"] == item), None)
+
+    lines: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    existing: dict[tuple[str, date], dict[str, Any] | None] = {}
+    for item, dq in sorted(
+        less.items(), key=lambda x: -x[1] * getattr(items.get(x[0]), "unit_price", 0)
+    ):
+        info = items.get(item)
+        if info is None:
+            continue
+        target = _first_changeable_delivery(info, day, now)
+        if target is None:
+            skipped.append(
+                {
+                    "item": item,
+                    "supplier": info.supplier,
+                    "unit": info.unit,
+                    "less_usage": round(dq, 3),
+                    "value_krw": round(dq * info.unit_price),
+                    "reason": "주문 마감이 지났고 다음 납품 전에 상해서 발주로 줄일 수 없음",
+                }
+            )
+            continue
+        if (info.supplier, target) not in existing:
+            found = existing_orders(info.supplier, target)
+            existing[(info.supplier, target)] = found[0] if found else None
+        prior = existing[(info.supplier, target)]
+        if prior:
+            # 이미 넣은 수량이 기준: 그 발주를 빼고 보정 반영해 다시 계산한 수량까지 줄인다
+            base = sum(float(i["qty"]) for i in prior["items"] if i["item"] == item)
+            if not base:
+                continue  # 그 발주에 없는 품목은 건드리지 않는다
+            new = qty_in(rec(target, prior["order_id"], True), item)
+        else:
+            base = qty_in(rec(target, None, False), item) or 0.0
+            new = qty_in(rec(target, None, True), item)
+        if new is None:
+            continue
+        new = min(base, new)
+        lines.append(
+            {
+                "item": item,
+                "supplier": info.supplier,
+                "unit": info.unit,
+                "delivery_date": target.isoformat(),
+                "how": "window" if target <= day else "after",
+                "correction_of": prior["order_id"] if prior else None,
+                "less_usage": round(dq, 3),
+                "base_qty": _clean(base),
+                "new_qty": _clean(new),
+                "cut_qty": _clean(base - new),
+                "saved_krw": round((base - new) * info.unit_price),
+            }
+        )
+    changed = [x for x in lines if x["cut_qty"]]
+    by_supplier: dict[tuple[str, str], dict[str, Any]] = {}
+    for x in changed:
+        g = by_supplier.setdefault(
+            (x["supplier"], x["delivery_date"]),
+            {
+                "supplier": x["supplier"],
+                "delivery_date": x["delivery_date"],
+                "correction_of": x["correction_of"],
+                "cuts": [],
+                "saved_krw": 0,
+            },
+        )
+        g["cuts"].append(x)
+        g["saved_krw"] += x["saved_krw"]
+    for g in by_supplier.values():
+        target = _d(g["delivery_date"])
+        cut = {c["item"]: c["new_qty"] for c in g["cuts"]}
+        prior = existing.get((g["supplier"], target))
+        full = rec(target, prior["order_id"] if prior else None, True)
+        g["order_by"] = full["by_supplier"].get(g["supplier"], {}).get("order_by")
+        if prior:
+            g["original_items"] = prior["items"]
+            g["order_items"] = [
+                {**i, "qty": cut.get(i["item"], i["qty"])}
+                for i in prior["items"]
+                if cut.get(i["item"], i["qty"])
+            ]
+        else:
+            # 그 거래처 납품분 전체 발주서 (보정 반영 추천 그대로)
+            g["order_items"] = [
+                {"item": r["item"], "qty": r["recommended_qty"], "unit": r["unit"]}
+                for r in full["lines"]
+                if r["supplier"] == g["supplier"] and r["recommended_qty"]
+            ]
+    return {
+        "lines": lines,
+        "changed": changed,
+        "unchanged_count": len(lines) - len(changed),
+        "skipped": skipped,
+        "cannot_cut": [
+            x
+            for x in skipped
+            if x["value_krw"] >= CANNOT_CUT_ALERT_KRW
+            and x["less_usage"] >= 0.1 * items[x["item"]].pack_size
+        ],
+        "by_supplier": sorted(
+            by_supplier.values(), key=lambda g: (g["delivery_date"], g["supplier"])
+        ),
+        "saved_krw": sum(x["saved_krw"] for x in changed),
+        "less_usage": {k: round(v, 3) for k, v in less.items()},
+    }
+
+
 def _ledger_orders() -> dict[str, list[dict[str, Any]]]:
     """장부의 발주번호 → 발주 줄들 (마지막 기록 기준). 빈 품목 목록은 취소."""
     path = ledger_path()
@@ -643,18 +830,41 @@ def record_usage_adjustment(
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
 
-def _usage_adjustments() -> dict[tuple[date, str], list[tuple[float, str]]]:
-    """(날짜, 품목) → [(덜 쓸 양, 사유)]. key 별 마지막 기록만."""
+UsageChange = tuple[str, date, dict[str, float], str]  # (key, 날짜, 품목별 덜 쓸 양, 사유)
+
+
+def _usage_adjustments(
+    extra: UsageChange | None = None,
+) -> dict[tuple[date, str], list[tuple[float, str]]]:
+    """(날짜, 품목) → [(덜 쓸 양, 사유)]. key 별 마지막 기록만.
+
+    extra: 아직 기록하지 않은 보정 (미리보기). 같은 key 의 기록은 이것으로 바꿔 친다 (두 번 빼지 않음).
+    """
     path = usage_adjustments_path()
-    if not path.exists():
-        return {}
     latest: dict[str, dict[str, Any]] = {}
+    if extra is not None:
+        key, day, less, reason = extra
+        latest[str(key)] = {
+            "key": key,
+            "day": day.isoformat(),
+            "less_usage": less,
+            "reason": reason,
+        }
+    if not path.exists():
+        return _adjustment_table(latest)
     for raw in path.read_text(encoding="utf-8").splitlines():
         try:
             rec = json.loads(raw)
-            latest[str(rec["key"])] = rec
+            if extra is None or str(rec["key"]) != str(extra[0]):
+                latest[str(rec["key"])] = rec
         except (ValueError, KeyError, TypeError):
             continue
+    return _adjustment_table(latest)
+
+
+def _adjustment_table(
+    latest: dict[str, dict[str, Any]],
+) -> dict[tuple[date, str], list[tuple[float, str]]]:
     out: dict[tuple[date, str], list[tuple[float, str]]] = defaultdict(list)
     for rec in latest.values():
         try:
@@ -911,8 +1121,11 @@ def build_recommendation(
     variability_z: float | None = None,
     now: datetime | None = None,
     usage_adjustments: bool = False,
+    extra_usage: UsageChange | None = None,
 ) -> dict[str, Any]:
     """target 납품분 품목별 추천.
+
+    extra_usage: 아직 기록하지 않은 소진 보정까지 넣어 계산한다 (plan_usage_change 의 미리보기).
 
     usage_adjustments: record_usage_adjustment 로 기록된 '그날 덜 쓸 양'을 반영한다.
     납품 전날까지의 날이면 납품일 재고가 그만큼 늘고, 발주가 책임지는 기간의 날이면 예상 소진이 준다.
@@ -942,7 +1155,7 @@ def build_recommendation(
         return {"status": "error", "message": bad}
     factor = 1 + demand_adjustment_pct / 100
     orders_by_item = _orders_by_item()
-    adjustments = _usage_adjustments() if usage_adjustments else {}
+    adjustments = _usage_adjustments(extra_usage) if (usage_adjustments or extra_usage) else {}
     rows = []
     for info in items.values():
         less_before = {

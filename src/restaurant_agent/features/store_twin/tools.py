@@ -1,7 +1,7 @@
 """매장 트윈 도구: 긴급 휴무(기능 3) → 놓칠 매출 → 호출 vs 발주 줄이기(기능 1).
 
 계산은 twin.py 가 결정적으로 하고, 모델은 결과를 사장님께 설명한다.
-기능 1·3 코드는 고치지 않고 공개 함수·도구만 부른다 (발주서 파일은 기능 1 submit_order_draft 로 만든다).
+기능 1·3 코드는 고치지 않고 공개 함수·도구만 부른다 (발주 계산은 기능 1 plan_usage_change, 발주서는 submit_order_draft·request_order_correction).
 """
 
 from __future__ import annotations
@@ -187,8 +187,12 @@ def _apply_cut(staff_id: str, date: str) -> dict[str, Any]:
     # 기능 1 에 그날 덜 쓸 양을 알린다: 이게 없으면 매출 마감 추천이 줄인 수량을 평소대로 다시 채운다.
     # key 가 같으면 덮어써서 두 번 빼지 않는다. 결근이 취소되면 같은 key 에 빈 값을 기록해 지운다.
     # 사유는 사장님 보고에 그대로 나오므로 직원 이름 없이 상황만.
+    # plan 미리보기와 같은 key·사유로 기록한다 (기능 1 plan_usage_change 가 이 key 를 바꿔 쳐서 계산했다)
     record_usage_adjustment(
-        f"store_twin|{key}", p["date"], op["less_usage"], "직원 결근으로 일손 부족"
+        T.adjustment_key(staff_id, SD.parse_date(date)),
+        p["date"],
+        op["less_usage"],
+        T.ABSENCE_REASON,
     )
     alert = _cannot_cut_alert(p)
     entry = {

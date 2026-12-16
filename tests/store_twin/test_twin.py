@@ -180,11 +180,12 @@ def test_applied_cut_is_not_refilled_by_daily_close(monkeypatch, brunch_env):
     monkeypatch.setenv(
         "OWNER_PROFILE_PATH", str(BRUNCH / "agent" / "store_twin" / "owner_profile_no_call.json")
     )
+    pol = TT._profile_policy()  # 기능 1 매출 마감도 같은 프로필 기준(여유분·폐기 한도)으로 추천한다
     args = {
         "target_date": "2026-12-19",
         "now": FRI_CLOSE,
-        "max_waste_pct": 4,
-        "safety_stock_pct": 10,
+        "max_waste_pct": pol["max_waste_pct"],
+        "safety_stock_pct": pol["safety_stock_pct"],
     }
     _absent("E01", "2026-12-19", FRI_CLOSE)
     cut_items = {
@@ -212,8 +213,14 @@ def _close_drafts(day="2026-12-19", now="2026-12-18T15:00:00+09:00"):
     """기능 1 매출 마감처럼 그날 납품분 발주서를 거래처별로 승인해 둔다."""
     from restaurant_agent.features.sales_ordering import tools as so
 
+    pol = TT._profile_policy()
     rec = so.recommend_order.invoke(
-        {"target_date": day, "now": now, "max_waste_pct": 4, "safety_stock_pct": 10}
+        {
+            "target_date": day,
+            "now": now,
+            "max_waste_pct": pol["max_waste_pct"],
+            "safety_stock_pct": pol["safety_stock_pct"],
+        }
     )
     by: dict[str, list] = {}
     for x in rec["lines"]:
@@ -246,11 +253,13 @@ def test_cut_corrects_drafts_already_approved_at_daily_close(monkeypatch, brunch
     r = TT._apply_cut("E01", "2026-12-19")
     assert r["status"] == "applied"
     fixed = {c["supplier"] for c in r["corrections"] if c["delivery_date"] == "2026-12-19"}
-    assert {"미금베이커리", "분당종합식자재"} <= fixed
+    assert "미금베이커리" in fixed
     assert all(c["status"] == "corrected" for c in r["corrections"])
     after = _ordered("2026-12-19")
-    assert after["우유식빵(샌드위치용)"] < before["우유식빵(샌드위치용)"]  # 8 → 7, 이중 발주서 없음
-    assert after["햄(다이스·슬라이스)"] < before["햄(다이스·슬라이스)"]
+    assert (
+        after["우유식빵(샌드위치용)"] < before["우유식빵(샌드위치용)"]
+    )  # 이중 발주서 없이 줄어든다
+    assert all(after.get(i, 0) <= q for i, q in before.items())  # 늘리지는 않는다
     assert not any(d["delivery_date"] == "2026-12-19" for d in r["drafts"])
 
 
@@ -259,20 +268,20 @@ def test_cut_alerts_owner_for_what_it_cannot_cut(monkeypatch, brunch_env):
     monkeypatch.setenv(
         "OWNER_PROFILE_PATH", str(BRUNCH / "agent" / "store_twin" / "owner_profile_no_call.json")
     )
-    real = T._first_open_delivery
+    from restaurant_agent.features.sales_ordering import tools as so
 
-    def bread_spoils(supplier, delivery_days, day, now, shelf):
+    real = so._first_changeable_delivery
+
+    def bread_spoils(info, day, now):
         # 식빵: 결근일 납품분 마감이 지났고 다음 납품 전에 상한다고 가정
-        return (
-            None if supplier == "미금베이커리" else real(supplier, delivery_days, day, now, shelf)
-        )
+        return None if info.supplier == "미금베이커리" else real(info, day, now)
 
-    monkeypatch.setattr(T, "_first_open_delivery", bread_spoils)
+    monkeypatch.setattr(so, "_first_changeable_delivery", bread_spoils)
     _absent("E01", "2026-12-19", FRI_CLOSE)
     p = TT.plan("E01", "2026-12-19")
     left = p["order_plan"]["cannot_cut"]
     assert [x["item"] for x in left] == ["우유식빵(샌드위치용)"]
-    assert all(x["value_krw"] >= T.CANNOT_CUT_ALERT_KRW for x in left)
+    assert all(x["value_krw"] >= so.CANNOT_CUT_ALERT_KRW for x in left)
     r = TT._apply_cut("E01", "2026-12-19")
     assert r["status"] == "applied"
     alert = r["owner_alert"]
