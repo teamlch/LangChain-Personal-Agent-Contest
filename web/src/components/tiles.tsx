@@ -105,9 +105,15 @@ export function AlertTile({ alert: a }: { alert: Alert }) {
 export function ActionView({ action }: { action: ActionRequest }) {
   const entries = Object.entries(action.args).filter(([k, v]) => !HIDDEN_ARGS.has(k) && v !== "" && v !== null && v !== undefined);
   const ids = action.args.event_ids;
+  // 실행 뒤 승인(후속 조치)은 사장님이 읽을 설명을 함께 보낸다. 모델 승인 요청의 기본 문구(Tool execution…)는 감춘다
+  const note =
+    action.description && !action.description.startsWith("Tool execution")
+      ? action.description.replaceAll(" / ", "\n")
+      : "";
   return (
     <div className="flex flex-col gap-2 rounded-lg border p-3">
       <div className="font-medium">{toolLabel(action.name)}</div>
+      {note && <p className="text-sm whitespace-pre-line">{note}</p>}
       {entries.map(([k, v]) => (
         <div key={k} className="flex flex-col gap-0.5">
           <span className="text-xs text-muted-foreground">{ARG_LABEL[k] ?? k}</span>
