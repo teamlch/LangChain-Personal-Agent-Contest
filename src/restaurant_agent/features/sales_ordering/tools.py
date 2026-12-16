@@ -165,10 +165,15 @@ def ledger_path() -> Path:
     return drafts_dir() / "order_ledger.jsonl"
 
 
+# 이 프로그램이 장부에 쓴 횟수. 파일의 (수정 시각, 크기)는 Windows 에서 방금 쓴 직후 가끔 옛 값으로
+# 읽혀(200번에 6번꼴) 방금 승인한 발주서를 못 보는 일이 있었다. 직접 쓴 것은 이 숫자로 바로 알아챈다.
+_LEDGER_WRITES = 0
+
+
 def _data_signature() -> tuple[Any, ...]:
     """데이터 폴더와 파일들의 (수정 시각, 크기). 파일이 바뀌면 값이 달라져 캐시가 무효화된다."""
     root = data_dir()
-    sig: list[Any] = [str(root)]
+    sig: list[Any] = [str(root), str(drafts_dir()), _LEDGER_WRITES]
     for path in [root / name for name in DATA_FILES] + [ledger_path()]:
         try:
             st = path.stat()
@@ -553,8 +558,10 @@ def record_order(
     }
     path = ledger_path()
     path.parent.mkdir(parents=True, exist_ok=True)
+    global _LEDGER_WRITES
     with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    _LEDGER_WRITES += 1
 
 
 def replace_drafts(
@@ -582,7 +589,9 @@ def replace_drafts(
 
 def reset_order_ledger() -> None:
     """장부를 비운다 (이벤트 재생을 처음부터 다시 할 때)."""
+    global _LEDGER_WRITES
     ledger_path().unlink(missing_ok=True)
+    _LEDGER_WRITES += 1
 
 
 def _ordered_at(r: dict[str, str]) -> datetime | None:
