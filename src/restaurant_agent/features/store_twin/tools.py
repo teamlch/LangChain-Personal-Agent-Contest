@@ -86,7 +86,10 @@ def assess_absence_impact(
 
 
 def _apply_cut(staff_id: str, date: str) -> dict[str, Any]:
-    from restaurant_agent.features.sales_ordering.tools import submit_order_draft
+    from restaurant_agent.features.sales_ordering.tools import (
+        record_usage_adjustment,
+        submit_order_draft,
+    )
 
     key = f"{staff_id}|{SD.parse_date(date).isoformat()}"
     done = T.load_applied().get(key)
@@ -120,6 +123,12 @@ def _apply_cut(staff_id: str, date: str) -> dict[str, Any]:
         "saved_krw": p["order_plan"]["saved_krw"],
         "files": [f.get("file") for f in files],
     }
+    # 기능 1 에 그날 덜 쓸 양을 알린다: 이게 없으면 매출 마감 추천이 줄인 수량을 평소대로 다시 채운다.
+    # key 가 같으면 덮어써서 두 번 빼지 않는다. 결근이 취소되면 같은 key 에 빈 값을 기록해 지운다.
+    # 사유는 사장님 보고에 그대로 나오므로 직원 이름 없이 상황만.
+    record_usage_adjustment(
+        f"store_twin|{key}", p["date"], p["order_plan"]["less_usage"], "직원 결근으로 일손 부족"
+    )
     T.record_applied(key, entry)
     return {"status": "applied", "key": key, "saved_krw": entry["saved_krw"], "drafts": files}
 

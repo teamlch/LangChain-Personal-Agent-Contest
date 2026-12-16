@@ -716,6 +716,9 @@ def plan_absence_orders(
         if decision != "no_change"
         else None
     )
+    if plan is not None:
+        # 그날 덜 쓸 재료 전부 (발주를 못 줄이는 품목 포함). 적용하면 기능 1 소진 보정으로 넘긴다
+        plan["less_usage"] = {i: round(q, 3) for i, q in basis["_delta"].items() if q > 0}
     for x in (*scenarios.values(), *with_call.values()):
         x.pop("_delta")
     return {

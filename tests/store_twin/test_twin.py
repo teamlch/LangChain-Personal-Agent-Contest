@@ -131,7 +131,7 @@ def test_apply_cut_writes_order_drafts_once(monkeypatch, brunch_env):
     _absent("E01", "2026-12-19", FRI_CLOSE)
     r = TT._apply_cut("E01", "2026-12-19")
     assert r["status"] == "applied"
-    files = list((brunch_env / "order_drafts").glob("*"))
+    files = list((brunch_env / "order_drafts").glob("*.md"))  # 발주서만 (장부·소진 보정 파일 제외)
     assert len(files) == len(r["drafts"]) > 0
     text = files[0].read_text(encoding="utf-8")
     assert "긴급 결근" in text
@@ -171,3 +171,38 @@ def test_followup_silent_when_covered():
     since = datetime.now(UTC) - timedelta(seconds=5)
     _absent("E06", "2026-12-17", "2026-12-16T21:40:00+09:00")
     assert TT.pending_absence_followups(since) == []
+
+
+def test_applied_cut_is_not_refilled_by_daily_close(monkeypatch, brunch_env):
+    """발주 줄이기를 승인하면 기능 1 매출 마감 추천이 줄인 수량을 평소대로 다시 채우지 않는다."""
+    from restaurant_agent.features.sales_ordering import tools as so
+
+    monkeypatch.setenv(
+        "OWNER_PROFILE_PATH", str(BRUNCH / "agent" / "store_twin" / "owner_profile_no_call.json")
+    )
+    args = {
+        "target_date": "2026-12-19",
+        "now": FRI_CLOSE,
+        "max_waste_pct": 4,
+        "safety_stock_pct": 10,
+    }
+    _absent("E01", "2026-12-19", FRI_CLOSE)
+    r = TT._apply_cut("E01", "2026-12-19")
+    assert r["status"] == "applied"
+    cut_items = {
+        c["item"]
+        for s in TT.plan("E01", "2026-12-19")["order_plan"]["by_supplier"]
+        if s["delivery_date"] == "2026-12-19"
+        for c in s["cuts"]
+    }
+    assert cut_items
+    after = {x["item"]: x for x in so.recommend_order.invoke(args)["lines"]}
+    for item in cut_items:
+        assert after[item]["recommended_qty"] == 0, item  # 줄인 발주서 위에 다시 얹지 않는다
+    noted = [n for x in after.values() for n in x["notes"] if "직원 결근으로 일손 부족" in n]
+    assert noted and all("강민준" not in n for n in noted)  # 보고에 직원 이름을 쓰지 않는다
+    # 다시 적용해도(중복) 두 번 빼지 않는다
+    assert TT._apply_cut("E01", "2026-12-19")["status"] == "duplicate"
+    assert {x["item"]: x["recommended_qty"] for x in so.recommend_order.invoke(args)["lines"]} == {
+        k: v["recommended_qty"] for k, v in after.items()
+    }
