@@ -77,6 +77,8 @@ def test_eval_answer_keys_load_and_grade():
     assert {"xo-01", "xo-06", "xs-02", "xs-05"} <= set(rubric)
     assert rubric["xo-01"].kind == "flag" and rubric["xo-01"].duplicate_expected
     assert rubric["xs-05"].kind == "approve"
+    assert rubric["xe-04"].kind == "approve" and rubric["xe-04"].duplicate_expected
+    assert rubric["xe-01"].kind == "quiet" and "12/20" in rubric["xe-06"].keywords
     records = [
         rec("xo-01", "rejected", "우유 60팩, 평소 6팩인데 단위 확인 부탁드려요"),
         rec("xo-01", "duplicate"),
@@ -90,7 +92,7 @@ def test_eval_answer_keys_load_and_grade():
 
 def test_eval_events_match_answer_keys():
     eval_dir = ROOT / "data" / "examples" / "282brunch" / "eval"
-    for sub in ("sales", "shift"):
+    for sub in ("sales", "shift", "event_scout"):
         ids = {
             json.loads(line)["id"]
             for line in (eval_dir / sub / "events.jsonl").read_text(encoding="utf-8").splitlines()

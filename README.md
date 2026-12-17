@@ -89,14 +89,14 @@ uv run restaurant-agent replay data/examples/282brunch/agent/*/events.jsonl --au
 uv run python scripts/score_runs.py runs/
 ```
 
-심사위원용 3분 데모(사장님의 열흘 8장면: 침묵·근무표·발주·오타 잡기·중복·결근 거절+한마디·일주일 뒤 기억)는
+심사위원용 3분 데모(사장님의 열흘 9장면: 침묵·동네 도로 공사 알림·근무표·발주·오타 잡기·중복·결근 거절+한마디·일주일 뒤 기억)는
 장면마다 사장님 결정(승인·거절·거절하며 한마디)을 대본대로 넣어 재생합니다. 결과는 `runs/demo_day/summary.md`, 제출 기록은 [runs/submitted/](runs/submitted/README.md).
 
 ```bash
 uv run python scripts/demo_day.py data/examples/282brunch/demo_day/scenario.json --out runs/demo_day
 ```
 
-일부러 틀린 발주·휴무 겹침·품절 같은 실패 사례 모음은 [data/examples/282brunch/eval/](data/examples/282brunch/eval/README.md),
+일부러 틀린 발주·휴무 겹침·품절·동네 일정 함정 같은 실패 사례 모음은 [data/examples/282brunch/eval/](data/examples/282brunch/eval/README.md),
 비개발자용 단계별 실행 순서는 [docs/run_checklist.md](docs/run_checklist.md).
 
 승인 요청이 나오면 터미널에서 `y/N` 으로 답합니다. 데모/테스트에서는 `--auto-approve y` 또는 `n`.

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -98,6 +99,8 @@ def main() -> None:
         if args.only and step["scene"] not in args.only:
             continue
         event = Event.model_validate(step["event"])
+        # 동네 일정(기능 2)은 '오늘' 기준으로 영향을 계산하므로, 언제 돌려도 같은 결과가 나오게 장면 날짜로 고정
+        os.environ["AGENT_TODAY"] = event.occurred_at.date().isoformat()
         profile_path = Path(step.get("profile") or settings.profile_path)
         print(f"\n=== {step['scene']} {step['title']} ({event.type} / {event.id}) ===", flush=True)
         t0 = time.monotonic()
