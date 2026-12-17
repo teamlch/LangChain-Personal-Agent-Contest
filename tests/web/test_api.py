@@ -216,3 +216,48 @@ def test_waiting_approval_survives_restart(client, monkeypatch, tmp_path):
     # 끝난 실행은 대기 목록과 대화 상태에서 지운다
     assert json.loads((tmp_path / "runs" / "pending_runs.json").read_text(encoding="utf-8")) == {}
     assert not api._saver().storage
+
+
+def test_briefing_lists_waiting_approval_then_ready_text(client, monkeypatch):
+    agent = build_agent(api._profile(), model=ScriptedModel(messages=_order_script()))
+    monkeypatch.setattr(api, "_agent", lambda: agent)
+    assert client.get("/api/briefing").json()["asks"] == []
+
+    run = client.post("/api/live-runs", json={"type": "sales_ordering.order_placed"}).json()
+    run = _wait(client, run["id"], {"waiting_approval", "error"})
+    b = client.get("/api/briefing").json()
+    assert [a["run_id"] for a in b["asks"]] == [run["id"]]
+    assert "발주 넣기" in b["asks"][0]["lines"][0]["sentence"]
+    assert "결정하실 일 1개" in b["headline"] and "1. " in b["text"]
+
+    client.post(f"/api/live-runs/{run['id']}/decision", json={"approve": [True]})
+    _wait(client, run["id"], {"done", "error"})
+    b = client.get("/api/briefing").json()
+    assert b["asks"] == [] and b["ready"] and b["ready"][0]["kind"] == "order"
+
+
+def test_reject_with_owner_words_is_remembered(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("OWNER_NOTES_PATH", str(tmp_path / "notes.json"))
+    agent = build_agent(api._profile(), model=ScriptedModel(messages=_order_script()))
+    monkeypatch.setattr(api, "_agent", lambda: agent)
+    run = client.post("/api/live-runs", json={"type": "sales_ordering.order_placed"}).json()
+    run = _wait(client, run["id"], {"waiting_approval", "error"})
+
+    client.post(
+        f"/api/live-runs/{run['id']}/decision",
+        json={"approve": [False], "note": "이번 주는 장터 때문에 이 양이 맞아요"},
+    )
+    run = _wait(client, run["id"], {"done", "error"})
+    assert run["record"]["outcome"] == "rejected"
+    assert (
+        "사장님 말: 이번 주는 장터 때문에" in run["record"]["approvals"][0]["decision"]["message"]
+    )
+
+    notes = client.get("/api/owner-notes").json()["notes"]
+    assert [n["text"] for n in notes] == ["이번 주는 장터 때문에 이 양이 맞아요"]
+    assert "발주 넣기" in notes[0]["about"]
+    assert "이번 주는 장터 때문에 이 양이 맞아요" in api._profile().to_prompt()
+    assert client.get("/api/briefing").json()["remembered"][0]["id"] == notes[0]["id"]
+
+    assert client.delete(f"/api/owner-notes/{notes[0]['id']}").json()["notes"] == []
+    assert client.delete("/api/owner-notes/nope").status_code == 404

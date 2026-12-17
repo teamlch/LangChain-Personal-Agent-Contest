@@ -146,9 +146,9 @@ class EventRun:
                 if d["type"] == "approve":
                     out = f.execute()
                     call |= {"status": "ok", "output": "사장님 승인 후 실행"}
-                    made = deliverable.build(f.name, f.args, out, self.store_name)
-                    if made:
-                        self.deliverables.append(made)
+                    cards = deliverable.build_all(f.name, f.args, out, self.store_name)
+                    self.deliverables.extend(cards)
+                    made = _summary(f.name, cards)
                 else:
                     call |= {"status": "rejected", "output": d.get("message", "")}
                 self.after.append(
@@ -194,11 +194,11 @@ class EventRun:
         made = list(self.deliverables)
         for c in self.trace.calls:
             if "result" in c:
-                d = deliverable.build(
-                    c["name"], c.get("args", {}), c.pop("result"), self.store_name
+                made.extend(
+                    deliverable.build_all(
+                        c["name"], c.get("args", {}), c.pop("result"), self.store_name
+                    )
                 )
-                if d:
-                    made.append(d)
         self.deliverables = made
         tool_calls = self.trace.calls or [
             {"name": c["name"], "agent": "main", "args": c["args"]}
@@ -223,6 +223,7 @@ class EventRun:
             tool_calls=tool_calls,
             approvals=self.approvals,
             deliverables=made,
+            occurred_at=self.event.occurred_at.isoformat(),
         )
 
 
@@ -230,12 +231,37 @@ class EventRun:
 # 최종 보고는 후속 조치 승인 전에 쓰여 "공지 미발송" 같은 말이 남는다. 승인 결과로 첫 줄을 고치고
 # 맨 아래에 무엇이 실행됐는지 적는다. 모델이 쓴 본문은 그대로 둔다.
 
-_AFTER_LABEL = {"publish_schedule": "근무표 공지", "send_owner_alert": "사장님 알림"}
-_DONE_WORD = {"publish_schedule": "승인 후 공지 완료", "send_owner_alert": "승인 후 알림 보냄"}
+_AFTER_LABEL = {
+    "publish_schedule": "근무표 공지",
+    "send_owner_alert": "사장님 알림",
+    "apply_absence_order_cut": "결근 날 줄인 발주서",
+    "request_on_call_staff": "일용직 호출 요청",
+    "revert_absence_order_cut": "결근 취소 추가 발주",
+}
+_DONE_WORD = {
+    "publish_schedule": "승인 후 공지 완료",
+    "send_owner_alert": "승인 후 알림 보냄",
+    "apply_absence_order_cut": "승인 후 발주 줄임",
+    "request_on_call_staff": "승인 후 호출 요청",
+    "revert_absence_order_cut": "승인 후 발주 되돌림",
+}
 _REJECT_WORD = {
     "publish_schedule": "공지 안 함(사장님 거절)",
     "send_owner_alert": "알림 안 함(사장님 거절)",
+    "apply_absence_order_cut": "발주 그대로(사장님 거절)",
+    "request_on_call_staff": "호출 안 함(사장님 거절)",
+    "revert_absence_order_cut": "줄인 발주 유지(사장님 거절)",
 }
+
+
+def _summary(name: str, cards: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """후속 조치 1건의 결과물 요약 (최종 보고 '실행 뒤 사장님 결정' 줄에 쓴다)."""
+    if len(cards) <= 1:
+        return cards[0] if cards else None
+    to = ", ".join(dict.fromkeys(str(c.get("to")) for c in cards if c.get("to")))
+    return {"title": _AFTER_LABEL.get(name, name), "to": to}
+
+
 # 승인 전 상태를 말하는 키워드: 승인 결과와 어긋나므로 첫 줄에서 뺀다
 _STALE = (
     "미발송",

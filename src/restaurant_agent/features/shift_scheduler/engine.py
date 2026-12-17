@@ -690,6 +690,88 @@ def call_suggestions(
     return out
 
 
+def check_event_staffing(
+    date_str: str,
+    delivery_pct: float = 0.0,
+    dine_in_pct: float = 0.0,
+    total_pct: float | None = None,
+    draft_id: str | None = None,
+) -> dict[str, Any]:
+    """그날 손님 증감(동네 일정 등)을 반영한 필요 인원 vs 근무표 배정 (기능 2 → 기능 3 넘김용)."""
+    d = D.parse_date(date_str)
+    week = (d - timedelta(days=d.weekday())).isoformat()
+    ctx = Context(week)
+    ds = d.isoformat()
+    if not ctx.is_open(d):
+        return {
+            "status": "closed",
+            "date": ds,
+            "message": "영업하지 않는 날이라 인원 점검이 필요 없습니다.",
+        }
+    kitchen = (delivery_pct + dine_in_pct) / 2 if total_pct is None else total_pct
+    extra = {"주방": kitchen, "홀": dine_in_pct}
+    rows = []
+    for n in estimate_needs(ctx):
+        if n["date"] != ds:
+            continue
+        add = extra.get(n["role"], kitchen)
+        need = _round_half_up(n["base"] * (1 + (n["adjustment_pct"] + add) / 100))
+        if n["base"] >= 1:
+            need = max(1, need)
+        rows.append(n | {"usual": n["need"], "need": need, "event_pct": round(add, 1)})
+    schedule = D.load_draft(draft_id) if draft_id else D.load_schedule(week)
+    base = {
+        "date": ds,
+        "weekday": D.weekday_name(d),
+        "kitchen_pct": round(kitchen, 1),
+        "hall_pct": round(dine_in_pct, 1),
+    }
+    if not schedule:
+        return base | {
+            "status": "no_schedule",
+            "week_start": week,
+            "needs": [
+                {"shift": r["shift"], "role": r["role"], "usual": r["usual"], "need": r["need"]}
+                for r in rows
+            ],
+            "message": "그 주 근무표가 아직 없습니다. 초안을 만들 때 이 날 인원을 위 need 기준으로 맞추세요.",
+        }
+    assignments = schedule["assignments"]
+    table, shortages, surplus = [], [], []
+    for r in rows:
+        got = len(_slot(ctx, assignments, ds, r["shift_id"], r["role"]))
+        item = {
+            "shift": r["shift"],
+            "role": r["role"],
+            "usual": r["usual"],
+            "need": r["need"],
+            "assigned": got,
+        }
+        table.append(item)
+        if got < r["need"]:
+            # 원래 모자랐던 칸(평소 기준)과 이 일정 때문에 더 모자란 칸을 나눠 보여 준다
+            shortages.append(
+                item
+                | {
+                    "gap": r["need"] - got,
+                    "already_short": max(0, r["usual"] - got),
+                    "from_event": max(0, r["need"] - max(got, r["usual"])),
+                }
+            )
+        elif got > r["need"] and r["need"] < r["usual"]:
+            surplus.append(item | {"extra": got - r["need"]})
+    status = "short" if shortages else "surplus" if surplus else "enough"
+    return base | {
+        "status": status,
+        "week_start": week,
+        "source": f"초안 {draft_id}" if draft_id else "공지된 근무표",
+        "table": table,
+        "shortages": shortages,
+        "surplus": surplus,
+        "call_suggestions": call_suggestions(ctx, assignments, rows) if shortages else [],
+    }
+
+
 def generate_draft(
     week_start: str,
     keep_existing: bool = True,
@@ -1103,15 +1185,15 @@ def _cells_text(ctx: Context, cells: list[Assignment]) -> str:
 
 
 def _cover_options(
-    ctx: Context, assignments: list[Assignment], cells: list[Assignment], exclude: str
+    ctx: Context, assignments: list[Assignment], cells: list[Assignment], exclude: tuple[str, ...]
 ) -> list[tuple[str, bool]]:
     """cells 를 모두 대신 맡을 수 있는 (직원, 겸직 여부). 본래 역할 후보가 없을 때만 겸직 후보."""
-    plain = cover_candidates(ctx, assignments, cells, exclude=(exclude,))
+    plain = cover_candidates(ctx, assignments, cells, exclude=exclude)
     if plain:
         return [(sid, False) for sid in plain]
     out = []
     for sid, st in ctx.staff.items():
-        if sid == exclude or not all(c["role"] in st.secondary_roles for c in cells):
+        if sid in exclude or not all(c["role"] in st.secondary_roles for c in cells):
             continue
         trial, ok = list(assignments), True
         for c in cells:
@@ -1139,7 +1221,18 @@ def _pick(ctx: Context, base: list[Assignment], options, cells, absent_senior: b
     )
 
 
-def _gap_options(ctx: Context, assignments: list[Assignment], cell: Assignment, absent: str):
+def _is_day_worker(st: D.Staff) -> bool:
+    """일용직(단기 인력). 사장님이 '일용직은 부르지 마'라고 하면 대타 후보에서 뺀다."""
+    return st.employment.startswith("일용")
+
+
+def _gap_options(
+    ctx: Context,
+    assignments: list[Assignment],
+    cell: Assignment,
+    absent: str,
+    skip: tuple[str, ...] = (),
+):
     """대타가 없는 칸: 호출 비용 + 본인 동의 시 가능한 직원 + 사장님이 직접 들어가는 안."""
     d = D.parse_date(cell["date"])
     s, e = span(ctx, cell)
@@ -1150,7 +1243,7 @@ def _gap_options(ctx: Context, assignments: list[Assignment], cell: Assignment, 
     wage = float(cfg.get("hourly_wage") or (min(wages) if wages else 0))
     ask, owner = [], None
     for sid, st in ctx.staff.items():
-        if sid == absent or not st.can_work(role):
+        if sid == absent or sid in skip or not st.can_work(role):
             continue
         why = blockers(ctx, assignments, sid, d, cell["shift_id"], role, allow_secondary=True)
         if st.employment == "사업주":
@@ -1181,11 +1274,13 @@ def plan_urgent_absence(
     shift_id: str | None = None,
     reason: str = "",
     reported_at: str | None = None,
+    avoid_day_workers: bool = False,
 ) -> dict[str, Any]:
     """공지된 근무표에서 staff_id 의 date 근무(또는 그 근무조)만 대타로 바꾸는 수정안.
 
     다른 칸은 건드리지 않는다. 대타가 1명이라도 있으면 초안(kind=urgent_absence)을 저장한다.
     같은 직원·같은 날짜는 한 번만 처리한다 (다시 오면 duplicate).
+    avoid_day_workers: 사장님이 일용직(단기 인력)을 쓰지 말라고 했으면 대타 후보에서 뺀다.
     """
     d = D.parse_date(date_str)
     ds = d.isoformat()
@@ -1219,17 +1314,19 @@ def plan_urgent_absence(
             "message": f"{st.name}({staff_id})는 {ds} 공지된 근무가 없습니다.",
         }
     base = [a for a in original if a not in cells]
+    skip = tuple(sid for sid, s in ctx.staff.items() if avoid_day_workers and _is_day_worker(s))
+    exclude = (staff_id, *skip)
 
     # 1) 한 사람이 전부 대신 → 2) 칸마다 따로
     plan: list[tuple[Assignment, str | None, bool]] = []
-    options = _cover_options(ctx, base, cells, staff_id)
+    options = _cover_options(ctx, base, cells, exclude)
     if options:
         sid, cross = _pick(ctx, base, options, cells, st.is_senior)
         plan = [(c, sid, cross) for c in cells]
     else:
         trial = list(base)
         for c in cells:
-            opts = _cover_options(ctx, trial, [c], staff_id)
+            opts = _cover_options(ctx, trial, [c], exclude)
             if opts:
                 sid, cross = _pick(ctx, trial, opts, [c], st.is_senior)
                 trial.append({**c, "staff_id": sid, **({"cross_role": True} if cross else {})})
@@ -1242,7 +1339,7 @@ def plan_urgent_absence(
         if sid:
             cell = {k: v for k, v in c.items() if k != "cross_role"} | {"staff_id": sid}
             new.append(cell | ({"cross_role": True} if cross else {}))
-    gaps = [_gap_options(ctx, new, c, staff_id) for c, sid, _ in plan if not sid]
+    gaps = [_gap_options(ctx, new, c, staff_id, skip) for c, sid, _ in plan if not sid]
     covers = [
         {
             "cell": _cell_text(ctx, c),
@@ -1252,6 +1349,7 @@ def plan_urgent_absence(
             "staff_id": sid,
             "name": ctx.staff[sid].name,
             "cross_role": cross,
+            "day_worker": _is_day_worker(ctx.staff[sid]),
         }
         for c, sid, cross in plan
         if sid
@@ -1361,3 +1459,55 @@ def plan_urgent_absence(
         },
     )
     return result
+
+
+def cancel_urgent_absence(
+    staff_id: str, date_str: str, reported_at: str | None = None
+) -> dict[str, Any]:
+    """긴급 휴무 취소(직원이 결국 나올 수 있음). 처리 기록을 cancelled 로 바꾼다.
+
+    - 대타 수정안을 아직 공지하지 않았으면(대타 없음 포함) 공지된 근무표가 그대로이므로 원래대로(restored).
+    - 대타를 이미 공지했으면 근무표는 그대로 두고(cover_kept) 사장님이 판단하게 보고만 한다
+      (대타에게 이미 알렸기 때문에 다시 바꾸면 직원 혼란).
+    같은 취소가 다시 오면 duplicate. 처리 기록이 없으면 not_found.
+    """
+    d = D.parse_date(date_str)
+    key = f"{staff_id}|{d.isoformat()}"
+    record = D.load_urgent_log().get(key)
+    if not record:
+        return {
+            "status": "not_found",
+            "key": key,
+            "message": f"{key} 긴급 휴무 처리 기록이 없습니다.",
+        }
+    if record.get("status") == "cancelled":
+        return {"status": "duplicate", "key": key, "first": record}
+    week = (d - timedelta(days=d.weekday())).isoformat()
+    published = D.load_schedule(week) or {}
+    cover_published = bool(
+        record.get("draft_id") and published.get("source_draft_id") == record["draft_id"]
+    )
+    outcome = "cover_kept" if cover_published else "restored"
+    D.record_urgent(
+        key,
+        {
+            "status": "cancelled",
+            "status_before_cancel": record.get("status"),
+            "cancel_outcome": outcome,
+            "cancel_reported_at": reported_at,
+            "cancelled_at": datetime.now().isoformat(timespec="seconds"),
+        },
+    )
+    name = record.get("name") or staff_id
+    return {
+        "status": outcome,
+        "key": key,
+        "name": name,
+        "date": d.isoformat(),
+        "message": (
+            f"{name} {d.month}/{d.day} 근무는 원래 근무표대로입니다 (대타 공지 전이라 바꿀 칸 없음)."
+            if outcome == "restored"
+            else f"{name} {d.month}/{d.day} 칸은 이미 대타가 공지됐습니다. 근무표는 그대로 두고, "
+            "원래 직원을 다시 넣을지는 사장님이 정합니다."
+        ),
+    }

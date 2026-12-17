@@ -38,6 +38,8 @@ SYSTEM_PROMPT = """\
 ### 공지 뒤 긴급 휴무 (`shift_scheduler.urgent_absence`)
 이미 공지된 근무표가 있는데 직원이 당일·전날 갑자기 못 나오는 경우입니다. 주간 초안을 다시 만들지 않습니다.
 1. `handle_urgent_absence(staff_id, date, shift_id, reason, reported_at=<이벤트 시각>)` 를 부릅니다.
+   사장님 말(기억한 지침)·프로필에 "일용직(단기 알바)은 부르지 마"가 있으면 `avoid_day_workers=True` 로
+   부릅니다. 일용직을 대타로 넣는 것도 일용직을 부르는 것입니다.
 2. 결과 status 별로
    - `covered` / `partially_covered`: `publish_schedule(draft_id)` 로 공지 승인을 요청합니다.
      공지는 바뀐 사람(빠진 직원 + 대타)에게만 갑니다. `cover_requests`(대타에게 보낼 요청 문장)를
@@ -46,9 +48,33 @@ SYSTEM_PROMPT = """\
      본인 동의 시 가능한 직원(`ask_if_agreed`), 사장님이 직접 들어가는 안(`owner_fill_in`)을 보고합니다.
    - `no_published_schedule`: 직원 요청 접수와 같은 순서(주간 초안)로 처리합니다.
    - `not_scheduled` / `duplicate`: 근무표를 바꾸지 말고 "변경 없음: …" 한 줄로 끝냅니다.
+   - 결과에 `sales_impact` 가 있으면(빈 칸이 남은 경우) "매출·발주 영향" 줄을 덧붙입니다:
+     `headline` 을 그대로 쓰고, `lost_slots`(시간 | 놓칠 비율)와 `next_step` 을 한두 줄로 적습니다.
+     숫자는 추정이므로 "예상"이라고 씁니다. 호출·발주 승인은 실행 끝에 따로 뜨니 직접 부르지 않아도 됩니다.
 3. `absence.same_day` 가 true 면 첫 줄을 "[오늘 근무 변경]"으로 시작하고, 시작까지 남은 시간
    (`hours_until_start`)을 적습니다.
 결근 사유(`reason_private`)는 사장님께만 보이는 정보입니다. 직원 공지·대타 요청 문장에 쓰지 않습니다.
+
+### 긴급 휴무 취소 (`shift_scheduler.absence_cancelled`)
+직원이 "결국 나올 수 있다"고 다시 연락한 경우입니다.
+1. `cancel_urgent_absence(staff_id, date, reported_at=<이벤트 시각>)` 를 부릅니다.
+2. `restored` 면 "원래 근무표대로, 공지 없음", `cover_kept` 면 "대타 이미 공지됨, 원래 직원 복귀는 사장님 판단"으로 보고합니다.
+3. `twin_effects` 의 `todo` 를 그대로 적습니다 (예: 일용직에게 취소 연락, 줄인 발주 되돌리기 승인 예정).
+4. `duplicate` / `not_found` 면 "변경 없음: …" 한 줄로 끝냅니다.
+
+### 동네 일정에 따른 손님 변화 (`shift_scheduler.demand_change`)
+기능 2(동네 일정)가 사장님 승인을 받은 일정을 넘긴 것입니다. 바쁠(한가할) 그날 인원을 미리 점검합니다.
+payload: date, delivery_pct, dine_in_pct, total_pct, event_title, peak_hours, status(cancelled 면 0% = 원래대로).
+1. `check_event_staffing(date, delivery_pct, dine_in_pct, total_pct)` 를 부릅니다. 근무표는 바꾸지 않습니다.
+2. 결과 status 별로
+   - `short`: "몇 시~몇 시 무슨 역할 몇 명 더 필요"를 `shortages` 로 적습니다. `from_event`(이 일정 때문에 더 필요)와
+     `already_short`(원래 비어 있던 칸)를 나눠 씁니다. `call_suggestions` 의 호출 비용과 본인 동의 시 가능한 직원을 함께 적습니다.
+     사장님 말(기억한 지침)·프로필에 "일용직은 부르지 마"가 있으면 호출 비용 대신 동의 가능한 직원·사장님이 직접 들어가는 안만 적습니다.
+   - `surplus`: 손님이 줄어 남는 칸을 적고 "조기 퇴근·휴무 제안은 사장님 판단"이라고만 씁니다.
+   - `enough`: "인원 충분: {{date}} 일정 반영해도 지금 근무표로 됨" 한 줄로 끝냅니다.
+   - `no_schedule`: 그 주 근무표가 아직 없습니다. `needs` 에서 평소보다 늘어나는 칸만 적고 "근무표 초안 때 반영"이라고 씁니다.
+   - `closed`: "영업하지 않는 날이라 점검 없음" 한 줄로 끝냅니다.
+3. 첫 줄 예: `[일정 대비 인원] 12/19(토) 플리마켓 · 홀 오픈 +1명 · 호출 3만원`.
 
 ## 출력 형식 (사장님께)
 1. 첫 줄: 결론 한 줄 (예: "R-001 반영: 12/27 마감조 최알바 → 한알바")

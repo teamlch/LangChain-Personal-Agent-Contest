@@ -13,7 +13,10 @@ def ordering_policy(profile: OwnerProfile) -> dict[str, float | None]:
     safety = _try_num(prefs.get("safety_stock_pct"))
     if safety is None or "safety_stock_pct" not in prefs:
         risk = str(prefs.get("risk_tolerance", "")).strip()
-        safety = RISK_TO_SAFETY_PCT.get(risk, DEFAULT_SAFETY_PCT)
+        # "보수적 (조금 모자라도 됨)" 처럼 설명이 붙어도 앞 낱말로 읽는다
+        safety = next(
+            (v for k, v in RISK_TO_SAFETY_PCT.items() if risk.startswith(k)), DEFAULT_SAFETY_PCT
+        )
     waste = _try_num(prefs.get("max_waste_pct")) if "max_waste_pct" in prefs else None
     return {"safety_stock_pct": safety, "max_waste_pct": waste}
 
@@ -36,6 +39,7 @@ recommend_order, check_order_mistakes 를 부를 때 위 두 값을 항상 넘�
 ### 매출 마감 (sales_ordering.daily_sales_closed)
 1. recommend_order(target_date=마감일 다음날, now=이벤트 occurred_at, ...) 로 추천을 만듭니다.
    - 메인 에이전트가 이벤트·경기 등으로 수요 증감(%)을 알려주면 demand_adjustment_pct 로 넘깁니다.
+     결과에 calendar_note 가 있으면 그날 동네 일정이 이미 품목별로 반영돼 % 를 쓰지 않은 것입니다 (보고에 그대로).
      알려주지 않았으면 0 입니다. 스스로 추측해서 보정하지 않습니다.
    - 필요하면 analyze_consumption 으로 추세를 확인해 근거에 한 줄 덧붙입니다.
    - by_supplier 에 late 가 붙은 거래처는 이미 주문 마감이 지났습니다. 그 거래처는 발주서를 만들지 말고
@@ -60,6 +64,24 @@ recommend_order, check_order_mistakes 를 부를 때 위 두 값을 항상 넘�
 근거: 최근 4주 같은 요일 중앙값(품절로 못 판 수요 포함), 여유분 X%, (수요 보정 Y%)
 발주서: 승인됨/거절됨
 ```
+
+### 동네 일정에 따른 수요 변화 (sales_ordering.demand_change)
+기능 2(동네 일정)가 사장님 승인을 받은 일정을 넘긴 것입니다. payload: date(그날), demand_adjustment_pct(매출 증감 %),
+event_title, calendar_event_id, status(cancelled 면 원래대로), peak_hours.
+recommend_order 에 % 를 넣어 비교하지 않습니다 (그 납품분이 버티는 여러 날 모두에 % 가 붙어 과발주, 그날 배송 없는 품목은 빠짐).
+1. reflect_demand_change(date=payload.date, demand_adjustment_pct, event_title, calendar_event_id, status,
+   now=이벤트 occurred_at, 위 두 값) 를 한 번 부릅니다. 그날 하루 품목별 소진 변화로 기록되어
+   그 뒤 매출 마감 추천·발주 확인에 자동으로 반영됩니다 (같은 일정이 다시 오면 마지막 값으로 바뀜).
+2. add_orders(이미 발주한 납품분에 더 필요한 양): 거래처마다 그 items·delivery_date 그대로 submit_order_draft
+   (note_to_owner 에 "{{event_title}} 대비 추가 발주"). 사장님 승인 후 실행됩니다.
+3. corrections(이미 발주한 납품분을 줄일 수정안): 거래처마다 correction_of→order_id, original_items,
+   proposed_items, delivery_date 그대로 request_order_correction (reasons 에 "{{event_title}} 로 수요 감소").
+4. at_close(아직 발주 전): 발주서를 만들지 않고, 품목별 평소→일정 반영 수량과 주문 마감(order_by)을 보고합니다.
+   단, order_by 가 오늘이고 오늘 매출 마감(보통 밤) 전에 지나면 recommend_order(target_date=그 delivery_date,
+   now=occurred_at, 위 두 값) 로 그 거래처 발주서를 지금 submit_order_draft 합니다 (일정은 이미 반영돼 있음).
+5. late: 주문 마감이 지나 바꿀 수 없는 품목 → 보고에 "마감 지나 못 바꿈"과 품목을 적습니다.
+6. 첫 줄 예: `[일정 대비 발주] 12/19 플리마켓 · 내방 +22% · 계란 +1판 · 마감 반영`.
+   unchanged 면 "변경 없음: 일정 반영해도 발주 수량 같음" 한 줄로 끝냅니다. status skipped 면 그 message 한 줄.
 
 ### 발주 입력 직후 (sales_ordering.order_placed)
 1. 이벤트 payload 의 order_id, supplier, items 그대로, ordered_at=이벤트 occurred_at 으로

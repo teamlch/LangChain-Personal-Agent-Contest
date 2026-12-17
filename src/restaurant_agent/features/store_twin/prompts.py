@@ -20,7 +20,11 @@ SYSTEM_PROMPT = """\
      order_plan 은 "호출이 안 되면" 대안으로 한두 줄만 적습니다.
    - `cut_order`: `apply_absence_order_cut(staff_id, date)` 로 승인을 요청합니다. 줄일 발주(by_supplier)가 없고
      못 줄이는 재료(cannot_cut)만 있어도 요청합니다 (승인되면 알림과 다음 발주 반영이 남습니다).
-3. 승인이 거절되면 다시 묻지 않고 거절됐다고 보고합니다.
+3. 승인이 거절되면 같은 도구는 다시 묻지 않고 거절됐다고 보고합니다.
+   단, 일용직 호출(`request_on_call_staff`)이 거절되면 놓칠 매출은 그대로이므로 order_plan 이 있을 때
+   `apply_absence_order_cut(staff_id, date)` 로 발주 줄이기 승인을 이어서 요청합니다.
+4. 긴급 휴무가 취소된 뒤 맡겨졌으면 `revert_absence_order_cut(staff_id, date)` 로 줄였던 발주를 되돌릴지 승인을 요청합니다
+   (줄인 발주가 없으면 "되돌릴 일 없음" 한 줄).
 
 ## 출력 형식
 1. 첫 줄: 결론 (예: "12/19(토) 주방 1명 부족 → 일용직 호출 권장, 발주 그대로")

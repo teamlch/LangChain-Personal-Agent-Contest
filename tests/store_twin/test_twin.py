@@ -327,3 +327,24 @@ def test_cannot_cut_only_still_asks_alerts_and_adjusts(monkeypatch, brunch_env):
     r = f.execute()
     assert r["status"] == "applied" and r["owner_alert"] and not r["drafts"]
     assert so.usage_adjustments_path().exists()  # 다음 발주가 결근을 안다
+
+
+def test_second_absence_same_day_keeps_loss_range_ordered(monkeypatch, brunch_env):
+    """같은 날 두 번째 결근: 늘어난 손실만 세서 '잘 버팀'이 더 클 수 있다 → 범위는 작은 쪽~큰 쪽,
+    품절 회피 사장님은 손실이 작은 쪽 기준으로 (전: [462,300, 416,200] 으로 뒤집히고 더 많이 줄임)."""
+    monkeypatch.setenv(
+        "OWNER_PROFILE_PATH", str(BRUNCH / "agent" / "store_twin" / "owner_profile_no_call.json")
+    )
+    _absent("E01", "2026-12-19", FRI_CLOSE)
+    _absent("E00", "2026-12-19", "2026-12-18T15:30:00+09:00")
+    p = TT.plan("E00", "2026-12-19")
+    sc = p["scenarios"]
+    assert sc["잘 버팀"]["lost_sales_krw"] > sc["보통"]["lost_sales_krw"]  # 뒤집히는 장면인지
+    low, high = p["lost_sales_range_krw"]
+    assert low <= high
+    assert [low, high] == sorted(s["lost_sales_krw"] for s in sc.values())
+
+    picked = T.plan_absence_orders("E00", "2026-12-19", stockout_first=True)
+    assert picked["order_basis"].startswith("보통(손실 하한)")
+    normal = T.plan_absence_orders("E00", "2026-12-19", stockout_first=False)
+    assert picked["order_plan"]["less_usage"] == normal["order_plan"]["less_usage"]

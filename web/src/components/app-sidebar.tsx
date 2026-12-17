@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, Bell, LayoutDashboard, PlayCircle, Store } from "lucide-react";
+import { CalendarDays, Bell, LayoutDashboard, ListChecks, PlayCircle, Store } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -22,9 +22,10 @@ import { useEffect } from "react";
 import { type LiveRun, STORE_UPDATED, type Store as StoreT, useApi } from "@/lib/api";
 
 const NAV = [
-  { href: "/", label: "대시보드", icon: LayoutDashboard },
+  { href: "/", label: "오늘", icon: LayoutDashboard },
   { href: "/calendar", label: "캘린더", icon: CalendarDays },
   { href: "/runs", label: "실행·승인", icon: PlayCircle, badge: "approvals" as const },
+  { href: "/trail", label: "판단 기록", icon: ListChecks },
   { href: "/alerts", label: "알림", icon: Bell },
   { href: "/store", label: "매장 설정", icon: Store },
 ];

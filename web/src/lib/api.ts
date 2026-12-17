@@ -74,6 +74,8 @@ export type RunRecord = {
   title?: string;
   /** 사장님 승인 후 만들어진 결과물 */
   deliverables?: Deliverable[];
+  /** 일이 실제로 일어난 시각 (이벤트 occurred_at). 예전 기록에는 없음 */
+  occurred_at?: string;
 };
 
 /** 승인 후 실행된 행동이 만든 결과물: 복사해서 보낼 본문(text) + 원문(detail) */
@@ -86,6 +88,36 @@ export type Deliverable = {
   detail?: string;
   file?: string;
 };
+
+/** 사장님 아침 브리핑 (/api/briefing) */
+export type BriefingLine = {
+  tool: string;
+  feature: string;
+  /** 무엇을 하는지 한 문장 */
+  sentence: string;
+  detail: string;
+  /** 쓰는 돈 (예: "7.2만원"), 없으면 "" */
+  cost: string;
+  /** 아끼는 돈 (예: 발주 줄이기 절약액), 없으면 "" */
+  protect: string;
+};
+
+export type Briefing = {
+  generated_at: string;
+  store_name: string;
+  greeting: string;
+  headline: string;
+  asks: { run_id: string; title: string; feature: string; lines: BriefingLine[] }[];
+  ready: (Deliverable & { at?: string })[];
+  heads_up: { date: string; title: string; impact_pct: number; sentence: string }[];
+  /** 카톡 한 통으로 붙여 넣을 본문 */
+  text: string;
+  /** 비서가 기억하는 사장님 말 (최근 5개) */
+  remembered?: OwnerNote[];
+};
+
+/** 사장님이 거절하며 직접 한 말. 다음 판단부터 모든 기능이 따른다. */
+export type OwnerNote = { id: string; at: string; about: string; text: string };
 
 export type AgentEvent = {
   id: string;
@@ -301,6 +333,9 @@ export const EVENT_LABEL: Record<string, string> = {
   "shift_scheduler.staff_request_submitted": "직원 근무 요청",
   "shift_scheduler.weekly_schedule_due": "주간 근무표 작성",
   "shift_scheduler.urgent_absence": "직원 긴급 휴무",
+  "shift_scheduler.absence_cancelled": "긴급 휴무 취소",
+  "sales_ordering.demand_change": "일정 대비 발주",
+  "shift_scheduler.demand_change": "일정 대비 인원",
 };
 
 export function eventLabel(type: string): string {
@@ -340,6 +375,7 @@ export const TOOL_LABEL: Record<string, string> = {
   load_manager_constraints: "근무 조건 조회",
   load_current_schedule: "현재 근무표 조회",
   estimate_staffing_needs: "필요 인원 계산",
+  check_event_staffing: "일정 대비 인원 점검",
   generate_shift_draft: "근무표 초안 작성",
   validate_schedule: "근무표 점검",
   publish_schedule: "근무표 공지",

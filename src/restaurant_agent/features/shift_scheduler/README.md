@@ -33,6 +33,8 @@
 | `shift_scheduler.staff_request_submitted` | 직원이 요청을 넣었을 때 | 반영한 수정안(바뀐 칸만) + 공지 승인 요청, 또는 반영 불가 사유와 대안. 이미 반영된 요청이면 "변경 없음" |
 | `shift_scheduler.weekly_schedule_due` | 매주 근무표 작성 시점 | 다음 주 근무표 초안 + 검사 결과 + 공지 승인 요청 |
 | `shift_scheduler.urgent_absence` | 공지 뒤 직원이 당일·전날 갑자기 못 나올 때 `{staff_id, date, shift_id?, reason?, reported_at}` | 그 칸만 대타 → 바뀐 사람(빠진 직원+대타)에게만 공지 승인 요청. 대타 없으면 공백·호출 비용·사장님 직접 근무 안 보고(공지 없음). 같은 직원·날짜 재전송은 중복 |
+| `shift_scheduler.absence_cancelled` | 긴급 휴무를 낸 직원이 결국 나올 수 있다고 다시 연락 `{staff_id, date, reported_at}` | 대타 공지 전이면 원래 근무표대로(공지 없음), 이미 대타 공지했으면 그대로 두고 사장님 판단. 결근 때문에 줄인 발주가 있으면 되돌릴지 승인 요청(매장 트윈) |
+| `shift_scheduler.demand_change` | 사장님이 승인한 동네 일정을 기능 2가 넘김 `{date, delivery_pct, dine_in_pct, total_pct, event_title}` | `check_event_staffing` 으로 그날 인원 점검: 모자란 칸(이 일정 때문/원래 빈 칸)·호출 비용 보고, 근무표는 안 바꿈. 근무표 전이면 초안 때 늘릴 칸 안내 |
 
 예제 `events.jsonl` 7건: 휴무 반영, 교대 반영, 중복 이벤트, 이미 반영된 요청, 대타 없는 휴무(대안 제시),
 연말 주간 근무표(가능 시간 변경 + 수요 +50%), 연소자 야간 교대(반영 불가).
@@ -48,7 +50,9 @@
 | `estimate_staffing_needs` | 분석 | 기본 인원 × (1 + 수요 예측% + 이벤트%) |
 | `generate_shift_draft` | 작성 | 초안. `keep_existing=True` 면 공지본에서 필요한 칸만 변경. `as_of` 로 그 시각까지 접수된 요청만 |
 | `validate_schedule` | 검사 | 공백·숙련자·주 52시간·개인 상한·연소자·휴무·가능 시간·7일 연속·관리자 제약·미반영 요청, 예상 인건비(주휴 포함) |
-| `handle_urgent_absence` | 작성 | 공지된 근무표에서 그 직원의 그날(또는 그 근무조) 칸만 대타. 한 사람이 전부 → 칸마다 따로 → 겸직 순. 대타 요청 문장·바뀐 사람용 공지문 준비. 처리 기록으로 중복 방지 (기록에 못 채운 칸 `gaps` 도 남겨 [매장 트윈](../store_twin/README.md)이 놓칠 매출·발주 영향을 계산) |
+| `handle_urgent_absence` | 작성 | 공지된 근무표에서 그 직원의 그날(또는 그 근무조) 칸만 대타. 한 사람이 전부 → 칸마다 따로 → 겸직 순. 대타 요청 문장·바뀐 사람용 공지문 준비. 처리 기록으로 중복 방지 (기록에 못 채운 칸 `gaps` 도 남겨 [매장 트윈](../store_twin/README.md)이 놓칠 매출·발주 영향을 계산). 빈 칸이 남으면 결과에 `sales_impact` 요약을 붙임 |
+| `cancel_urgent_absence` | 작성 | 긴급 휴무 취소: 기록을 cancelled 로, 대타 공지 전이면 restored, 공지 후면 cover_kept. `twin_effects` 에 되돌릴 일 |
+| `check_event_staffing` | 조회 | 그날 손님 증감(주방=매출 합계, 홀=내방)으로 칸별 필요 인원을 다시 세어 공지된 근무표(또는 초안)와 비교. short / surplus / enough / no_schedule / closed |
 | `publish_schedule` | 외부 영향 (승인 필요) | error 있으면 차단. 공지본 저장, 요청 상태 applied/rejected, 공지문 생성 |
 
 ### 공지 승인 보장 (`pending_publish`, core `Feature.followups`)

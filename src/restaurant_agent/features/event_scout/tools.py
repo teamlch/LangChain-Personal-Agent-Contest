@@ -423,12 +423,74 @@ def deliver_alert(title: str, body: str, event_ids: list[str]) -> dict[str, Any]
     with (settings.runs_dir / "alerts.jsonl").open("a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
     get_store().mark_notified(event_ids)
+    handoffs = hand_off_demand(event_ids)
     return {
         "status": "sent",
         "note": "사장님이 승인해서 보냈습니다. 같은 일정을 다시 알리지 마세요.",
         "channel": "runs/alerts.jsonl",
         "event_ids": event_ids,
+        # 발주·근무표 담당에게도 넘김 (받은편지함 → 자동 실행기가 처리)
+        "handoffs": handoffs,
     }
+
+
+# ---- 다른 기능에 넘기기: 승인된 일정 → 발주(기능 1)·그날 인원(기능 3) -----------------------
+
+# 이만큼 이상 움직일 때만 넘긴다 (평시와 다름의 기준 min_impact_pct 와 같은 감각)
+ORDER_HANDOFF_PCT = 5.0  # 매출 합계
+STAFF_HANDOFF_PCT = 10.0  # 배달 또는 내방
+
+
+def hand_off_demand(event_ids: list[str]) -> list[dict[str, Any]]:
+    """사장님이 알림을 승인한 일정을 발주·근무표 담당의 '들어온 일'로 보낸다.
+
+    - sales_ordering.demand_change: 그날 납품분 발주를 늘리거나 줄일지 (매출 합계 %)
+    - shift_scheduler.demand_change: 그날 근무 인원이 모자라지 않은지 (배달·내방 %)
+    지난 날짜·잠정(tentative) 일정은 넘기지 않는다. 알렸던 일정이 취소되면 0% 로 '원래대로'를 넘긴다.
+    id 에 날짜·값을 넣어, 같은 일정이 다시 바뀌면 새로 넘기고 그대로면 중복으로 걸러진다.
+    """
+    from restaurant_agent.core import handoff
+
+    store, today, out = get_store(), _today(), []
+    for eid in event_ids:
+        e = store.get(eid)
+        if e is None or e.status == "tentative" or e.start.date() < today:
+            continue
+        cancelled = e.status == "cancelled"
+        total = 0.0 if cancelled else e.demand_impact_pct
+        delivery = 0.0 if cancelled else e.delivery_impact_pct
+        dine_in = 0.0 if cancelled else e.dine_in_impact_pct
+        day = e.start.date().isoformat()
+        md = f"{e.start:%m/%d}({_WEEKDAYS[e.start.weekday()]})"
+        base = {
+            "date": day,
+            "event_title": e.title,
+            "calendar_event_id": e.id,
+            "status": e.status,
+            "peak_hours": e.peak_hours,
+            "reason": f"{e.title}{_STATUS_NOTE.get(e.status, '')}",
+        }
+        if cancelled or abs(total) >= ORDER_HANDOFF_PCT:
+            out.append(
+                handoff.send(
+                    "sales_ordering.demand_change",
+                    base | {"demand_adjustment_pct": total},
+                    event_id=f"dc-order-{e.id}-{day}-{total:+.0f}",
+                    title=f"{md} {e.title}: 발주 {'원래대로' if cancelled else f'{total:+.0f}%'} 검토",
+                    label="동네 일정 → 발주",
+                )
+            )
+        if cancelled or max(abs(delivery), abs(dine_in)) >= STAFF_HANDOFF_PCT:
+            out.append(
+                handoff.send(
+                    "shift_scheduler.demand_change",
+                    base | {"delivery_pct": delivery, "dine_in_pct": dine_in, "total_pct": total},
+                    event_id=f"dc-staff-{e.id}-{day}-{delivery:+.0f}-{dine_in:+.0f}",
+                    title=f"{md} {e.title}: 근무 인원 점검",
+                    label="동네 일정 → 근무표",
+                )
+            )
+    return out
 
 
 # ---- 실행 후 알림 보장 (core.runner 가 부름) ----------------------------------------

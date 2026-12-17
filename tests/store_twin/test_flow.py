@@ -63,6 +63,10 @@ def test_model_forgets_twin_followup_still_asks_call(answer, expected, brunch_en
     assert record.outcome == expected
     outbox = brunch_env / "shift_state" / "outbox" / "call-E01-2026-12-19.txt"
     assert outbox.exists() == (answer == "y")
+    calls = [d for d in record.deliverables if d["kind"] == "call"]
+    assert len(calls) == (answer == "y")
+    if calls:
+        assert calls[0]["title"] == "일용직 호출 요청" and "구합니다" in calls[0]["text"]
     last = record.tool_calls[-1]
     assert (last["name"], last["agent"]) == ("request_on_call_staff", "followup")
 
@@ -108,3 +112,45 @@ def test_no_call_profile_asks_order_cut(brunch_env, monkeypatch):
     assert [a["action"]["name"] for a in record.approvals] == ["apply_absence_order_cut"]
     assert record.outcome == "acted"
     assert list((brunch_env / "order_drafts").glob("*"))
+    # 승인한 줄인 발주서가 거래처 문자 결과물로 남고, 최종 보고에도 반영된다
+    orders = [d for d in record.deliverables if d["tool"] == "apply_absence_order_cut"]
+    assert orders and all(d["kind"] == "order" and "발주" in d["text"] for d in orders)
+    assert "승인 후 발주 줄임" in record.final_answer
+
+
+def test_cancel_event_asks_to_revert_cut(brunch_env, monkeypatch):
+    """결근 → 줄인 발주 승인 → 결근 취소 이벤트 → '줄였던 발주 되돌릴까요?' 승인 (모델은 취소만 처리)."""
+    from restaurant_agent.core.events import Event
+
+    profile = BRUNCH / "agent" / "store_twin" / "owner_profile_no_call.json"
+    monkeypatch.setenv("OWNER_PROFILE_PATH", str(profile))
+    event = _event()
+    first = [
+        _call("task", {"description": "긴급 휴무", "subagent_type": "shift_scheduler"}, "c1"),
+        _call("handle_urgent_absence", _urgent_args(event), "c2"),
+        AIMessage(content="대타 없음"),
+        AIMessage(content="[근무 공백] 12/19 토 · 주방 2칸"),
+    ]
+    agent = build_agent(
+        OwnerProfile.load(profile),
+        model=ScriptedModel(messages=iter(first)),
+        features=[SHIFT, TWIN],
+    )
+    assert run_event(agent, event, auto_approve="y").outcome == "acted"
+
+    cancel = next(e for e in load_events(EVENTS) if e.type == "shift_scheduler.absence_cancelled")
+    args = {"staff_id": "E01", "date": "2026-12-19", "reported_at": cancel.occurred_at.isoformat()}
+    second = [
+        _call("task", {"description": "결근 취소", "subagent_type": "shift_scheduler"}, "d1"),
+        _call("cancel_urgent_absence", args, "d2"),
+        AIMessage(content="원래 근무표대로"),
+        AIMessage(content="[결근 취소] 12/19 강민준 복귀 · 근무표 원래대로"),
+    ]
+    agent = build_agent(
+        OwnerProfile.load(profile),
+        model=ScriptedModel(messages=iter(second)),
+        features=[SHIFT, TWIN],
+    )
+    record = run_event(agent, Event.model_validate(cancel.model_dump()), auto_approve="y")
+    assert [a["action"]["name"] for a in record.approvals] == ["revert_absence_order_cut"]
+    assert list((brunch_env / "order_drafts").glob("*결근취소*"))

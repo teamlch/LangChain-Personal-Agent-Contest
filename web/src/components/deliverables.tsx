@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Check, Copy, Megaphone, ShoppingBasket } from "lucide-react";
+import { Bell, Check, Copy, Megaphone, ShoppingBasket, UserPlus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -14,6 +14,7 @@ const KIND: Record<string, { label: string; icon: React.ReactNode }> = {
   alert: { label: "사장님 알림", icon: <Bell /> },
   order: { label: "발주 문자", icon: <ShoppingBasket /> },
   notice: { label: "직원 공지", icon: <Megaphone /> },
+  call: { label: "일손 요청", icon: <UserPlus /> },
 };
 
 /** 승인 후 만들어진 결과물 카드들. 누르면 복사해서 보낼 본문이 모달로 열린다. */

@@ -1,0 +1,116 @@
+"""리뷰 후속: 근무표 결과에 매출·발주 영향, 결근 취소 → 되돌리기, 호출 거절 → 발주 줄이기 (모델 없이)."""
+
+from datetime import UTC, datetime, timedelta
+
+from restaurant_agent.features.shift_scheduler import engine as E
+from restaurant_agent.features.store_twin import tools as TT
+
+from .conftest import BRUNCH
+
+FRI_CLOSE = "2026-12-18T15:10:00+09:00"
+
+
+def _absent(staff_id, day, reported_at, reason=""):
+    return E.plan_urgent_absence(staff_id, day, None, reason, reported_at)
+
+
+# ---- 진범님 리뷰 후속: 근무표 결과에 영향 요약, 결근 취소 → 되돌리기 ----------------------------
+
+
+def test_shift_tool_attaches_sales_impact_when_gap_left():
+    from restaurant_agent.features.shift_scheduler.tools import handle_urgent_absence
+
+    r = handle_urgent_absence.invoke(
+        {"staff_id": "E01", "date": "2026-12-19", "reason": "독감", "reported_at": FRI_CLOSE}
+    )
+    assert r["status"] == "no_cover"
+    imp = r["sales_impact"]
+    assert imp["decision"] == "call"
+    assert "예상 매출 손실" in imp["headline"]
+    assert imp["lost_slots"] and all(s["lost_pct"] > 0 for s in imp["lost_slots"])
+    assert "호출" in imp["next_step"]
+    assert "독감" not in str(imp)
+
+
+def test_shift_tool_no_impact_when_covered():
+    from restaurant_agent.features.shift_scheduler.tools import handle_urgent_absence
+
+    r = handle_urgent_absence.invoke(
+        {"staff_id": "E06", "date": "2026-12-17", "reported_at": "2026-12-16T21:40:00+09:00"}
+    )
+    assert r["status"] == "covered" and "sales_impact" not in r
+
+
+def test_cancel_restores_and_stops_twin():
+    _absent("E01", "2026-12-19", FRI_CLOSE)
+    r = E.cancel_urgent_absence("E01", "2026-12-19", "2026-12-18T20:00:00+09:00")
+    assert r["status"] == "restored"
+    assert TT.plan("E01", "2026-12-19")["status"] == "cancelled"
+    assert E.cancel_urgent_absence("E01", "2026-12-19")["status"] == "duplicate"
+    assert E.cancel_urgent_absence("E05", "2026-12-19")["status"] == "not_found"
+    # 취소 뒤에는 후속 승인(호출/발주)을 묻지 않는다
+    assert TT.pending_absence_followups(datetime.now(UTC) - timedelta(seconds=30)) == []
+
+
+def test_cancelled_absence_not_counted_for_next_absence():
+    _absent("E01", "2026-12-19", FRI_CLOSE)
+    E.cancel_urgent_absence("E01", "2026-12-19")
+    _absent("E08", "2026-12-19", "2026-12-18T21:00:00+09:00")
+    p = TT.plan("E08", "2026-12-19")
+    peak = next(s for s in p["slots"] if s["slot"] == "11:00")
+    assert peak["kitchen"] == "3"  # 강민준이 다시 나오므로 주방 3명
+
+
+def test_cancel_after_cover_published_keeps_cover():
+    from restaurant_agent.features.shift_scheduler.tools import _publish
+
+    r = _absent("E06", "2026-12-17", "2026-12-16T21:40:00+09:00")
+    _publish(r["draft_id"])
+    assert E.cancel_urgent_absence("E06", "2026-12-17")["status"] == "cover_kept"
+
+
+def test_cancel_after_cut_asks_revert_and_restores_order(monkeypatch, brunch_env):
+    from restaurant_agent.features.sales_ordering import tools as so
+
+    monkeypatch.setenv(
+        "OWNER_PROFILE_PATH", str(BRUNCH / "agent" / "store_twin" / "owner_profile_no_call.json")
+    )
+    _absent("E01", "2026-12-19", FRI_CLOSE)
+    applied = TT._apply_cut("E01", "2026-12-19")
+    assert applied["status"] == "applied"
+    assert so._usage_adjustments()  # 기능 1 에 덜 쓸 양이 기록됨
+
+    since = datetime.now(UTC) - timedelta(seconds=5)
+    E.cancel_urgent_absence("E01", "2026-12-19", "2026-12-18T20:00:00+09:00")
+    eff = TT.cancellation_effects("E01", "2026-12-19")
+    assert eff["order_cut_applied"] and not eff["call_requested"]
+    [f] = TT.pending_absence_followups(since)
+    assert f.name == "revert_absence_order_cut"
+    out = f.execute()
+    assert out["status"] == "reverted" and out["add_back"]
+    assert not so._usage_adjustments()  # 마감 추천이 다시 평소대로
+    memo = open(out["file"], encoding="utf-8").read()
+    assert "결근 취소" in memo and "강민준" not in memo
+    from restaurant_agent.core.deliverable import build_all
+
+    cards = build_all(f.name, {}, out, "282브런치&샐러드")
+    assert cards and all(c["kind"] == "order" and "추가 발주" in c["title"] for c in cards)
+    assert {c["to"] for c in cards} == {a["supplier"] for a in out["add_back"] if a["qty"]}
+    assert all("강민준" not in c["text"] and "발주 부탁드립니다" in c["text"] for c in cards)
+    assert TT._revert_cut("E01", "2026-12-19")["status"] == "nothing_to_revert"
+
+
+def test_cancel_after_call_reports_call_cancel(brunch_env):
+    _absent("E01", "2026-12-19", FRI_CLOSE)
+    TT._request_call("E01", "2026-12-19")
+    from restaurant_agent.features.shift_scheduler.tools import cancel_urgent_absence
+
+    r = cancel_urgent_absence.invoke({"staff_id": "E01", "date": "2026-12-19"})
+    assert r["status"] == "restored"
+    assert any("호출 취소" in t for t in r["twin_effects"]["todo"])
+
+
+def test_prompt_falls_back_to_cut_when_call_rejected():
+    from restaurant_agent.features.store_twin.prompts import SYSTEM_PROMPT
+
+    assert "request_on_call_staff`)이 거절되면" in SYSTEM_PROMPT

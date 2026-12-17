@@ -188,6 +188,27 @@ def estimate_staffing_needs(week_start: str, demand_adjustment_pct: float = 0.0)
         return _error("estimate_staffing_needs", exc)
 
 
+@tool
+def check_event_staffing(
+    date: str,
+    delivery_pct: float = 0.0,
+    dine_in_pct: float = 0.0,
+    total_pct: float | None = None,
+    draft_id: str | None = None,
+) -> dict[str, Any]:
+    """동네 일정 등으로 그날(date) 손님이 늘거나 줄 때, 그날 근무 인원이 맞는지 점검한다 (읽기 전용).
+
+    주방 필요 인원은 매출 합계(total_pct, 없으면 배달·내방 평균), 홀은 내방(dine_in_pct) 증감으로 다시 센다.
+    draft_id 를 주면 그 초안을, 없으면 그 주에 공지된 근무표를 본다.
+    결과 status: short(모자람) / surplus(남음) / enough(맞음) / no_schedule(아직 근무표 없음) / closed(휴무일).
+    shortages 와 call_suggestions(일용직 예상 비용·본인 동의 시 가능한 직원)는 그날 칸만.
+    """
+    try:
+        return E.check_event_staffing(date, delivery_pct, dine_in_pct, total_pct, draft_id)
+    except Exception as exc:  # noqa: BLE001
+        return _error("check_event_staffing", exc)
+
+
 # ---- 작성·검사 도구 -------------------------------------------------------------
 
 
@@ -248,6 +269,7 @@ def handle_urgent_absence(
     shift_id: str | None = None,
     reason: str = "",
     reported_at: str | None = None,
+    avoid_day_workers: bool = False,
 ) -> dict[str, Any]:
     """공지된 근무표가 있는데 직원이 당일·전날 갑자기 못 나올 때(긴급 휴무), 그 칸만 대타를 찾는다.
 
@@ -266,11 +288,66 @@ def handle_urgent_absence(
     - not_scheduled: 그날 근무가 없다 → 변경 없음.
     - duplicate: 같은 직원·같은 날짜를 이미 처리했다 → 다시 처리하지 않는다.
     absence.reason_private(사유)는 직원 공지·대타 요청 문장에 쓰지 않는다.
+    avoid_day_workers: 사장님 말(기억한 지침)이나 프로필에 '일용직·단기 알바는 부르지 마'가 있으면
+    True. 일용직은 대타 후보에서 빠진다. covers[].day_worker 가 true 면 일용직 대타다.
     """
     try:
-        return E.plan_urgent_absence(staff_id, date, shift_id, reason, reported_at)
+        result = E.plan_urgent_absence(
+            staff_id, date, shift_id, reason, reported_at, avoid_day_workers
+        )
     except Exception as exc:  # noqa: BLE001
         return _error("handle_urgent_absence", exc)
+    impact = _sales_impact(result, staff_id, date, reported_at)
+    if impact:
+        result["sales_impact"] = impact
+    return result
+
+
+def _sales_impact(
+    result: dict[str, Any], staff_id: str, date: str, reported_at: str | None
+) -> dict[str, Any] | None:
+    """빈 칸이 남으면 매장 트윈(store_twin)으로 그날 매출·발주 영향을 바로 붙인다.
+
+    모델이 트윈을 따로 부르지 않아도 사장님 보고에 시간대별 손실·호출 vs 발주 판단이 빠지지 않게.
+    트윈이 없거나 계산에 실패하면 근무표 처리는 그대로 돌려준다.
+    """
+    if result.get("status") not in ("partially_covered", "no_cover"):
+        return None
+    try:
+        from restaurant_agent.features.store_twin import tools as twin
+    except ImportError:
+        return None
+    try:
+        return twin.impact_summary(staff_id, date, reported_at)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+@tool
+def cancel_urgent_absence(
+    staff_id: str, date: str, reported_at: str | None = None
+) -> dict[str, Any]:
+    """긴급 휴무를 취소한다 (직원이 결국 나올 수 있다고 다시 연락한 경우).
+
+    status:
+    - restored: 대타 공지 전이었다 → 공지된 근무표 그대로, 공지할 것 없음
+    - cover_kept: 대타를 이미 공지했다 → 근무표는 그대로 두고 사장님 판단에 맡긴다고 보고
+    - duplicate / not_found: 변경 없음 한 줄
+    결과의 twin_effects 에는 결근 때문에 했던 일(일용직 호출 요청, 줄인 발주)과 되돌릴 일이 있다.
+    줄인 발주가 있으면 실행이 끝난 뒤 되돌릴지 사장님 승인을 따로 묻는다.
+    """
+    try:
+        result = E.cancel_urgent_absence(staff_id, date, reported_at)
+    except Exception as exc:  # noqa: BLE001
+        return _error("cancel_urgent_absence", exc)
+    if result["status"] in ("restored", "cover_kept"):
+        try:
+            from restaurant_agent.features.store_twin import tools as twin
+
+            result["twin_effects"] = twin.cancellation_effects(staff_id, date)
+        except Exception:  # noqa: BLE001
+            pass
+    return result
 
 
 # ---- 외부 영향 도구 (승인 필요) ---------------------------------------------------
@@ -452,9 +529,11 @@ TOOLS = [
     load_manager_constraints,
     load_current_schedule,
     estimate_staffing_needs,
+    check_event_staffing,
     generate_shift_draft,
     validate_schedule,
     handle_urgent_absence,
+    cancel_urgent_absence,
     publish_schedule,
 ]
 

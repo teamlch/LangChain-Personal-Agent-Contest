@@ -15,6 +15,7 @@ from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
 from langgraph.checkpoint.memory import InMemorySaver
 
+from restaurant_agent.core.calendar_tools import get_daily_demand_adjustment
 from restaurant_agent.core.feature import Feature, discover_features
 from restaurant_agent.core.profile import OwnerProfile
 from restaurant_agent.core.trace import MAIN_AGENT_NAME
@@ -35,6 +36,10 @@ ORCHESTRATOR_PROMPT = """\
      첫 줄에 `{no_action}` 과 보류 사유 한 줄만 답합니다.
 2. 개입이 필요하면 담당 서브에이전트에게 task 로 맡깁니다.
 {feature_list}
+   - 매출 마감(발주 추천)을 맡길 때는 get_daily_demand_adjustment 로 납품일의 증감을 보고,
+     total 이 0 이 아니면 "공용 캘린더 수요 보정 total%(일정 이름)"를 함께 넘깁니다 (demand_adjustment_pct 로 씀).
+   - 주간 근무표를 맡길 때는 그 주 날짜별 증감을 보고, 0 이 아닌 날이 있으면 날짜·배달·내방 %를 함께 넘기고
+     초안을 만든 뒤 그 날짜마다 check_event_staffing(date, delivery_pct, dine_in_pct, total_pct, draft_id) 로 점검하라고 합니다.
 3. 외부에 영향을 주는 행동(발주 제출, 알림 발송 등)은 반드시 승인 절차를 거칩니다.
    승인이 거절되면 그 결정을 존중하고 대안이나 보류 사유를 남깁니다.
 4. 최종 답변은 사장님이 바로 쓸 수 있는 결과물 1개(추천 발주표, 확인할 점, 준비 체크리스트 등)와
@@ -68,6 +73,8 @@ def build_agent(
     return create_deep_agent(
         model=build_model(model),
         system_prompt=system_prompt,
+        # 공용 캘린더(기능 2가 기록한 동네 일정)의 날짜별 증감: 발주·근무표에 넘길 때 읽는다
+        tools=[get_daily_demand_adjustment],
         subagents=[f.to_subagent(profile) for f in features],
         # 승인(interrupt) 후 재개하려면 체크포인터가 필요하다.
         checkpointer=checkpointer if checkpointer is not None else InMemorySaver(),

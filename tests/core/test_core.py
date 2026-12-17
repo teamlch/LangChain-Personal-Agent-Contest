@@ -53,3 +53,31 @@ def test_agent_builds_without_api_key():
     model = GenericFakeChatModel(messages=iter([AIMessage(content="[NO_ACTION] test")]))
     agent = build_agent(profile, model=model)
     assert agent is not None
+
+
+def test_owner_notes_go_into_every_prompt_and_can_be_forgotten(tmp_path, monkeypatch):
+    from restaurant_agent.core import profile as P
+
+    monkeypatch.setenv("OWNER_NOTES_PATH", str(tmp_path / "notes.json"))
+    path = Path(__file__).resolve().parents[2] / "data" / "examples" / "owner_profile.json"
+    assert "직접 한 말" not in P.OwnerProfile.load(path).to_prompt()
+
+    note = P.add_owner_note("  계란은 연말까지   20판이 맞아 ", about="계란 발주 고치기")
+    P.add_owner_note("계란은 연말까지 20판이 맞아")  # 같은 말은 한 번만
+    assert [n["text"] for n in P.load_owner_notes()] == ["계란은 연말까지 20판이 맞아"]
+    prompt = P.OwnerProfile.load(path).to_prompt()
+    assert "[계란 발주 고치기] 계란은 연말까지 20판이 맞아" in prompt
+    assert "owner_notes" not in P.OwnerProfile.load(path).model_dump()  # 공용 프로필엔 저장 안 함
+
+    assert P.remove_owner_note(note["id"]) and not P.remove_owner_note(note["id"])
+    assert "직접 한 말" not in P.OwnerProfile.load(path).to_prompt()
+
+
+def test_owner_notes_keep_only_recent(tmp_path, monkeypatch):
+    from restaurant_agent.core import profile as P
+
+    monkeypatch.setenv("OWNER_NOTES_PATH", str(tmp_path / "notes.json"))
+    for i in range(P.MAX_OWNER_NOTES + 3):
+        P.add_owner_note(f"메모 {i}")
+    texts = [n["text"] for n in P.load_owner_notes()]
+    assert len(texts) == P.MAX_OWNER_NOTES and texts[-1] == f"메모 {P.MAX_OWNER_NOTES + 2}"

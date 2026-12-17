@@ -359,7 +359,11 @@ def schedules_for(staff_id: str, day: date) -> dict[str, Any]:
     if not published:
         return {"status": "no_published_schedule", "week_start": week}
     draft = D.load_draft(record["draft_id"]) if record and record.get("draft_id") else None
-    absent_today = {k.split("|")[0] for k in log if k.endswith(f"|{ds}")} | {staff_id}
+    absent_today = {
+        k.split("|")[0]
+        for k, v in log.items()
+        if k.endswith(f"|{ds}") and v.get("status") != "cancelled"  # 취소된 결근은 다시 일하는 사람
+    } | {staff_id}
     base = draft["assignments"] if draft else published["assignments"]
     after = [a for a in base if not (a["date"] == ds and a["staff_id"] in absent_today)]
     if draft:
@@ -509,6 +513,11 @@ def plan_absence_orders(
             "message": f"{staff_id} {day} 긴급 휴무 처리 기록이 없습니다. "
             "먼저 기능 3 handle_urgent_absence 로 대타를 찾아야 합니다.",
         }
+    if record.get("status") == "cancelled":
+        return {
+            "status": "cancelled",
+            "message": f"{staff_id} {day} 긴급 휴무는 취소됐습니다 (원래대로 근무).",
+        }
     reported_at = reported_at or record.get("reported_at")
     now = _now(reported_at, day)
     demand = slot_demand(day, known_before=min(day, now.date() + timedelta(days=1)))
@@ -546,7 +555,7 @@ def plan_absence_orders(
             **_losses(demand, st_before, st_after, cap, prices, items),
         }
         with_call[name] = _losses(demand, st_before, st_called, cap, prices, items)
-    main, light = scenarios["보통"], scenarios["잘 버팀"]
+    main = scenarios["보통"]
     call_saves = main["lost_profit_krw"] - with_call["보통"]["lost_profit_krw"]
     day_sales = sum(
         q * prices.get(m, 0) for s in demand["slots"].values() for m, q in s["menus"].items()
@@ -593,7 +602,13 @@ def plan_absence_orders(
                 "→ 호출보다 발주를 줄이는 쪽이 낫습니다"
             )
 
-    basis = light if stockout_first else main
+    # 손실이 작은 쪽 / 큰 쪽. 보통은 '잘 버팀'이 작지만, 같은 날 두 번째 결근은 이번 결근으로
+    # 늘어난 몫만 세므로 첫 결근에서 덜 잃은 '잘 버팀'이 더 크게 나올 수 있다 (순서를 가정하지 않는다)
+    low_name, high_name = sorted(
+        scenarios, key=lambda n: (scenarios[n]["lost_sales_krw"], n != "잘 버팀")
+    )
+    low, high = scenarios[low_name], scenarios[high_name]
+    basis = low if stockout_first else main
     plan = (
         order_cuts(
             basis["_delta"],
@@ -633,11 +648,11 @@ def plan_absence_orders(
         + (f", 수요 예측 {demand['adjustment_pct']:+g}%" if demand["adjustment_pct"] else ""),
         "slots": slot_table,
         "scenarios": scenarios,
-        "lost_sales_range_krw": [light["lost_sales_krw"], main["lost_sales_krw"]],
+        "lost_sales_range_krw": [low["lost_sales_krw"], high["lost_sales_krw"]],
         "decision": decision,
         "why": why,
         "order_basis": (
-            "잘 버팀(손실 하한) 기준으로 적게 줄임 — 사장님이 품절 회피 우선"
+            f"{low_name}(손실 하한) 기준으로 적게 줄임 — 사장님이 품절 회피 우선"
             if stockout_first
             else "보통 기준"
         ),
