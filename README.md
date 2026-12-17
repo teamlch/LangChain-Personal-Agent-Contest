@@ -89,6 +89,13 @@ uv run restaurant-agent replay data/examples/282brunch/agent/*/events.jsonl --au
 uv run python scripts/score_runs.py runs/
 ```
 
+심사위원용 3분 데모(사장님의 열흘 8장면: 침묵·근무표·발주·오타 잡기·중복·결근 거절+한마디·일주일 뒤 기억)는
+장면마다 사장님 결정(승인·거절·거절하며 한마디)을 대본대로 넣어 재생합니다. 결과는 `runs/demo_day/summary.md`, 제출 기록은 [runs/submitted/](runs/submitted/README.md).
+
+```bash
+uv run python scripts/demo_day.py data/examples/282brunch/demo_day/scenario.json --out runs/demo_day
+```
+
 일부러 틀린 발주·휴무 겹침·품절 같은 실패 사례 모음은 [data/examples/282brunch/eval/](data/examples/282brunch/eval/README.md),
 비개발자용 단계별 실행 순서는 [docs/run_checklist.md](docs/run_checklist.md).
 
@@ -144,6 +151,6 @@ uv run pytest
 | 핵심 판단에 Deep Agents, 읽기 도구 1개 이상 | `core/agent.py`, 각 기능 `tools.py` |
 | 바로 쓸 수 있는 결과물 1개 | 오케스트레이터 프롬프트 (발주표 / 준비 체크리스트) |
 | 개입할 이유 없으면 아무것도 안 함, 외부 영향은 승인 후 | `[NO_ACTION]`, `Feature.approval_required` |
-| 입력·근거·도구 호출·최종 행동 추적 | `core/trace.py` + `core/runlog.py` (하위 에이전트 도구 호출 포함), 선택: LangSmith |
+| 입력·근거·도구 호출·최종 행동 추적 | `core/trace.py` + `core/runlog.py` (하위 에이전트 도구 호출 포함), 화면 '판단 기록'(`/trail`), 선택: LangSmith |
 
 제출물 체크리스트와 팀 작업 방식은 [CONTRIBUTING.md](CONTRIBUTING.md) 참고.

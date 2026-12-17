@@ -1,0 +1,203 @@
+{
+ "title": "정미경 사장님의 열흘 (12/17 목 ~ 12/25 금) — 심사위원용 3분 데모",
+ "_comment": "282브런치 1인 사장님. 사장님은 버튼을 누르지 않고, 바깥에서 생긴 일이 들어오면 비서가 판단한다. 밖으로 나가는 일(공지·발주·호출)만 사장님이 승인·거절. 실행: uv run python scripts/demo_day.py data/examples/282brunch/demo_day/scenario.json --out runs/demo_day",
+ "steps": [
+  {
+   "scene": "S1",
+   "title": "밤 축구 중계 제보 → 아무것도 안 함",
+   "expect": "no_action",
+   "say": "직원이 '오늘 밤 국가대표 경기 중계'를 알려 줘도, 영업(07:40~14:30)이 끝난 뒤라 비서는 조용히 넘깁니다.",
+   "event": {
+    "id": "dd-tip-match",
+    "type": "event_scout.tip_received",
+    "occurred_at": "2026-12-17T08:30:00+09:00",
+    "payload": {
+     "tip": "12/17(목) 밤 9시 국가대표 축구 경기 TV 생중계",
+     "reported_by": "직원"
+    }
+   }
+  },
+  {
+   "scene": "S2",
+   "title": "목요일 10시, 다음 주 근무표 초안 → 승인하면 단톡방 공지문",
+   "expect": "acted",
+   "say": "매주 목요일 아침, 직원 10명의 요청·계약시간·예상 손님을 맞춘 다음 주 근무표가 나옵니다. 사장님은 승인만.",
+   "event": {
+    "id": "dd-week-1221",
+    "type": "shift_scheduler.weekly_schedule_due",
+    "occurred_at": "2026-12-17T10:00:00+09:00",
+    "payload": {
+     "week_start": "2026-12-21"
+    }
+   },
+   "decisions": [
+    "y"
+   ]
+  },
+  {
+   "scene": "S3",
+   "title": "마감 후 매출 정리 → 내일 발주 추천",
+   "expect": "acted",
+   "say": "14:30 마감. 오늘 매출과 재고로 거래처별 발주서를 만들어 둡니다. 사장님은 확인하고 승인.",
+   "event": {
+    "id": "dd-close-1217",
+    "type": "sales_ordering.daily_sales_closed",
+    "occurred_at": "2026-12-17T15:00:00+09:00",
+    "payload": {
+     "date": "2026-12-17",
+     "total_sales": 920900,
+     "orders": 42
+    }
+   },
+   "decisions": [
+    "y"
+   ]
+  },
+  {
+   "scene": "S4",
+   "title": "음료·포장용기 정기 발주 입력 → 문제 없음, 조용히 넘김",
+   "expect": "quiet",
+   "say": "평소와 같은 발주는 귀찮게 하지 않습니다.",
+   "event": {
+    "id": "dd-order-drink",
+    "type": "sales_ordering.order_placed",
+    "occurred_at": "2026-12-17T15:35:00+09:00",
+    "payload": {
+     "order_id": "PO1217-0679",
+     "supplier": "쿠팡 로켓배송",
+     "supplier_id": "S08",
+     "delivery_date": "2026-12-18",
+     "items": [
+      {
+       "item_id": "I31",
+       "item": "탄산수",
+       "qty": 1,
+       "unit": "500ml×20",
+       "unit_price": 9900
+      },
+      {
+       "item_id": "I32",
+       "item": "캔음료(콜라·제로·스프라이트제로)",
+       "qty": 1,
+       "unit": "30캔",
+       "unit_price": 18500
+      },
+      {
+       "item_id": "I33",
+       "item": "포장용기 세트(용기+뚜껑+수저)",
+       "qty": 3,
+       "unit": "100세트",
+       "unit_price": 29000
+      },
+      {
+       "item_id": "I34",
+       "item": "음료컵 세트(컵+뚜껑+빨대)",
+       "qty": 1,
+       "unit": "100세트",
+       "unit_price": 9500
+      }
+     ]
+    }
+   }
+  },
+  {
+   "scene": "S5",
+   "title": "계란 160판 입력 → 16판 오타 잡기",
+   "expect": "acted",
+   "say": "급하게 친 '160판'. 평소 16판인데 10배입니다. 139만원 어치 계란이 들어오기 전에 잡아냅니다.",
+   "event": {
+    "id": "dd-order-egg",
+    "type": "sales_ordering.order_placed",
+    "occurred_at": "2026-12-17T16:52:00+09:00",
+    "payload": {
+     "order_id": "PO1217-0680",
+     "supplier": "이천계란농장",
+     "supplier_id": "S04",
+     "delivery_date": "2026-12-19",
+     "items": [
+      {
+       "item_id": "I01",
+       "item": "계란(특란)",
+       "qty": 160,
+       "unit": "30구 판",
+       "unit_price": 8690
+      }
+     ]
+    }
+   },
+   "decisions": [
+    "y"
+   ]
+  },
+  {
+   "scene": "S6",
+   "title": "같은 발주가 한 번 더 들어옴 → 중복, 두 번 처리 안 함",
+   "expect": "duplicate",
+   "say": "앱이 같은 입력을 두 번 보내도 한 번만 처리합니다.",
+   "event": {
+    "id": "dd-order-egg",
+    "type": "sales_ordering.order_placed",
+    "occurred_at": "2026-12-17T16:52:40+09:00",
+    "payload": {
+     "order_id": "PO1217-0680",
+     "supplier": "이천계란농장",
+     "supplier_id": "S04",
+     "delivery_date": "2026-12-19",
+     "items": [
+      {
+       "item_id": "I01",
+       "item": "계란(특란)",
+       "qty": 160,
+       "unit": "30구 판",
+       "unit_price": 8690
+      }
+     ]
+    }
+   }
+  },
+  {
+   "scene": "S7",
+   "title": "금요일 오후, 주방 강민준 내일 독감 결근 → 일용직 거절하며 한마디 → 발주 줄이기는 승인",
+   "expect": "rejected",
+   "say": "토요일 피크에 주방 1명이 빕니다. 비서는 놓칠 매출과 호출비를 비교해 '부르자'고 합니다. 사장님은 '일용직은 안 써'라고 거절하고, 그 말은 기억됩니다.",
+   "event": {
+    "id": "dd-absent-E01",
+    "type": "shift_scheduler.urgent_absence",
+    "occurred_at": "2026-12-18T15:10:00+09:00",
+    "payload": {
+     "staff_id": "E01",
+     "date": "2026-12-19",
+     "reason": "독감",
+     "reported_at": "2026-12-18T15:10:00+09:00"
+    }
+   },
+   "decisions": [
+    {
+     "reject": "일용직은 부르지 않습니다.",
+     "note": "일용직은 부르지 마. 사람이 비면 그날 발주를 줄이고 메뉴를 줄여서 버틴다"
+    },
+    "y"
+   ]
+  },
+  {
+   "scene": "S8",
+   "title": "일주일 뒤 같은 일 (강민준 12/26 토 결근) → 기억한 말대로 일용직은 묻지도 않고 발주 줄이기만",
+   "expect": "acted",
+   "say": "일주일 뒤 같은 상황. 비서는 지난주 '일용직은 부르지 마'를 기억해, 이번엔 일용직 이야기를 꺼내지 않고 발주 줄이기만 올립니다. 같은 일을 두 번 거절할 필요가 없습니다.",
+   "event": {
+    "id": "dd-absent-E01-1226",
+    "type": "shift_scheduler.urgent_absence",
+    "occurred_at": "2026-12-25T15:10:00+09:00",
+    "payload": {
+     "staff_id": "E01",
+     "date": "2026-12-26",
+     "reason": "병원",
+     "reported_at": "2026-12-25T15:10:00+09:00"
+    }
+   },
+   "decisions": [
+    "y"
+   ]
+  }
+ ]
+}

@@ -74,6 +74,8 @@ export type RunRecord = {
   title?: string;
   /** 사장님 승인 후 만들어진 결과물 */
   deliverables?: Deliverable[];
+  /** 일이 실제로 일어난 시각 (이벤트 occurred_at). 예전 기록에는 없음 */
+  occurred_at?: string;
 };
 
 /** 승인 후 실행된 행동이 만든 결과물: 복사해서 보낼 본문(text) + 원문(detail) */

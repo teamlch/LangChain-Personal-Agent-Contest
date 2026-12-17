@@ -223,6 +223,7 @@ class EventRun:
             tool_calls=tool_calls,
             approvals=self.approvals,
             deliverables=made,
+            occurred_at=self.event.occurred_at.isoformat(),
         )
 
 
