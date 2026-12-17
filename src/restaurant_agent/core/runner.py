@@ -236,18 +236,21 @@ _AFTER_LABEL = {
     "send_owner_alert": "사장님 알림",
     "apply_absence_order_cut": "결근 날 줄인 발주서",
     "request_on_call_staff": "일용직 호출 요청",
+    "revert_absence_order_cut": "결근 취소 추가 발주",
 }
 _DONE_WORD = {
     "publish_schedule": "승인 후 공지 완료",
     "send_owner_alert": "승인 후 알림 보냄",
     "apply_absence_order_cut": "승인 후 발주 줄임",
     "request_on_call_staff": "승인 후 호출 요청",
+    "revert_absence_order_cut": "승인 후 발주 되돌림",
 }
 _REJECT_WORD = {
     "publish_schedule": "공지 안 함(사장님 거절)",
     "send_owner_alert": "알림 안 함(사장님 거절)",
     "apply_absence_order_cut": "발주 그대로(사장님 거절)",
     "request_on_call_staff": "호출 안 함(사장님 거절)",
+    "revert_absence_order_cut": "줄인 발주 유지(사장님 거절)",
 }
 
 

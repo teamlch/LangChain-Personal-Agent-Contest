@@ -91,6 +91,12 @@ def test_cancel_after_cut_asks_revert_and_restores_order(monkeypatch, brunch_env
     assert not so._usage_adjustments()  # 마감 추천이 다시 평소대로
     memo = open(out["file"], encoding="utf-8").read()
     assert "결근 취소" in memo and "강민준" not in memo
+    from restaurant_agent.core.deliverable import build_all
+
+    cards = build_all(f.name, {}, out, "282브런치&샐러드")
+    assert cards and all(c["kind"] == "order" and "추가 발주" in c["title"] for c in cards)
+    assert {c["to"] for c in cards} == {a["supplier"] for a in out["add_back"] if a["qty"]}
+    assert all("강민준" not in c["text"] and "발주 부탁드립니다" in c["text"] for c in cards)
     assert TT._revert_cut("E01", "2026-12-19")["status"] == "nothing_to_revert"
 
 

@@ -113,6 +113,26 @@ def build_all(
                 }
             )
         return out
+    if name == "revert_absence_order_cut" and result.get("add_back"):
+        # 매장 트윈: 결근 취소 → 줄였던 수량만큼 거래처별 추가 발주
+        groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for c in result["add_back"]:
+            if isinstance(c, dict) and c.get("qty"):
+                key = (str(c.get("supplier") or "거래처"), str(c.get("delivery_date") or ""))
+                groups.setdefault(key, []).append(c)
+        detail = _read(result.get("file"))
+        return [
+            {
+                "tool": name,
+                "kind": "order",
+                "title": f"{supplier} 추가 발주 (결근 취소)",
+                "to": supplier,
+                "text": _order_text(store, supplier, items, delivery),
+                "detail": detail,
+                "file": result.get("file"),
+            }
+            for (supplier, delivery), items in groups.items()
+        ]
     if name == "request_on_call_staff" and result.get("requests"):  # 매장 트윈: 일용직 호출
         lines = [
             f"안녕하세요, {store}입니다." if store else "안녕하세요.",
