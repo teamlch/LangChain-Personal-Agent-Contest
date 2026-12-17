@@ -1,13 +1,13 @@
 # 제출용 실행 기록
 
-모두 실제 모델(`anthropic:claude-sonnet-5-5`)로 2026-12-17 새벽에 돌린 기록입니다. 매장·직원·매출은 합성 데이터(282브런치 공개정보를 뼈대로 만든 가상 매장)입니다.
+모두 실제 모델(`anthropic:claude-sonnet-5-5`)로 2026-12-17에 돌린 기록입니다. `01_demo_day.jsonl` 은 main 의 결과물 카드(ba53d65)가 들어간 코드로 다시 돌린 4번째 실행입니다. 매장·직원·매출은 합성 데이터(282브런치 공개정보를 뼈대로 만든 가상 매장)입니다.
 한 줄 = 이벤트 1건. `tool_calls`(누가 어떤 도구를 어떤 입력으로 불렀는지), `approvals`(사장님 승인·거절과 한마디), `deliverables`(승인 후 만들어진 문자·공지), `occurred_at`(일이 일어난 시각)이 들어 있습니다. 화면의 '판단 기록'(`/trail`)이 같은 내용을 보여 줍니다.
 
 ## 요강 필수 네 종류가 어디 있나
 
 | 종류 | 기록 | 장면 |
 | --- | --- | --- |
-| 행동 (acted) | `01_demo_day.jsonl` S2·S3·S5·S8 | 근무표 공지, 발주서 4건, 계란 160판 수정 발주, 결근 날 줄인 발주서 |
+| 행동 (acted) | `01_demo_day.jsonl` S2·S3·S5·S8 | 근무표 공지, 발주서 4건, 계란 160판 수정 발주, 결근 날 줄인 발주서 2건 |
 | 침묵·보류 (no_action) | `01_demo_day.jsonl` S1 | 영업 끝난 뒤 축구 중계 → 아무것도 안 함 |
 | 승인 거절 (rejected) | `01_demo_day.jsonl` S7 | 일용직 호출 거절 + "일용직은 부르지 마" 한마디 |
 | 중복 (duplicate) | `01_demo_day.jsonl` S6 | 같은 발주 입력이 다시 옴 → 처리 안 함 |
@@ -17,7 +17,7 @@
 | 파일 | 내용 | 다시 만드는 명령 |
 | --- | --- | --- |
 | `01_demo_day.jsonl` | 심사위원용 8장면 (사장님의 열흘) | `uv run python scripts/demo_day.py data/examples/282brunch/demo_day/scenario.json --out runs/demo_day` |
-| `demo_day_summary_run1~3.md` | 같은 8장면 3번 실행 요약. 3번 모두 8/8 기대대로 | 위 명령 3번 (상태 폴더를 비우고) |
+| `demo_day_summary_run1~4.md` | 같은 8장면 4번 실행 요약. 4번 모두 8/8 기대대로 (run4 = `01_demo_day.jsonl`) | 위 명령 (상태 폴더를 비우고) |
 | `02_profile_default_absence.jsonl` | 기본 사장님, 주방 결근 → 일용직 호출 요청 | 시나리오 S7 사건, 기본 프로필 |
 | `03_profile_no_call_absence.jsonl` | 같은 결근, `owner_profile_no_call.json` → 발주 줄이기 | 같은 사건, `profile` 만 바꿈 |
 | `04_owner_note_remembered.jsonl` | 같은 결근, 지난주 "일용직은 부르지 마" 기억 → 묻지 않고 발주 줄이기 | `data/private/owner_notes.json` 에 그 말이 있을 때 |
