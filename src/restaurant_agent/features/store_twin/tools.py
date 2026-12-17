@@ -209,6 +209,7 @@ def _apply_cut(staff_id: str, date: str) -> dict[str, Any]:
                 "supplier": s["supplier"],
                 "delivery_date": s["delivery_date"],
                 "correction_of": s.get("correction_of"),
+                "items": s["order_items"],  # 결과물 카드(거래처 문자)용
                 **r,
             }
         )

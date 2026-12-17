@@ -63,6 +63,10 @@ def test_model_forgets_twin_followup_still_asks_call(answer, expected, brunch_en
     assert record.outcome == expected
     outbox = brunch_env / "shift_state" / "outbox" / "call-E01-2026-12-19.txt"
     assert outbox.exists() == (answer == "y")
+    calls = [d for d in record.deliverables if d["kind"] == "call"]
+    assert len(calls) == (answer == "y")
+    if calls:
+        assert calls[0]["title"] == "일용직 호출 요청" and "구합니다" in calls[0]["text"]
     last = record.tool_calls[-1]
     assert (last["name"], last["agent"]) == ("request_on_call_staff", "followup")
 
@@ -108,3 +112,7 @@ def test_no_call_profile_asks_order_cut(brunch_env, monkeypatch):
     assert [a["action"]["name"] for a in record.approvals] == ["apply_absence_order_cut"]
     assert record.outcome == "acted"
     assert list((brunch_env / "order_drafts").glob("*"))
+    # 승인한 줄인 발주서가 거래처 문자 결과물로 남고, 최종 보고에도 반영된다
+    orders = [d for d in record.deliverables if d["tool"] == "apply_absence_order_cut"]
+    assert orders and all(d["kind"] == "order" and "발주" in d["text"] for d in orders)
+    assert "승인 후 발주 줄임" in record.final_answer
