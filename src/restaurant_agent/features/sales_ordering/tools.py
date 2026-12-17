@@ -93,6 +93,9 @@ MIN_WASTE_REQUEST_WON = 5000
 PRICE_TYPO_RATIO = 3.0
 # 포장 단위로 올린 몫이 폐기 한도를 넘기면 여유분을 빼고 낮춘다 (백테스트 비교용 스위치)
 PACK_WASTE_GUARD = True
+# 납품일 재고에서 그 전에 상하는 기존 재고를 뺀다 (유통기한 LONG_SHELF_DAYS 일 미만 품목)
+EXPIRY_AWARE_STOCK = True
+EXPIRY_IN_COVER = True
 
 
 # 평소의 이 배수 이상(또는 그 역수 이하)이면 0 하나 더/덜 넣은 입력 실수로 본다 (안내 문구와 같은 기준)
@@ -1063,6 +1066,11 @@ def _stock_at_delivery(
             and o["order_id"] != exclude_order_id
         ):
             arrivals[o["delivery_date"]] += o["qty"]
+    info = _items().get(item)
+    if EXPIRY_AWARE_STOCK and info is not None and 0 < info.shelf_life_days < LONG_SHELF_DAYS:
+        return _usable_stock_at_delivery(
+            item, info, target, as_of, stock, usage, orders, arrivals, less
+        )
     # 하루씩: 그날 입고 → 그날 소진 (중간에 들어온 입고분도 납품일 전까지 소진된다)
     on_hand = stock.get(item, 0.0)
     for k in range(1, (target - as_of).days):
@@ -1073,6 +1081,82 @@ def _stock_at_delivery(
             used = max(0.0, used - less[day])
         on_hand = max(0.0, on_hand - used)
     return on_hand + arrivals[target]
+
+
+def _usable_stock_at_delivery(
+    item: str,
+    info: ItemInfo,
+    target: date,
+    as_of: date,
+    stock: dict[str, float],
+    usage: dict[date, dict[str, float]],
+    orders: list[dict[str, Any]],
+    arrivals: dict[date, float],
+    less: dict[date, float] | None,
+) -> float:
+    """유통기한을 본 납품일 재고: 이번 납품분이 버티는 기간 안에 실제로 쓸 수 있는 기존 재고.
+
+    마감 재고는 먼저 들어온 것부터 쓴다고 보고(남은 재고는 최근 입고분), 입고일 + 유통기한이 지나면 버린다.
+    예: 화요일에 받은 4일짜리 루꼴라가 금요일까지 남아 있어도 토요일 납품분의 재고로 치지 않는다.
+    유통기한 안 입고분으로 설명되지 않는 재고(손으로 센 재고 등)는 상하지 않는다고 본다 (예전 계산과 같음).
+    """
+    shelf = info.shelf_life_days
+    far = date.max
+    lots: list[list[Any]] = []  # [유통기한 마지막 날, 수량], 오래된 것 먼저
+    left = stock.get(item, 0.0)
+    past = sorted(
+        (o for o in orders if o["item"] == item and o["delivery_date"] <= as_of),
+        key=lambda o: o["delivery_date"],
+        reverse=True,
+    )
+    for o in past:
+        exp = o["delivery_date"] + timedelta(days=shelf - 1)
+        if left <= 1e-9 or exp <= as_of:
+            break  # 마감 때 남아 있던 재고는 그때까지 상하지 않은 것: 더 오래된 입고분은 나이를 모른다
+        take = min(left, float(o["qty"]))
+        lots.insert(0, [exp, take])
+        left -= take
+    if left > 1e-9:
+        lots.insert(0, [far, left])
+    lots.sort(key=lambda x: x[0])
+
+    def use(day: date, qty: float) -> float:
+        used = 0.0
+        for lot in lots:
+            if qty <= 1e-9:
+                break
+            take = min(lot[1], qty)
+            lot[1] -= take
+            qty -= take
+            used += take
+        return used
+
+    def drop_expired(day: date) -> None:
+        lots[:] = [lot for lot in lots if lot[1] > 1e-9 and lot[0] > day]
+
+    for k in range(1, (target - as_of).days):
+        day = as_of + timedelta(days=k)
+        if arrivals[day]:
+            lots.append([day + timedelta(days=shelf - 1), arrivals[day]])
+            lots.sort(key=lambda x: x[0])
+        need = _day_need(item, day, usage)["qty"]
+        if less and day in less:
+            need = max(0.0, need - less[day])
+        use(day, need)
+        drop_expired(day)
+    if arrivals[target]:
+        lots.append([target + timedelta(days=shelf - 1), arrivals[target]])
+        lots.sort(key=lambda x: x[0])
+    # 이번 납품분이 버티는 기간: 그 안에 쓰는 양 + 기간이 끝나도 상하지 않고 남는 양만 재고로 친다
+    if not EXPIRY_IN_COVER:
+        return sum(lot[1] for lot in lots)
+    usable = 0.0
+    cover = info.cover_days(target)
+    for k in range(cover):
+        day = target + timedelta(days=k)
+        usable += use(day, _day_need(item, day, usage)["qty"])
+        drop_expired(day)
+    return usable + sum(lot[1] for lot in lots)
 
 
 def _day_need(item: str, day: date, usage: dict[date, dict[str, float]]) -> dict[str, Any]:

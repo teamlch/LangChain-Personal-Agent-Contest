@@ -863,3 +863,27 @@ def test_below_min_order_suggests_items_to_pull_forward(tmp_path, monkeypatch):
     assert fill and fill[0]["item"] == "식빵"
     assert sum(f["est_cost"] for f in fill) >= below["short_by"]
     assert "미리 채우면 맞출 수 있습니다" in below["message"]
+
+
+def test_stock_that_expires_before_delivery_is_not_counted(tmp_path, monkeypatch):
+    """화요일에 받은 4일짜리 재고는 금요일에 상한다 → 토요일 납품분의 재고로 치지 않는다.
+
+    (282 브런치 루꼴라·생바질: 상할 재고를 믿고 0을 추천해 폐기와 품절이 같이 나던 문제)
+    """
+    _mini_store(tmp_path, monkeypatch, shelf=4, stock=60)
+    # 60장 = 12/12(토) 입고분 → 12/15(화)까지만 쓸 수 있다
+    (tmp_path / "orders.csv").write_text(
+        "order_id,order_date,delivery_date,supplier,item,qty,unit,unit_price\n"
+        "PO-1,2026-12-11,2026-12-12,빵집,식빵,80,장,100\n",
+        encoding="utf-8",
+    )
+    line = _line(build_recommendation(date(2026, 12, 17), safety_stock_pct=0), "식빵")
+    assert line["stock_at_delivery"] == 0  # 12/15 사용 뒤 남은 50장은 그날 기한이 끝남
+    assert line["recommended_qty"] == 10
+
+    # 나이를 모르는 재고(입고 기록 없음)는 예전처럼 그대로 친다
+    (tmp_path / "orders.csv").write_text(
+        "order_id,order_date,delivery_date,supplier,item,qty,unit,unit_price\n", encoding="utf-8"
+    )
+    line = _line(build_recommendation(date(2026, 12, 17), safety_stock_pct=0), "식빵")
+    assert line["stock_at_delivery"] == 40  # 60 - 12/15·12/16 사용 20
