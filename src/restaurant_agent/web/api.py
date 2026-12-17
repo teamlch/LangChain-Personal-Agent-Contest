@@ -31,6 +31,7 @@ from restaurant_agent.core.runlog import RunRecord, write_record
 from restaurant_agent.core.runner import APPROVE, EventRun, reject
 from restaurant_agent.core.schedule import plan
 from restaurant_agent.web.autopilot import Autopilot, Item, load_timeline
+from restaurant_agent.web.briefing import build_briefing
 
 
 @asynccontextmanager
@@ -376,6 +377,35 @@ def list_live_runs() -> dict[str, Any]:
     with _LIVE_LOCK:
         runs = sorted(_LIVE.values(), key=lambda r: r.started_at, reverse=True)
     return {"runs": [r.to_dict() for r in runs]}
+
+
+@app.get("/api/briefing")
+def get_briefing() -> dict[str, Any]:
+    """사장님 아침 브리핑: 결정할 일·보낼 문자·미리 알아 둘 일정을 한 장으로 (web/briefing.py)."""
+    p = _profile()
+    with _LIVE_LOCK:
+        waiting = [r.to_dict() for r in _LIVE.values() if r.status == "waiting_approval"]
+    waiting.sort(key=lambda r: r["started_at"])
+    now = datetime.now()  # 실행 기록·캘린더 화면과 같은 기준 (매장 PC 시각)
+    events = _calendar().query(now.date(), now.date() + timedelta(days=4))
+    return build_briefing(
+        owner_name=p.owner_name,
+        store_name=p.restaurant_name,
+        now=now,
+        waiting_runs=waiting,
+        records=get_runs(limit=30)["runs"],
+        events=[e.summary() for e in events],
+        draft_lookup=_shift_draft,
+    )
+
+
+def _shift_draft(draft_id: str) -> dict[str, Any] | None:
+    """근무표 초안 읽기 (기능 3 파일, 읽기만). 기능이 없거나 못 읽으면 None."""
+    try:
+        from restaurant_agent.features.shift_scheduler.data import load_draft
+    except ImportError:
+        return None
+    return load_draft(draft_id)
 
 
 @app.get("/api/live-runs/{run_id}")

@@ -87,6 +87,31 @@ export type Deliverable = {
   file?: string;
 };
 
+/** 사장님 아침 브리핑 (/api/briefing) */
+export type BriefingLine = {
+  tool: string;
+  feature: string;
+  /** 무엇을 하는지 한 문장 */
+  sentence: string;
+  detail: string;
+  /** 쓰는 돈 (예: "7.2만원"), 없으면 "" */
+  cost: string;
+  /** 아끼는 돈 (예: 발주 줄이기 절약액), 없으면 "" */
+  protect: string;
+};
+
+export type Briefing = {
+  generated_at: string;
+  store_name: string;
+  greeting: string;
+  headline: string;
+  asks: { run_id: string; title: string; feature: string; lines: BriefingLine[] }[];
+  ready: (Deliverable & { at?: string })[];
+  heads_up: { date: string; title: string; impact_pct: number; sentence: string }[];
+  /** 카톡 한 통으로 붙여 넣을 본문 */
+  text: string;
+};
+
 export type AgentEvent = {
   id: string;
   type: string;

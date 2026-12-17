@@ -5,6 +5,7 @@ import Link from "next/link";
 
 import { ApiErrorAlert, ImpactBar, KindBadge, OutcomeBadge, Pct, StatusBadge } from "@/components/common";
 import { AutopilotPanel } from "@/components/autopilot";
+import { BriefingCard } from "@/components/briefing";
 import { PageBody, PageHeader } from "@/components/page-header";
 import { AlertTile } from "@/components/tiles";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import {
   type Alert,
   type Autopilot as AutopilotState,
+  type Briefing,
   type CalendarEvent,
   type DayAdjustment,
   type LiveRun,
@@ -35,6 +37,7 @@ export default function Dashboard() {
   const runs = useApi<{ runs: RunRecord[] }>("/api/runs?limit=5");
   const alerts = useApi<{ alerts: Alert[] }>("/api/alerts?limit=4", 10000);
 
+  const briefing = useApi<Briefing>("/api/briefing", 3000);
   const waiting = live.data?.runs.filter((r) => r.status === "waiting_approval") ?? [];
   const auto = useApi<AutopilotState>("/api/autopilot", 2000);
   const busiest = adj.data?.days.reduce<DayAdjustment | null>(
@@ -46,11 +49,19 @@ export default function Dashboard() {
   return (
     <>
       <PageHeader
-        title="대시보드"
-        description={store.data ? `${store.data.owner_name} 사장님, 이번 주 매장에 영향을 줄 일정입니다.` : undefined}
+        title="오늘"
+        description="오늘 챙기실 것만 위에 모았어요. 아래는 이번 주 매장 흐름입니다."
       />
       <PageBody>
         <ApiErrorAlert error={store.error ?? adj.error} />
+
+        <BriefingCard
+          data={briefing.data}
+          reload={() => {
+            briefing.reload();
+            live.reload();
+          }}
+        />
 
         <AutopilotPanel data={auto.data} reload={auto.reload} />
 

@@ -22,7 +22,7 @@ import { useEffect } from "react";
 import { type LiveRun, STORE_UPDATED, type Store as StoreT, useApi } from "@/lib/api";
 
 const NAV = [
-  { href: "/", label: "대시보드", icon: LayoutDashboard },
+  { href: "/", label: "오늘", icon: LayoutDashboard },
   { href: "/calendar", label: "캘린더", icon: CalendarDays },
   { href: "/runs", label: "실행·승인", icon: PlayCircle, badge: "approvals" as const },
   { href: "/alerts", label: "알림", icon: Bell },
