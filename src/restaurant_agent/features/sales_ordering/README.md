@@ -12,6 +12,7 @@
 |------|------|-----------|
 | `sales_ordering.daily_sales_closed` | 마감 후 | 내일 발주 추천표 → 거래처별 발주서 (승인 후) |
 | `sales_ordering.order_placed` | 발주 입력 직후 | 실수 의심 항목 + 고칠 제안, 또는 "문제 없음" |
+| `sales_ordering.demand_change` | 사장님이 승인한 동네 일정을 기능 2가 넘김 `{date, demand_adjustment_pct, event_title}` | 평소·일정 반영 추천 비교 → 이미 발주했으면 추가 발주서(승인), 아직이면 마감 때 반영될 품목별 차이 보고 |
 
 예제(`events.jsonl`): `so-001` 마감 → 추천 / `so-002` 닭 400마리·치킨무 누락 → 확인 필요 /
 `so-002` 재전송 → 중복으로 건너뜀.

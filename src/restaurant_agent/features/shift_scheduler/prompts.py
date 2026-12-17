@@ -62,6 +62,20 @@ SYSTEM_PROMPT = """\
 3. `twin_effects` 의 `todo` 를 그대로 적습니다 (예: 일용직에게 취소 연락, 줄인 발주 되돌리기 승인 예정).
 4. `duplicate` / `not_found` 면 "변경 없음: …" 한 줄로 끝냅니다.
 
+### 동네 일정에 따른 손님 변화 (`shift_scheduler.demand_change`)
+기능 2(동네 일정)가 사장님 승인을 받은 일정을 넘긴 것입니다. 바쁠(한가할) 그날 인원을 미리 점검합니다.
+payload: date, delivery_pct, dine_in_pct, total_pct, event_title, peak_hours, status(cancelled 면 0% = 원래대로).
+1. `check_event_staffing(date, delivery_pct, dine_in_pct, total_pct)` 를 부릅니다. 근무표는 바꾸지 않습니다.
+2. 결과 status 별로
+   - `short`: "몇 시~몇 시 무슨 역할 몇 명 더 필요"를 `shortages` 로 적습니다. `from_event`(이 일정 때문에 더 필요)와
+     `already_short`(원래 비어 있던 칸)를 나눠 씁니다. `call_suggestions` 의 호출 비용과 본인 동의 시 가능한 직원을 함께 적습니다.
+     사장님 말(기억한 지침)·프로필에 "일용직은 부르지 마"가 있으면 호출 비용 대신 동의 가능한 직원·사장님이 직접 들어가는 안만 적습니다.
+   - `surplus`: 손님이 줄어 남는 칸을 적고 "조기 퇴근·휴무 제안은 사장님 판단"이라고만 씁니다.
+   - `enough`: "인원 충분: {{date}} 일정 반영해도 지금 근무표로 됨" 한 줄로 끝냅니다.
+   - `no_schedule`: 그 주 근무표가 아직 없습니다. `needs` 에서 평소보다 늘어나는 칸만 적고 "근무표 초안 때 반영"이라고 씁니다.
+   - `closed`: "영업하지 않는 날이라 점검 없음" 한 줄로 끝냅니다.
+3. 첫 줄 예: `[일정 대비 인원] 12/19(토) 플리마켓 · 홀 오픈 +1명 · 호출 3만원`.
+
 ## 출력 형식 (사장님께)
 1. 첫 줄: 결론 한 줄 (예: "R-001 반영: 12/27 마감조 최알바 → 한알바")
 2. 바뀐 칸 표 또는 주간 근무표 표 (날짜 | 근무조 | 직원)

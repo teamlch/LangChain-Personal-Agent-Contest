@@ -72,6 +72,20 @@
 | type | 언제 | 기대 행동 |
 |------|------|-----------|
 | `event_scout.daily_scan` | 매일 오전 | 새 이벤트·변동 → 캘린더 기록 + 알림. 없으면 "해당 없음" |
+| `event_scout.tip_received` | 손님·직원·상가번영회·구청이 알려 준 소식 `{tip, reported_by, source?, notice?}` | 그 일정 하나만 확인. 공식 공지 원문(`notice`)이 있으면 검색 없이 원문으로. 평시·영업 시간 밖·휴무일이면 "해당 없음" |
+
+## 다른 기능에 넘기기 (`hand_off_demand`)
+사장님이 일정 알림을 **승인하면**, 그 일정을 발주·근무표 담당의 '들어온 일'로 보낸다 (`core/handoff.py` → `runs/inbox.jsonl` → 자동 실행기).
+
+| 보내는 일 | 조건 | 받는 쪽이 하는 일 |
+|---|---|---|
+| `sales_ordering.demand_change` `{date, demand_adjustment_pct, event_title, …}` | 매출 합계 ±5% 이상 | 평소(0%)와 일정 반영 추천을 비교. 이미 발주했는데 더 필요하면 추가 발주서(승인), 아직이면 마감 때 반영된다고 품목별 차이 보고, 줄어들면 차이 보고 |
+| `shift_scheduler.demand_change` `{date, delivery_pct, dine_in_pct, total_pct, …}` | 배달 또는 내방 ±10% 이상 | `check_event_staffing` 으로 그날 칸별 필요 인원 vs 근무표. 모자란 칸(이 일정 때문/원래 빈 칸)·호출 비용·동의 가능한 직원 보고. 근무표는 바꾸지 않음 |
+
+- 잠정(tentative)·지난 날짜는 보내지 않는다. 알렸던 일정이 취소되면 0% 로 '원래대로'를 보낸다.
+- id 에 날짜·값이 들어가서, 같은 일정이 그대로면 중복으로 걸러지고 날짜·영향이 바뀌면 다시 처리된다.
+- 알림을 거절한 일정은 넘기지 않는다 (사장님이 신경 쓰지 않기로 한 일).
+- 매출 마감·주간 근무표 때는 메인 에이전트가 공용 캘린더(`get_daily_demand_adjustment`)를 읽어 그날 증감을 함께 넘긴다.
 
 ## 매출 데이터 연계 (`sales_link.py`, `calibration.py`)
 

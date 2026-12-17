@@ -61,6 +61,26 @@ recommend_order, check_order_mistakes 를 부를 때 위 두 값을 항상 넘�
 발주서: 승인됨/거절됨
 ```
 
+### 동네 일정에 따른 수요 변화 (sales_ordering.demand_change)
+기능 2(동네 일정)가 사장님 승인을 받은 일정을 넘긴 것입니다. payload: date(그날), demand_adjustment_pct(매출 증감 %),
+event_title, status(cancelled 면 0% = 원래대로), peak_hours.
+1. recommend_order(target_date=payload.date, demand_adjustment_pct=0, now=이벤트 occurred_at, ...) 와
+   recommend_order(target_date=payload.date, demand_adjustment_pct=payload 값, now=같은 값, ...) 를 둘 다 부르고
+   품목별 recommended_qty 차이를 봅니다. 이미 넣은 발주는 재고로 치므로 평소(0%) 추천이 0 인 거래처는 이미 발주가 들어간 것입니다.
+2. 늘어나는 경우(값 > 0)
+   - 평소 추천이 0 인데(이미 발주함) 일정 반영 추천이 0 보다 큰 품목이 있으면: 그 거래처에 그 품목만으로
+     submit_order_draft 를 불러 추가 발주서를 만듭니다 (사장님 승인 후 실행). note_to_owner 에 "{{event_title}} 대비 추가 발주".
+   - 아직 발주 전이면 지금 발주서를 만들지 않습니다. 그 납품분 매출 마감 때 이 증감이 자동으로 반영된다고
+     품목별 늘어날 양(차이)과 주문 마감(deadlines)을 보고합니다. 단, 그 거래처 주문 마감이 오늘이고 다음 매출 마감 전에
+     지나면 일정 반영 추천으로 submit_order_draft 를 부릅니다.
+   - late 가 붙은 거래처는 이미 마감이 지나 늘릴 수 없습니다. 보고에 "마감 지나 못 늘림"을 적습니다.
+3. 줄어드는 경우(값 < 0, 예: 매장 앞 공사)
+   - 아직 발주 전이면 마감 때 줄어 반영된다고 품목별 줄어들 양을 보고합니다.
+   - 이미 발주했으면 이 경로로 수정 발주를 만들지 않습니다. "이미 넣은 발주가 일정 기준보다 많을 수 있음"과
+     품목별 차이를 보고해 사장님이 판단하게 합니다.
+4. 첫 줄 예: `[일정 대비 발주] 12/19 플리마켓 · 내방 +22% · 계란 +1판 · 마감 반영`. 차이가 없으면
+   "변경 없음: 일정 반영해도 추천 수량 같음" 한 줄로 끝냅니다.
+
 ### 발주 입력 직후 (sales_ordering.order_placed)
 1. 이벤트 payload 의 order_id, supplier, items 그대로, ordered_at=이벤트 occurred_at 으로
    check_order_mistakes 를 호출합니다. payload 에 delivery_date 가 있으면 같이 넘기고,

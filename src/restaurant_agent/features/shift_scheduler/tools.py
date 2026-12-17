@@ -188,6 +188,27 @@ def estimate_staffing_needs(week_start: str, demand_adjustment_pct: float = 0.0)
         return _error("estimate_staffing_needs", exc)
 
 
+@tool
+def check_event_staffing(
+    date: str,
+    delivery_pct: float = 0.0,
+    dine_in_pct: float = 0.0,
+    total_pct: float | None = None,
+    draft_id: str | None = None,
+) -> dict[str, Any]:
+    """동네 일정 등으로 그날(date) 손님이 늘거나 줄 때, 그날 근무 인원이 맞는지 점검한다 (읽기 전용).
+
+    주방 필요 인원은 매출 합계(total_pct, 없으면 배달·내방 평균), 홀은 내방(dine_in_pct) 증감으로 다시 센다.
+    draft_id 를 주면 그 초안을, 없으면 그 주에 공지된 근무표를 본다.
+    결과 status: short(모자람) / surplus(남음) / enough(맞음) / no_schedule(아직 근무표 없음) / closed(휴무일).
+    shortages 와 call_suggestions(일용직 예상 비용·본인 동의 시 가능한 직원)는 그날 칸만.
+    """
+    try:
+        return E.check_event_staffing(date, delivery_pct, dine_in_pct, total_pct, draft_id)
+    except Exception as exc:  # noqa: BLE001
+        return _error("check_event_staffing", exc)
+
+
 # ---- 작성·검사 도구 -------------------------------------------------------------
 
 
@@ -508,6 +529,7 @@ TOOLS = [
     load_manager_constraints,
     load_current_schedule,
     estimate_staffing_needs,
+    check_event_staffing,
     generate_shift_draft,
     validate_schedule,
     handle_urgent_absence,

@@ -690,6 +690,88 @@ def call_suggestions(
     return out
 
 
+def check_event_staffing(
+    date_str: str,
+    delivery_pct: float = 0.0,
+    dine_in_pct: float = 0.0,
+    total_pct: float | None = None,
+    draft_id: str | None = None,
+) -> dict[str, Any]:
+    """그날 손님 증감(동네 일정 등)을 반영한 필요 인원 vs 근무표 배정 (기능 2 → 기능 3 넘김용)."""
+    d = D.parse_date(date_str)
+    week = (d - timedelta(days=d.weekday())).isoformat()
+    ctx = Context(week)
+    ds = d.isoformat()
+    if not ctx.is_open(d):
+        return {
+            "status": "closed",
+            "date": ds,
+            "message": "영업하지 않는 날이라 인원 점검이 필요 없습니다.",
+        }
+    kitchen = (delivery_pct + dine_in_pct) / 2 if total_pct is None else total_pct
+    extra = {"주방": kitchen, "홀": dine_in_pct}
+    rows = []
+    for n in estimate_needs(ctx):
+        if n["date"] != ds:
+            continue
+        add = extra.get(n["role"], kitchen)
+        need = _round_half_up(n["base"] * (1 + (n["adjustment_pct"] + add) / 100))
+        if n["base"] >= 1:
+            need = max(1, need)
+        rows.append(n | {"usual": n["need"], "need": need, "event_pct": round(add, 1)})
+    schedule = D.load_draft(draft_id) if draft_id else D.load_schedule(week)
+    base = {
+        "date": ds,
+        "weekday": D.weekday_name(d),
+        "kitchen_pct": round(kitchen, 1),
+        "hall_pct": round(dine_in_pct, 1),
+    }
+    if not schedule:
+        return base | {
+            "status": "no_schedule",
+            "week_start": week,
+            "needs": [
+                {"shift": r["shift"], "role": r["role"], "usual": r["usual"], "need": r["need"]}
+                for r in rows
+            ],
+            "message": "그 주 근무표가 아직 없습니다. 초안을 만들 때 이 날 인원을 위 need 기준으로 맞추세요.",
+        }
+    assignments = schedule["assignments"]
+    table, shortages, surplus = [], [], []
+    for r in rows:
+        got = len(_slot(ctx, assignments, ds, r["shift_id"], r["role"]))
+        item = {
+            "shift": r["shift"],
+            "role": r["role"],
+            "usual": r["usual"],
+            "need": r["need"],
+            "assigned": got,
+        }
+        table.append(item)
+        if got < r["need"]:
+            # 원래 모자랐던 칸(평소 기준)과 이 일정 때문에 더 모자란 칸을 나눠 보여 준다
+            shortages.append(
+                item
+                | {
+                    "gap": r["need"] - got,
+                    "already_short": max(0, r["usual"] - got),
+                    "from_event": max(0, r["need"] - max(got, r["usual"])),
+                }
+            )
+        elif got > r["need"] and r["need"] < r["usual"]:
+            surplus.append(item | {"extra": got - r["need"]})
+    status = "short" if shortages else "surplus" if surplus else "enough"
+    return base | {
+        "status": status,
+        "week_start": week,
+        "source": f"초안 {draft_id}" if draft_id else "공지된 근무표",
+        "table": table,
+        "shortages": shortages,
+        "surplus": surplus,
+        "call_suggestions": call_suggestions(ctx, assignments, rows) if shortages else [],
+    }
+
+
 def generate_draft(
     week_start: str,
     keep_existing: bool = True,

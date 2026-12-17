@@ -333,6 +333,9 @@ export const EVENT_LABEL: Record<string, string> = {
   "shift_scheduler.staff_request_submitted": "직원 근무 요청",
   "shift_scheduler.weekly_schedule_due": "주간 근무표 작성",
   "shift_scheduler.urgent_absence": "직원 긴급 휴무",
+  "shift_scheduler.absence_cancelled": "긴급 휴무 취소",
+  "sales_ordering.demand_change": "일정 대비 발주",
+  "shift_scheduler.demand_change": "일정 대비 인원",
 };
 
 export function eventLabel(type: string): string {
@@ -372,6 +375,7 @@ export const TOOL_LABEL: Record<string, string> = {
   load_manager_constraints: "근무 조건 조회",
   load_current_schedule: "현재 근무표 조회",
   estimate_staffing_needs: "필요 인원 계산",
+  check_event_staffing: "일정 대비 인원 점검",
   generate_shift_draft: "근무표 초안 작성",
   validate_schedule: "근무표 점검",
   publish_schedule: "근무표 공지",
