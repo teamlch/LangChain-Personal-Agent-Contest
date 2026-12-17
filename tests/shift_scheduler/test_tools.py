@@ -534,3 +534,21 @@ def test_held_week_is_not_asked_to_publish(monkeypatch, state_dir):
     E.generate_draft("2026-12-21", True, 0.0, "2026-12-17T10:00:00+09:00")
     [f] = T.pending_publish(later)
     assert f.name == "publish_schedule"
+
+
+_E05_SUNDAY = {"staff_id": "E05", "date": "2026-12-20", "reported_at": "2026-12-19T15:00:00+09:00"}
+
+
+def test_urgent_absence_may_pick_day_worker_by_default(brunch, state_dir):
+    out = T.handle_urgent_absence.invoke(_E05_SUNDAY)
+    assert "E10" in {c["staff_id"] for c in out["covers"]}  # 일용직 서준혁
+    assert all(c["day_worker"] == (c["staff_id"] == "E10") for c in out["covers"])
+
+
+def test_urgent_absence_avoid_day_workers(brunch, state_dir):
+    """사장님이 '일용직은 부르지 마'라고 했으면 일용직(E10)을 대타로도 넣지 않는다."""
+    out = T.handle_urgent_absence.invoke({**_E05_SUNDAY, "avoid_day_workers": True})
+    assert "E10" not in {c["staff_id"] for c in out["covers"]}
+    assert not any(c["day_worker"] for c in out["covers"])
+    for gap in out["gaps"]:
+        assert not any("E10" in x for x in gap["ask_if_agreed"])

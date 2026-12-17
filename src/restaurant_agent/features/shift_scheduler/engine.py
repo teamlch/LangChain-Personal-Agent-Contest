@@ -1103,15 +1103,15 @@ def _cells_text(ctx: Context, cells: list[Assignment]) -> str:
 
 
 def _cover_options(
-    ctx: Context, assignments: list[Assignment], cells: list[Assignment], exclude: str
+    ctx: Context, assignments: list[Assignment], cells: list[Assignment], exclude: tuple[str, ...]
 ) -> list[tuple[str, bool]]:
     """cells 를 모두 대신 맡을 수 있는 (직원, 겸직 여부). 본래 역할 후보가 없을 때만 겸직 후보."""
-    plain = cover_candidates(ctx, assignments, cells, exclude=(exclude,))
+    plain = cover_candidates(ctx, assignments, cells, exclude=exclude)
     if plain:
         return [(sid, False) for sid in plain]
     out = []
     for sid, st in ctx.staff.items():
-        if sid == exclude or not all(c["role"] in st.secondary_roles for c in cells):
+        if sid in exclude or not all(c["role"] in st.secondary_roles for c in cells):
             continue
         trial, ok = list(assignments), True
         for c in cells:
@@ -1139,7 +1139,18 @@ def _pick(ctx: Context, base: list[Assignment], options, cells, absent_senior: b
     )
 
 
-def _gap_options(ctx: Context, assignments: list[Assignment], cell: Assignment, absent: str):
+def _is_day_worker(st: D.Staff) -> bool:
+    """일용직(단기 인력). 사장님이 '일용직은 부르지 마'라고 하면 대타 후보에서 뺀다."""
+    return st.employment.startswith("일용")
+
+
+def _gap_options(
+    ctx: Context,
+    assignments: list[Assignment],
+    cell: Assignment,
+    absent: str,
+    skip: tuple[str, ...] = (),
+):
     """대타가 없는 칸: 호출 비용 + 본인 동의 시 가능한 직원 + 사장님이 직접 들어가는 안."""
     d = D.parse_date(cell["date"])
     s, e = span(ctx, cell)
@@ -1150,7 +1161,7 @@ def _gap_options(ctx: Context, assignments: list[Assignment], cell: Assignment, 
     wage = float(cfg.get("hourly_wage") or (min(wages) if wages else 0))
     ask, owner = [], None
     for sid, st in ctx.staff.items():
-        if sid == absent or not st.can_work(role):
+        if sid == absent or sid in skip or not st.can_work(role):
             continue
         why = blockers(ctx, assignments, sid, d, cell["shift_id"], role, allow_secondary=True)
         if st.employment == "사업주":
@@ -1181,11 +1192,13 @@ def plan_urgent_absence(
     shift_id: str | None = None,
     reason: str = "",
     reported_at: str | None = None,
+    avoid_day_workers: bool = False,
 ) -> dict[str, Any]:
     """공지된 근무표에서 staff_id 의 date 근무(또는 그 근무조)만 대타로 바꾸는 수정안.
 
     다른 칸은 건드리지 않는다. 대타가 1명이라도 있으면 초안(kind=urgent_absence)을 저장한다.
     같은 직원·같은 날짜는 한 번만 처리한다 (다시 오면 duplicate).
+    avoid_day_workers: 사장님이 일용직(단기 인력)을 쓰지 말라고 했으면 대타 후보에서 뺀다.
     """
     d = D.parse_date(date_str)
     ds = d.isoformat()
@@ -1219,17 +1232,19 @@ def plan_urgent_absence(
             "message": f"{st.name}({staff_id})는 {ds} 공지된 근무가 없습니다.",
         }
     base = [a for a in original if a not in cells]
+    skip = tuple(sid for sid, s in ctx.staff.items() if avoid_day_workers and _is_day_worker(s))
+    exclude = (staff_id, *skip)
 
     # 1) 한 사람이 전부 대신 → 2) 칸마다 따로
     plan: list[tuple[Assignment, str | None, bool]] = []
-    options = _cover_options(ctx, base, cells, staff_id)
+    options = _cover_options(ctx, base, cells, exclude)
     if options:
         sid, cross = _pick(ctx, base, options, cells, st.is_senior)
         plan = [(c, sid, cross) for c in cells]
     else:
         trial = list(base)
         for c in cells:
-            opts = _cover_options(ctx, trial, [c], staff_id)
+            opts = _cover_options(ctx, trial, [c], exclude)
             if opts:
                 sid, cross = _pick(ctx, trial, opts, [c], st.is_senior)
                 trial.append({**c, "staff_id": sid, **({"cross_role": True} if cross else {})})
@@ -1242,7 +1257,7 @@ def plan_urgent_absence(
         if sid:
             cell = {k: v for k, v in c.items() if k != "cross_role"} | {"staff_id": sid}
             new.append(cell | ({"cross_role": True} if cross else {}))
-    gaps = [_gap_options(ctx, new, c, staff_id) for c, sid, _ in plan if not sid]
+    gaps = [_gap_options(ctx, new, c, staff_id, skip) for c, sid, _ in plan if not sid]
     covers = [
         {
             "cell": _cell_text(ctx, c),
@@ -1252,6 +1267,7 @@ def plan_urgent_absence(
             "staff_id": sid,
             "name": ctx.staff[sid].name,
             "cross_role": cross,
+            "day_worker": _is_day_worker(ctx.staff[sid]),
         }
         for c, sid, cross in plan
         if sid
