@@ -248,6 +248,7 @@ def handle_urgent_absence(
     shift_id: str | None = None,
     reason: str = "",
     reported_at: str | None = None,
+    avoid_day_workers: bool = False,
 ) -> dict[str, Any]:
     """공지된 근무표가 있는데 직원이 당일·전날 갑자기 못 나올 때(긴급 휴무), 그 칸만 대타를 찾는다.
 
@@ -266,9 +267,13 @@ def handle_urgent_absence(
     - not_scheduled: 그날 근무가 없다 → 변경 없음.
     - duplicate: 같은 직원·같은 날짜를 이미 처리했다 → 다시 처리하지 않는다.
     absence.reason_private(사유)는 직원 공지·대타 요청 문장에 쓰지 않는다.
+    avoid_day_workers: 사장님 말(기억한 지침)이나 프로필에 '일용직·단기 알바는 부르지 마'가 있으면
+    True. 일용직은 대타 후보에서 빠진다. covers[].day_worker 가 true 면 일용직 대타다.
     """
     try:
-        result = E.plan_urgent_absence(staff_id, date, shift_id, reason, reported_at)
+        result = E.plan_urgent_absence(
+            staff_id, date, shift_id, reason, reported_at, avoid_day_workers
+        )
     except Exception as exc:  # noqa: BLE001
         return _error("handle_urgent_absence", exc)
     impact = _sales_impact(result, staff_id, date, reported_at)
