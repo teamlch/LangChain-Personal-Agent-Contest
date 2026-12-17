@@ -89,6 +89,22 @@ def add_owner_note(text: str, about: str = "") -> dict[str, Any] | None:
     return note
 
 
+_DAY_WORKER = ("일용직", "단기 알바", "단기알바", "일당 알바")
+_FORBID = ("부르지", "안 불", "안불", "쓰지 마", "쓰지마", "안 써", "안써", "금지", "부르면 안")
+
+
+def owner_forbids_day_workers(notes: list[dict[str, Any]] | None = None) -> bool:
+    """사장님 말(기억) 중 '일용직은 부르지 마' 같은 지침이 있으면 True.
+
+    모델이 깜빡해도 코드(대타 후보·호출 후속 조치)가 지키도록 기능 3·매장 트윈이 함께 쓴다.
+    """
+    for n in load_owner_notes() if notes is None else notes:
+        text = str(n.get("text", ""))
+        if any(w in text for w in _DAY_WORKER) and any(w in text for w in _FORBID):
+            return True
+    return False
+
+
 def remove_owner_note(note_id: str) -> bool:
     notes = load_owner_notes()
     kept = [n for n in notes if n.get("id") != note_id]

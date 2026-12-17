@@ -291,6 +291,10 @@ def handle_urgent_absence(
     avoid_day_workers: 사장님 말(기억한 지침)이나 프로필에 '일용직·단기 알바는 부르지 마'가 있으면
     True. 일용직은 대타 후보에서 빠진다. covers[].day_worker 가 true 면 일용직 대타다.
     """
+    from restaurant_agent.core.profile import owner_forbids_day_workers
+
+    # 모델이 깜빡해도 사장님이 남긴 '일용직은 부르지 마'는 코드가 지킨다
+    avoid_day_workers = avoid_day_workers or owner_forbids_day_workers()
     try:
         result = E.plan_urgent_absence(
             staff_id, date, shift_id, reason, reported_at, avoid_day_workers

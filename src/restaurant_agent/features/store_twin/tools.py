@@ -39,11 +39,14 @@ def _profile_policy() -> dict[str, Any]:
             "stockout_first": False,
             "allow_calls": True,
         }
+    from restaurant_agent.core.profile import owner_forbids_day_workers
+
     policy = ordering_policy(profile)
     return {
         **policy,
         "stockout_first": T.stockout_averse(profile.preferences, profile.goal),
-        "allow_calls": T.calls_allowed(profile.preferences),
+        # 프로필 설정 또는 사장님이 거절하며 남긴 말('일용직은 부르지 마') 둘 다 따른다
+        "allow_calls": T.calls_allowed(profile.preferences) and not owner_forbids_day_workers(),
     }
 
 

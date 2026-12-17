@@ -193,3 +193,33 @@ def test_call_approved_no_cut_fallback():
     _absent("E01", "2026-12-19", FRI_CLOSE)
     run.start()
     assert run.resume([APPROVE]) is None
+
+
+# ---- 사장님 말 '일용직은 부르지 마' 를 모델 없이 코드가 지킴 -----------------------------------
+
+
+def test_owner_note_detects_day_worker_ban():
+    from restaurant_agent.core.profile import owner_forbids_day_workers
+
+    assert owner_forbids_day_workers([{"text": "일용직은 부르지 마. 발주 줄여서 버틴다"}])
+    assert owner_forbids_day_workers([{"text": "단기 알바 쓰지 마"}])
+    assert not owner_forbids_day_workers([{"text": "일용직 불러도 돼"}])
+    assert not owner_forbids_day_workers([{"text": "우유는 부르지 마"}])
+    assert not owner_forbids_day_workers([])
+
+
+def test_owner_note_blocks_call_even_if_model_forgets(monkeypatch, tmp_path):
+    """모델이 avoid_day_workers 를 안 넘겨도, 기억한 말이 있으면 대타 후보·호출 판단에서 일용직을 뺀다."""
+    from restaurant_agent.core.profile import add_owner_note
+    from restaurant_agent.features.shift_scheduler.tools import handle_urgent_absence
+
+    monkeypatch.setenv("OWNER_NOTES_PATH", str(tmp_path / "notes.json"))
+    add_owner_note("일용직은 부르지 마. 사람이 비면 그날 발주를 줄여서 버틴다", "긴급 결근")
+    r = handle_urgent_absence.invoke(
+        {"staff_id": "E01", "date": "2026-12-19", "reported_at": FRI_CLOSE}
+    )
+    assert "E10" not in str(r.get("covers", []))
+    p = TT.plan("E01", "2026-12-19")
+    assert p["decision"] == "cut_order"
+    names = [f.name for f in TT.pending_absence_followups(datetime.now(UTC) - timedelta(seconds=30))]
+    assert "request_on_call_staff" not in names

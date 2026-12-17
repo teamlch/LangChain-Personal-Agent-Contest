@@ -23,6 +23,7 @@
 | `04_owner_note_remembered.jsonl` | 같은 결근, 지난주 "일용직은 부르지 마" 기억 → 묻지 않고 발주 줄이기 | `data/private/owner_notes.json` 에 그 말이 있을 때 |
 | `05_demo_event_scout.jsonl` | 데모 S1b: 구청 도로 공사 문자 → 영향 계산·캘린더 기록·알림 승인 (기능 2). 장면을 추가한 뒤 이 장면만 따로 돌린 기록 | `uv run python scripts/demo_day.py data/examples/282brunch/demo_day/scenario.json --only S1b --out runs/demo_day` |
 | `benchmark/eval_event.jsonl` | 기능 2 정답지 9건(+재전송 1) 실행 기록. 9건 모두 통과 | `data/examples/282brunch/eval/README.md` 의 event_scout 명령 + `uv run python scripts/score_runs.py runs/submitted/benchmark/eval_event.jsonl --key data/examples/282brunch/eval/event_scout/answer_key.csv` |
+| `stress/` | 긴급 결근 조합 100건(직원·날짜·연락 시각·사장님 성향·'일용직 부르지 마')을 모델 없이 돌린 규칙 검사. 100/100 통과 (고치기 전 85/100) | `uv run python scripts/stress_absence.py --n 100 --out runs/submitted/stress` |
 | `benchmark/` | 팀 정답지 전체 36건 실행 기록과 채점표 (34건 통과) | `docs/run_checklist.md` 4단계 + `uv run python scripts/score_runs.py runs/submitted/benchmark/` |
 
 `benchmark/` 의 발주 실패 2건(so282-C3 오경보, xo-09 최소주문액)은 기능 1 담당에게 전달했습니다.
