@@ -552,3 +552,82 @@ def test_plan_usage_change_corrects_an_order_already_placed():
     g = next(g for g in plan["by_supplier"] if g["supplier"] == "미금베이커리")
     assert g["correction_of"] and g["original_items"][0]["qty"] == 8
     assert 0 < g["order_items"][0]["qty"] < 8
+
+
+# ---- 장부 안전성: 실패한 도구가 장부를 망가뜨리지 않게 ---------------------------------------
+
+
+def test_failed_correction_does_not_cancel_the_original_order():
+    _check(WEEK, "so282-M1")  # 계란 160판이 장부에 들어간다
+    out = T.request_order_correction.invoke(
+        {
+            "order_id": "PO1217-0680",
+            "supplier": "이천계란농장",
+            "original_items": [{"item": "계란(특란)", "qty": 160, "unit": "30구 판"}],
+            "proposed_items": [{"item": "계란(특란)", "qty": 0, "unit": "30구 판"}],
+            "reasons": ["잘못된 수정안"],
+            "delivery_date": "2026-12-19",
+        }
+    )
+    assert out["status"] == "error"
+    rows = [o for o in T._orders() if o["order_id"] == "PO1217-0680"]
+    assert [(o["item"], o["qty"]) for o in rows] == [("계란(특란)", 160)]
+
+
+def test_correction_without_delivery_date_keeps_the_original_date():
+    _check(WEEK, "so282-M1")
+    original = next(o for o in T._orders() if o["order_id"] == "PO1217-0680")
+    out = T.request_order_correction.invoke(
+        {
+            "order_id": "PO1217-0680",
+            "supplier": "이천계란농장",
+            "original_items": [{"item": "계란(특란)", "qty": 160, "unit": "30구 판"}],
+            "proposed_items": [{"item": "계란(특란)", "qty": 11, "unit": "30구 판"}],
+            "reasons": ["0을 하나 더 입력"],
+        }
+    )
+    assert out["status"] == "corrected"
+    assert out["delivery_date"] == original["delivery_date"].isoformat()
+    rows = [o for o in T._orders() if o["order_id"] == "PO1217-0680"]
+    assert [(o["item"], o["qty"]) for o in rows] == [("계란(특란)", 11)]
+
+
+def test_failed_check_keeps_the_approved_draft():
+    T.submit_order_draft.invoke(
+        {
+            "supplier": "성남청과",
+            "items": [{"item": "로메인·어린잎 믹스", "qty": 1, "unit": "1kg 박스"}],
+            "delivery_date": "2026-12-19",
+        }
+    )
+    out = T.check_order_mistakes.invoke(
+        {
+            "order_id": "PO-NEW",
+            "supplier": "성남청과",
+            "items": [{"item": "로메인·어린잎 믹스", "qty": 1, "unit": "1kg 박스"}],
+            "delivery_date": "2026-12-19",
+            "safety_stock_pct": -50,  # 잘못된 값 → 검사 실패
+        }
+    )
+    assert out["status"] == "error"
+    drafts = [o for o in T._orders() if o.get("source") == "draft"]
+    assert [o["item"] for o in drafts] == ["로메인·어린잎 믹스"]
+
+
+def test_utc_time_is_read_as_korean_time():
+    assert T._dt("2026-12-16T05:40:00Z").isoformat() == "2026-12-16T14:40:00"
+    assert T._dt("2026-12-16T14:40:00+09:00").isoformat() == "2026-12-16T14:40:00"
+    assert T._dt("2026-12-16T14:40:00").isoformat() == "2026-12-16T14:40:00"
+
+
+def test_broken_recipe_row_is_skipped_with_warning(tmp_path, monkeypatch):
+    import shutil
+
+    for f in DEMO_DIR.iterdir():
+        shutil.copy(f, tmp_path / f.name)
+    with (tmp_path / "recipes.csv").open("a", encoding="utf-8") as fp:
+        fp.write("아무메뉴,계란(특란),abc\n")
+    monkeypatch.setenv("SALES_ORDERING_DATA_DIR", str(tmp_path))
+    out = T.recommend_order.invoke({"target_date": "2026-12-18", "max_waste_pct": 4})
+    assert out["status"] == "ok"
+    assert any("recipes.csv" in w for w in out["data_warnings"])
