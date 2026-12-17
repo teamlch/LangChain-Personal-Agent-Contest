@@ -887,3 +887,29 @@ def test_stock_that_expires_before_delivery_is_not_counted(tmp_path, monkeypatch
     )
     line = _line(build_recommendation(date(2026, 12, 17), safety_stock_pct=0), "식빵")
     assert line["stock_at_delivery"] == 40  # 60 - 12/15·12/16 사용 20
+
+
+def test_conservative_owner_skips_pack_bought_only_because_stock_expires(tmp_path, monkeypatch):
+    """폐기 균형: 상할 재고 때문에만 새로 사는 포장이 대부분 버려지면,
+    보수적(여유분 5% 이하) 사장님은 사지 않고 품절 회피 사장님은 산다."""
+    _mini_store(tmp_path, monkeypatch, shelf=4, stock=60, pack=100)
+    (tmp_path / "orders.csv").write_text(
+        "order_id,order_date,delivery_date,supplier,item,qty,unit,unit_price\n"
+        "PO-1,2026-12-11,2026-12-12,빵집,식빵,100,장,100\n",
+        encoding="utf-8",
+    )
+    target = date(2026, 12, 17)
+    avoid = _line(build_recommendation(target, safety_stock_pct=10), "식빵")
+    careful = _line(build_recommendation(target, safety_stock_pct=5), "식빵")
+    assert avoid["recommended_qty"] == 100  # 4일 동안 40장 쓰는데 100장 묶음 → 60% 버림
+    assert careful["recommended_qty"] == 0
+    assert any("사지 않음" in n for n in careful["notes"])
+
+
+def test_risk_tolerance_with_explanation_is_read():
+    from restaurant_agent.core.profile import OwnerProfile
+
+    p = OwnerProfile.load(
+        EXAMPLES / "282brunch" / "agent" / "sales_ordering" / "owner_profile_waste_first.json"
+    )
+    assert ordering_policy(p) == {"safety_stock_pct": 5.0, "max_waste_pct": 2.0}

@@ -96,6 +96,12 @@ PACK_WASTE_GUARD = True
 # 납품일 재고에서 그 전에 상하는 기존 재고를 뺀다 (유통기한 LONG_SHELF_DAYS 일 미만 품목)
 EXPIRY_AWARE_STOCK = True
 EXPIRY_IN_COVER = True
+# 폐기 균형: 여유분이 이 값 이하인(보수적, '조금 모자라도 됨') 사장님은 상할 재고 때문에만 새로 사는 포장이
+# EXPIRY_SKIP_WASTE_SHARE 넘게 버려질 것 같으면 사지 않는다. 품절 회피 사장님은 그래도 산다.
+# (282 시뮬레이션: 보수적 프로필은 이 규칙으로 지금보다 품절·폐기 둘 다 적고, 품절 회피 프로필은 사는 쪽이
+#  못 판 이익이 훨씬 적다 — README)
+CONSERVATIVE_SAFETY_PCT = 5.0
+EXPIRY_SKIP_WASTE_SHARE = 0.3
 
 
 # 평소의 이 배수 이상(또는 그 역수 이하)이면 0 하나 더/덜 넣은 입력 실수로 본다 (안내 문구와 같은 기준)
@@ -1053,6 +1059,7 @@ def _stock_at_delivery(
     orders: list[dict[str, Any]],
     exclude_order_id: str | None = None,
     less: dict[date, float] | None = None,
+    expiry: bool = True,
 ) -> float:
     """납품일 예상 재고 = 마감 재고 − 납품 전날까지 소진 + 이미 넣어 둔 발주(납품일 당일 도착분까지).
 
@@ -1067,7 +1074,12 @@ def _stock_at_delivery(
         ):
             arrivals[o["delivery_date"]] += o["qty"]
     info = _items().get(item)
-    if EXPIRY_AWARE_STOCK and info is not None and 0 < info.shelf_life_days < LONG_SHELF_DAYS:
+    if (
+        expiry
+        and EXPIRY_AWARE_STOCK
+        and info is not None
+        and 0 < info.shelf_life_days < LONG_SHELF_DAYS
+    ):
         return _usable_stock_at_delivery(
             item, info, target, as_of, stock, usage, orders, arrivals, less
         )
@@ -1345,6 +1357,32 @@ def build_recommendation(
                         f"여유분을 빼고 {_josa(_amt(q_min, info.unit), '로')} 낮춤"
                     )
                     qty = q_min
+        if (
+            EXPIRY_SKIP_WASTE_SHARE
+            and qty
+            and EXPIRY_AWARE_STOCK
+            and safety_stock_pct <= CONSERVATIVE_SAFETY_PCT
+        ):
+            naive = _stock_at_delivery(
+                info.item,
+                target,
+                as_of,
+                stock,
+                usage,
+                orders_by_item.get(info.item, []),
+                exclude_order_id,
+                less_before or None,
+                expiry=False,
+            )
+            if need * (1 + buffer_pct / 100) - naive <= 0:  # 상할 재고 때문에만 사는 포장
+                usable = _usable_within_shelf(info, target, usage, low=False) * factor
+                waste = max(0.0, min(at_delivery + qty - usable, qty))
+                if waste / qty > EXPIRY_SKIP_WASTE_SHARE:
+                    notes.append(
+                        f"남은 재고가 납품 전후로 상하지만, 새로 사도 유통기한 안에 약 "
+                        f"{_josa(_amt(waste, info.unit), '을')} 버리게 되어 사지 않음 (품절될 수 있음)"
+                    )
+                    qty = 0
         if qty and info.shelf_life_days < LONG_SHELF_DAYS:
             in_shelf = _usable_within_shelf(info, target, usage, low=False) * factor
             if 0 < in_shelf < info.pack_size * 0.8:

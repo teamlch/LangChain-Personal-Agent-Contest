@@ -13,7 +13,10 @@ def ordering_policy(profile: OwnerProfile) -> dict[str, float | None]:
     safety = _try_num(prefs.get("safety_stock_pct"))
     if safety is None or "safety_stock_pct" not in prefs:
         risk = str(prefs.get("risk_tolerance", "")).strip()
-        safety = RISK_TO_SAFETY_PCT.get(risk, DEFAULT_SAFETY_PCT)
+        # "보수적 (조금 모자라도 됨)" 처럼 설명이 붙어도 앞 낱말로 읽는다
+        safety = next(
+            (v for k, v in RISK_TO_SAFETY_PCT.items() if risk.startswith(k)), DEFAULT_SAFETY_PCT
+        )
     waste = _try_num(prefs.get("max_waste_pct")) if "max_waste_pct" in prefs else None
     return {"safety_stock_pct": safety, "max_waste_pct": waste}
 
