@@ -29,6 +29,7 @@ import math
 import os
 import re
 import statistics
+import threading
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -177,6 +178,9 @@ def ledger_path() -> Path:
 # 이 프로그램이 장부에 쓴 횟수. 파일의 (수정 시각, 크기)는 Windows 에서 방금 쓴 직후 가끔 옛 값으로
 # 읽혀(200번에 6번꼴) 방금 승인한 발주서를 못 보는 일이 있었다. 직접 쓴 것은 이 숫자로 바로 알아챈다.
 _LEDGER_WRITES = 0
+# 발주 장부 쓰기·되돌리기를 한 번에 하나씩 (웹에서는 실행마다 스레드가 달라 동시에 쓸 수 있다).
+# 발주 확인이 실패해 장부를 잘라 되돌릴 때, 그 사이 다른 실행이 적은 기록까지 지우지 않게 한다.
+_LEDGER_LOCK = threading.RLock()
 
 
 def _data_signature() -> tuple[Any, ...]:
@@ -988,9 +992,9 @@ def record_order(
     path = ledger_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     global _LEDGER_WRITES
-    with path.open("a", encoding="utf-8") as f:
+    with _LEDGER_LOCK, path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    _LEDGER_WRITES += 1
+        _LEDGER_WRITES += 1
 
 
 def replace_drafts(
@@ -1020,18 +1024,20 @@ def _truncate_ledger(size: int) -> None:
     """장부를 size 바이트 길이로 되돌린다 (그 뒤에 적은 기록을 취소)."""
     global _LEDGER_WRITES
     path = ledger_path()
-    if not path.exists() or path.stat().st_size <= size:
-        return
-    with path.open("r+b") as f:
-        f.truncate(size)
-    _LEDGER_WRITES += 1
+    with _LEDGER_LOCK:
+        if not path.exists() or path.stat().st_size <= size:
+            return
+        with path.open("r+b") as f:
+            f.truncate(size)
+        _LEDGER_WRITES += 1
 
 
 def reset_order_ledger() -> None:
     """장부와 소진 보정을 비운다 (이벤트 재생을 처음부터 다시 할 때)."""
     global _LEDGER_WRITES
-    ledger_path().unlink(missing_ok=True)
-    _LEDGER_WRITES += 1
+    with _LEDGER_LOCK:
+        ledger_path().unlink(missing_ok=True)
+        _LEDGER_WRITES += 1
     usage_adjustments_path().unlink(missing_ok=True)
 
 
@@ -2909,31 +2915,34 @@ def check_order_mistakes(
     delivery = _d(delivery_date) if delivery_date else _guess_delivery(order_id)[0]
     # 같은 거래처·납품일의 승인 발주서는 이 발주로 대신한다 (둘을 함께 세지 않게)
     # 검사가 실패하면 대신한 발주서를 되살리려고, 지우기 전 장부 길이를 기억해 둔다
-    ledger = ledger_path()
-    size = ledger.stat().st_size if ledger.exists() else 0
-    try:
-        replaced = replace_drafts(supplier, delivery, order_id) if delivery else {}
-        result = find_order_mistakes(
-            order_id,
-            supplier,
-            items,
-            _d(delivery_date) if delivery_date else None,
-            safety_stock_pct,
-            max_waste_pct,
-            when,
-            correction_of,
-            replaced,
-        )
-    except Exception:
-        _truncate_ledger(size)
-        raise
-    if result.get("status") == "error":
-        _truncate_ledger(size)  # 검사 실패: 발주서를 지운 기록을 되돌린다
-        replaced = {}
-    if replaced:
-        result["replaced_draft"] = sorted(replaced)
-    if result.get("status") != "error" and result.get("delivery_date"):
-        record_order(order_id, supplier, result["delivery_date"], items, "placed", when)
+    # 발주서 지우기 → 검사 → (실패면 되돌림 / 성공이면 이 발주 기록) 을 장부 잠금 안에서 한 번에.
+    # 그 사이 다른 실행이 장부에 쓰면, 되돌릴 때 그 기록까지 잘려 나가기 때문이다.
+    with _LEDGER_LOCK:
+        ledger = ledger_path()
+        size = ledger.stat().st_size if ledger.exists() else 0
+        try:
+            replaced = replace_drafts(supplier, delivery, order_id) if delivery else {}
+            result = find_order_mistakes(
+                order_id,
+                supplier,
+                items,
+                _d(delivery_date) if delivery_date else None,
+                safety_stock_pct,
+                max_waste_pct,
+                when,
+                correction_of,
+                replaced,
+            )
+        except Exception:
+            _truncate_ledger(size)
+            raise
+        if result.get("status") == "error":
+            _truncate_ledger(size)  # 검사 실패: 발주서를 지운 기록을 되돌린다
+            replaced = {}
+        if replaced:
+            result["replaced_draft"] = sorted(replaced)
+        if result.get("status") != "error" and result.get("delivery_date"):
+            record_order(order_id, supplier, result["delivery_date"], items, "placed", when)
     return result
 
 

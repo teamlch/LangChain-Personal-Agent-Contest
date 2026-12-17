@@ -631,3 +631,38 @@ def test_broken_recipe_row_is_skipped_with_warning(tmp_path, monkeypatch):
     out = T.recommend_order.invoke({"target_date": "2026-12-18", "max_waste_pct": 4})
     assert out["status"] == "ok"
     assert any("recipes.csv" in w for w in out["data_warnings"])
+
+
+def test_failed_check_rollback_keeps_ledger_write_from_another_run(monkeypatch):
+    """발주 확인이 실패해 장부를 되돌리는 동안 다른 실행(웹의 다른 스레드)이 쓴 기록은 남는다."""
+    import threading
+    import time
+
+    other = threading.Thread(
+        target=T.record_order,
+        args=(
+            "DRAFT-OTHER",
+            "미금베이커리",
+            "2026-12-20",
+            [{"item": "우유식빵(샌드위치용)", "qty": 3}],
+            "draft",
+        ),
+    )
+
+    def slow_failing_check(*args, **kwargs):
+        other.start()  # 검사 도중 다른 실행이 승인 발주서를 장부에 쓴다
+        time.sleep(0.2)
+        return {"status": "error", "message": "검사 실패"}
+
+    monkeypatch.setattr(T, "find_order_mistakes", slow_failing_check)
+    out = T.check_order_mistakes.invoke(
+        {
+            "order_id": "PO-FAIL",
+            "supplier": "미금베이커리",
+            "items": [{"item": "우유식빵(샌드위치용)", "qty": 8, "unit": "20매 봉"}],
+            "delivery_date": "2026-12-19",
+        }
+    )
+    other.join(timeout=5)
+    assert out["status"] == "error"
+    assert "DRAFT-OTHER" in T._ledger_orders()
