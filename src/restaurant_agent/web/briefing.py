@@ -92,7 +92,9 @@ def _greeting(owner: str, now: datetime) -> str:
 # ---- 결정할 일 (승인 요청 1건 → 한 문장) ---------------------------------------------------
 
 
-def describe_request(req: dict[str, Any], draft_lookup: DraftLookup | None = None) -> dict[str, Any]:
+def describe_request(
+    req: dict[str, Any], draft_lookup: DraftLookup | None = None
+) -> dict[str, Any]:
     """승인 요청 1건 → {tool, feature, sentence, detail, cost, protect}. 모르는 도구도 문장은 만든다."""
     name = str(req.get("name", ""))
     args = req.get("args") or {}
@@ -313,7 +315,11 @@ def _headline(asks: int, ready: int, heads: int) -> str:
 
 def to_text(b: dict[str, Any]) -> str:
     """카톡 한 통으로 붙여 넣을 본문."""
-    lines = [f"[{b['store_name']} 비서]" if b.get("store_name") else "[사장님 비서]", b["greeting"], b["headline"]]
+    lines = [
+        f"[{b['store_name']} 비서]" if b.get("store_name") else "[사장님 비서]",
+        b["greeting"],
+        b["headline"],
+    ]
     if b["asks"]:
         lines += ["", "✅ 결정하실 일"]
         n = 0

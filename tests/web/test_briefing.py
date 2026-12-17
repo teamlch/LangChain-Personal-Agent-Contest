@@ -8,7 +8,9 @@ NOW = datetime(2026, 12, 16, 8, 30)
 
 
 def _brief(**kw):
-    base = dict(owner_name="박순자", store_name="282브런치", now=NOW, waiting_runs=[], records=[], events=[])
+    base = dict(
+        owner_name="박순자", store_name="282브런치", now=NOW, waiting_runs=[], records=[], events=[]
+    )
     base.update(kw)
     return build_briefing(**base)
 
@@ -37,7 +39,9 @@ def test_order_request_becomes_one_sentence_with_delivery_day():
         }
     )
     assert line["feature"] == "sales_ordering"
-    assert line["sentence"] == "미금청과에 발주 넣기 (12/17(목) 납품): 양상추 4kg, 토마토 3kg 외 1개"
+    assert (
+        line["sentence"] == "미금청과에 발주 넣기 (12/17(목) 납품): 양상추 4kg, 토마토 3kg 외 1개"
+    )
     assert line["detail"] == "최소 주문액 3만원은 넘어요."
 
 
@@ -48,7 +52,10 @@ def test_correction_shows_first_reason():
             "args": {
                 "supplier": "구미유통",
                 "proposed_items": [{"item": "계란", "qty": 2, "unit": "판"}],
-                "reasons": ["계란 20판: 평소의 10배라 0을 하나 더 누른 것 같아요", "납품일이 휴무일"],
+                "reasons": [
+                    "계란 20판: 평소의 10배라 0을 하나 더 누른 것 같아요",
+                    "납품일이 휴무일",
+                ],
             },
         }
     )
@@ -65,15 +72,27 @@ def test_urgent_absence_draft_shows_call_cost():
     line = describe_request(
         {"name": "publish_schedule", "args": {"draft_id": "U1"}}, draft_lookup=lambda _id: draft
     )
-    assert line["sentence"] == "결근 대타 공지: 12/19(토) 강민준 결근 — 오전 주방 대타 — 2명에게만 알림"
+    assert (
+        line["sentence"]
+        == "결근 대타 공지: 12/19(토) 강민준 결근 — 오전 주방 대타 — 2명에게만 알림"
+    )
     assert line["cost"] == "7.2만원"
     assert line["detail"] == "대타로 못 채운 1칸은 일용직을 불러야 해요"
 
 
 def test_weekly_schedule_draft_counts_requests():
-    draft = {"week_start": "2026-12-21", "reflected_requests": ["R1", "R2"], "unmet_requests": [{"request_id": "R3"}]}
-    line = describe_request({"name": "publish_schedule", "args": {"draft_id": "W"}}, lambda _id: draft)
-    assert line["sentence"] == "12/21(월)부터 한 주 근무표 공지하기 (직원 요청 2건 반영, 1건은 못 들어줌)"
+    draft = {
+        "week_start": "2026-12-21",
+        "reflected_requests": ["R1", "R2"],
+        "unmet_requests": [{"request_id": "R3"}],
+    }
+    line = describe_request(
+        {"name": "publish_schedule", "args": {"draft_id": "W"}}, lambda _id: draft
+    )
+    assert (
+        line["sentence"]
+        == "12/21(월)부터 한 주 근무표 공지하기 (직원 요청 2건 반영, 1건은 못 들어줌)"
+    )
 
 
 def test_broken_draft_lookup_still_briefs():
@@ -90,7 +109,9 @@ def test_full_briefing_counts_and_text():
             "id": "r1",
             "title": "마감 발주",
             "started_at": "2026-12-16T08:00:00",
-            "pending": [{"name": "send_owner_alert", "args": {"title": "토요일 장터", "body": "손님 +20%"}}],
+            "pending": [
+                {"name": "send_owner_alert", "args": {"title": "토요일 장터", "body": "손님 +20%"}}
+            ],
         }
     ]
     records = [
@@ -101,18 +122,46 @@ def test_full_briefing_counts_and_text():
                 {"kind": "alert", "title": "무시", "to": "사장님", "text": "x"},
             ],
         },
-        {"recorded_at": "2026-12-14T07:00:00", "deliverables": [{"kind": "order", "title": "옛날", "to": "a", "text": "b"}]},
+        {
+            "recorded_at": "2026-12-14T07:00:00",
+            "deliverables": [{"kind": "order", "title": "옛날", "to": "a", "text": "b"}],
+        },
     ]
     events = [
-        {"title": "연말 장터", "start": "2026-12-19T09:00:00", "dine_in_impact_pct": 20, "status": "scheduled"},
-        {"title": "작은 일", "start": "2026-12-17T09:00:00", "dine_in_impact_pct": 5, "status": "scheduled"},
-        {"title": "먼 일", "start": "2026-12-30T09:00:00", "dine_in_impact_pct": 50, "status": "scheduled"},
-        {"title": "취소", "start": "2026-12-17T09:00:00", "dine_in_impact_pct": -30, "status": "cancelled"},
+        {
+            "title": "연말 장터",
+            "start": "2026-12-19T09:00:00",
+            "dine_in_impact_pct": 20,
+            "status": "scheduled",
+        },
+        {
+            "title": "작은 일",
+            "start": "2026-12-17T09:00:00",
+            "dine_in_impact_pct": 5,
+            "status": "scheduled",
+        },
+        {
+            "title": "먼 일",
+            "start": "2026-12-30T09:00:00",
+            "dine_in_impact_pct": 50,
+            "status": "scheduled",
+        },
+        {
+            "title": "취소",
+            "start": "2026-12-17T09:00:00",
+            "dine_in_impact_pct": -30,
+            "status": "cancelled",
+        },
     ]
     b = _brief(waiting_runs=waiting, records=records, events=events)
-    assert b["headline"] == "오늘 챙기실 것: 결정하실 일 1개 · 보낼 문자 1통 · 미리 알아 둘 일정 1개"
+    assert (
+        b["headline"] == "오늘 챙기실 것: 결정하실 일 1개 · 보낼 문자 1통 · 미리 알아 둘 일정 1개"
+    )
     assert [d["title"] for d in b["ready"]] == ["미금청과 발주"]
-    assert b["heads_up"][0]["sentence"] == "12/19(토) 연말 장터 — 손님 20% 늘 것 같아요. 재료·인원 넉넉히."
+    assert (
+        b["heads_up"][0]["sentence"]
+        == "12/19(토) 연말 장터 — 손님 20% 늘 것 같아요. 재료·인원 넉넉히."
+    )
     assert "1. 알림 받기: 토요일 장터" in b["text"]
     assert "→ 비서 화면에서 '승인'만 누르시면 돼요." in b["text"]
 

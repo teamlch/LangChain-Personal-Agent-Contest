@@ -423,7 +423,10 @@ def get_live_run(run_id: str) -> dict[str, Any]:
 class DecisionIn(BaseModel):
     approve: list[bool] = Field(description="승인 요청 순서대로 승인(true)/거절(false)")
     message: str = "사장님이 승인을 거절했습니다."
-    note: str = Field("", description="사장님이 직접 한 말 (예: '계란은 연말까지 20판이 맞아'). 다음 판단에도 쓴다")
+    note: str = Field(
+        "",
+        description="사장님이 직접 한 말 (예: '계란은 연말까지 20판이 맞아'). 다음 판단에도 쓴다",
+    )
 
 
 @app.post("/api/live-runs/{run_id}/decision")

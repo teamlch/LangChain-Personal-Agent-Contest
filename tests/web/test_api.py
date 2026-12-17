@@ -249,7 +249,9 @@ def test_reject_with_owner_words_is_remembered(client, monkeypatch, tmp_path):
     )
     run = _wait(client, run["id"], {"done", "error"})
     assert run["record"]["outcome"] == "rejected"
-    assert "사장님 말: 이번 주는 장터 때문에" in run["record"]["approvals"][0]["decision"]["message"]
+    assert (
+        "사장님 말: 이번 주는 장터 때문에" in run["record"]["approvals"][0]["decision"]["message"]
+    )
 
     notes = client.get("/api/owner-notes").json()["notes"]
     assert [n["text"] for n in notes] == ["이번 주는 장터 때문에 이 양이 맞아요"]
