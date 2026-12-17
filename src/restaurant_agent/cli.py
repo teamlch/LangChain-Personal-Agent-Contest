@@ -9,6 +9,7 @@ restaurant-agent calendar export runs/calendar.ics
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from datetime import date, timedelta
 from pathlib import Path
@@ -100,6 +101,9 @@ def run_event(agent, event: Event, auto_approve: str | None, store_name: str = "
 def cmd_replay(args: argparse.Namespace) -> None:
     settings = Settings.load()
     profile = OwnerProfile.load(Path(args.profile) if args.profile else settings.profile_path)
+    if args.profile:
+        # 실행 끝 후속 조치(Feature.followups)도 같은 프로필로 판단하게 한다 (그쪽은 설정 경로를 읽음)
+        os.environ["OWNER_PROFILE_PATH"] = str(Path(args.profile).resolve())
     agent = build_agent(profile, model=settings.model)
 
     events = sorted(

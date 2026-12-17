@@ -226,6 +226,19 @@ def _apply_cut(staff_id: str, date: str) -> dict[str, Any]:
     alert = _cannot_cut_alert(p)
     entry = {
         "status": "applied",
+        "date": p["date"],
+        # 결근이 취소되면 되돌릴 양 (revert_absence_order_cut)
+        "cuts": [
+            {
+                "supplier": s["supplier"],
+                "delivery_date": s["delivery_date"],
+                "item": c["item"],
+                "unit": c["unit"],
+                "qty": c["base_qty"] - c["new_qty"],
+            }
+            for s in op["by_supplier"]
+            for c in s["cuts"]
+        ],
         "applied_at": datetime.now().isoformat(timespec="seconds"),
         "saved_krw": op["saved_krw"],
         "files": [f.get("file") for f in files],
@@ -297,7 +310,152 @@ def request_on_call_staff(staff_id: str, date: str) -> dict[str, Any]:
         return _error("request_on_call_staff", exc)
 
 
+# ---- 기능 3 이 결과에 붙이는 요약 ------------------------------------------------------------
+
+
+def impact_summary(
+    staff_id: str, date: str, reported_at: str | None = None
+) -> dict[str, Any] | None:
+    """기능 3 handle_urgent_absence 결과에 바로 붙일 짧은 요약 (모델이 트윈을 안 불러도 보고에 들어가게)."""
+    p = plan(staff_id, date, reported_at)
+    if p.get("status") != "ok":
+        return None
+    low, high = p["lost_sales_range_krw"]
+    next_step = {
+        "no_change": "발주 그대로, 추가 승인 없음",
+        "call": f"실행이 끝나면 일용직 호출 요청(약 {_won(p['call_cost_krw'])}) 승인을 묻습니다. 발주는 그대로",
+        "cut_order": "실행이 끝나면 놓칠 매출만큼 줄인 발주서 승인을 묻습니다",
+    }[p["decision"]]
+    plan_b = p.get("order_plan") or {}
+    return {
+        "headline": f"예상 매출 손실 {_won(low)}~{_won(high)} → {p['why']}",
+        "decision": p["decision"],
+        "lost_slots": [
+            {
+                "slot": s["slot"],
+                "kitchen": s["kitchen"],
+                "hall": s["hall"],
+                "lost_pct": s["lost_pct"],
+            }
+            for s in p["slots"]
+            if s["lost_pct"] > 0
+        ],
+        "call_cost_krw": p["call_cost_krw"],
+        "call_saves_profit_krw": p["call_saves_profit_krw"],
+        "order_cut_saved_krw": plan_b.get("saved_krw", 0),
+        "next_step": next_step,
+        "basis": p["demand_basis"] + " · 처리량은 과거 기록 기준 추정, 숙련도 구분 없음",
+    }
+
+
+# ---- 결근 취소 → 되돌리기 ------------------------------------------------------------------
+
+
+def cancellation_effects(staff_id: str, date: str) -> dict[str, Any]:
+    """취소된 결근 때문에 이미 했던 일과 되돌릴 일."""
+    key = f"{staff_id}|{SD.parse_date(date).isoformat()}"
+    applied = T.load_applied()
+    todo = []
+    call = applied.get(f"{key}|call")
+    if call and call.get("status") == "call_requested":
+        todo.append("일용직(단기 인력)에게 호출 취소 연락 (자동 전송 안 함)")
+    cut = applied.get(key)
+    if cut and cut.get("status") == "applied":
+        todo.append(
+            f"결근 때문에 줄인 발주(약 {_won(cut.get('saved_krw', 0))})를 되돌릴지 실행 끝에 승인을 묻습니다"
+        )
+    return {
+        "call_requested": bool(call),
+        "order_cut_applied": bool(cut and cut.get("status") == "applied"),
+        "todo": todo or ["되돌릴 일 없음"],
+    }
+
+
+def _revert_cut(staff_id: str, date: str) -> dict[str, Any]:
+    from restaurant_agent.features.sales_ordering.tools import drafts_dir, record_usage_adjustment
+
+    day = SD.parse_date(date).isoformat()
+    key = f"{staff_id}|{day}"
+    entry = T.load_applied().get(key)
+    if not entry or entry.get("status") != "applied":
+        return {"status": "nothing_to_revert", "key": key}
+    # 기능 1 소진 보정 취소 (같은 key 에 빈 값)
+    record_usage_adjustment(f"store_twin|{key}", day, {}, "")
+    cuts = entry.get("cuts", [])
+    lines = [
+        f"| {c['supplier']} | {c['delivery_date']} | {c['item']} | +{c['qty']:g} | {c['unit']} |"
+        for c in cuts
+        if c["qty"]
+    ]
+    path = drafts_dir() / f"{datetime.now():%Y%m%d-%H%M%S}-결근취소_추가발주.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "# 결근 취소 → 줄였던 발주 되돌리기\n\n"
+        f"{day} 직원 결근이 취소되어, 그때 줄였던 수량만큼 다시 주문이 필요합니다 (거래처 마감 확인).\n\n"
+        "| 거래처 | 납품일 | 품목 | 추가 | 단위 |\n|---|---|---|---:|---|\n"
+        + "\n".join(lines)
+        + "\n",
+        encoding="utf-8",
+    )
+    T.record_applied(
+        key,
+        {
+            **entry,
+            "status": "reverted",
+            "reverted_at": datetime.now().isoformat(timespec="seconds"),
+        },
+    )
+    return {"status": "reverted", "key": key, "file": str(path), "add_back": cuts}
+
+
+@tool
+def revert_absence_order_cut(staff_id: str, date: str) -> dict[str, Any]:
+    """결근이 취소됐을 때, 그 결근 때문에 줄였던 발주를 되돌린다. 실행 전 사장님 승인이 필요하다.
+
+    기능 1 소진 보정을 지우고(마감 추천이 다시 평소대로), 줄였던 수량만큼 추가 발주 메모를 만든다.
+    """
+    try:
+        return _revert_cut(staff_id, date)
+    except Exception as exc:  # noqa: BLE001
+        return _error("revert_absence_order_cut", exc)
+
+
 # ---- 꼭 해야 할 후속 조치 (core Feature.followups) -----------------------------------------------
+
+
+def _since(rec_time: str | None, since: datetime) -> bool:
+    if not rec_time:
+        return False
+    at = datetime.fromisoformat(rec_time)
+    at = at.astimezone() if at.tzinfo is None else at
+    # 기록은 초 단위로 저장되므로 실행 시작 시각도 초 단위로 맞춰 비교한다
+    return at >= since.replace(microsecond=0)
+
+
+def _pending_reverts(since: datetime) -> list:
+    """이번 실행에서 취소된 결근 중 발주를 줄였던 것 → 되돌릴지 승인을 묻는다."""
+    from restaurant_agent.core.feature import Followup
+
+    applied = T.load_applied()
+    out = []
+    for key, rec in SD.load_urgent_log().items():
+        if rec.get("status") != "cancelled" or not _since(rec.get("cancelled_at"), since):
+            continue
+        entry = applied.get(key)
+        if not entry or entry.get("status") != "applied":
+            continue
+        staff_id, day = key.split("|")
+        items = ", ".join(f"{c['item']} +{c['qty']:g}" for c in entry.get("cuts", []) if c["qty"])
+        out.append(
+            Followup(
+                name="revert_absence_order_cut",
+                args={"staff_id": staff_id, "date": day},
+                description=f"{day} 결근이 취소됐습니다. 그때 줄였던 발주를 되돌릴까요? "
+                f"({items or '품목 없음'}, 마감 추천도 평소대로)",
+                execute=lambda s=staff_id, d=day: _revert_cut(s, d),
+            )
+        )
+    return out
 
 
 def _handled_since(since: datetime) -> list[tuple[str, str, dict[str, Any]]]:
@@ -332,9 +490,9 @@ def pending_absence_followups(since: datetime) -> list:
     """
     from restaurant_agent.core.feature import Followup
 
+    out = _pending_reverts(since)
     if not T.has_data():
-        return []
-    out = []
+        return out
     for staff_id, day, _rec in _handled_since(since):
         try:
             p = plan(staff_id, day)
@@ -373,6 +531,11 @@ def pending_absence_followups(since: datetime) -> list:
     return out
 
 
-TOOLS = [assess_absence_impact, apply_absence_order_cut, request_on_call_staff]
+TOOLS = [
+    assess_absence_impact,
+    apply_absence_order_cut,
+    request_on_call_staff,
+    revert_absence_order_cut,
+]
 
-APPROVAL_REQUIRED = ("apply_absence_order_cut", "request_on_call_staff")
+APPROVAL_REQUIRED = ("apply_absence_order_cut", "request_on_call_staff", "revert_absence_order_cut")

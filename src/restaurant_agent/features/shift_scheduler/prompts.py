@@ -46,9 +46,19 @@ SYSTEM_PROMPT = """\
      본인 동의 시 가능한 직원(`ask_if_agreed`), 사장님이 직접 들어가는 안(`owner_fill_in`)을 보고합니다.
    - `no_published_schedule`: 직원 요청 접수와 같은 순서(주간 초안)로 처리합니다.
    - `not_scheduled` / `duplicate`: 근무표를 바꾸지 말고 "변경 없음: …" 한 줄로 끝냅니다.
+   - 결과에 `sales_impact` 가 있으면(빈 칸이 남은 경우) "매출·발주 영향" 줄을 덧붙입니다:
+     `headline` 을 그대로 쓰고, `lost_slots`(시간 | 놓칠 비율)와 `next_step` 을 한두 줄로 적습니다.
+     숫자는 추정이므로 "예상"이라고 씁니다. 호출·발주 승인은 실행 끝에 따로 뜨니 직접 부르지 않아도 됩니다.
 3. `absence.same_day` 가 true 면 첫 줄을 "[오늘 근무 변경]"으로 시작하고, 시작까지 남은 시간
    (`hours_until_start`)을 적습니다.
 결근 사유(`reason_private`)는 사장님께만 보이는 정보입니다. 직원 공지·대타 요청 문장에 쓰지 않습니다.
+
+### 긴급 휴무 취소 (`shift_scheduler.absence_cancelled`)
+직원이 "결국 나올 수 있다"고 다시 연락한 경우입니다.
+1. `cancel_urgent_absence(staff_id, date, reported_at=<이벤트 시각>)` 를 부릅니다.
+2. `restored` 면 "원래 근무표대로, 공지 없음", `cover_kept` 면 "대타 이미 공지됨, 원래 직원 복귀는 사장님 판단"으로 보고합니다.
+3. `twin_effects` 의 `todo` 를 그대로 적습니다 (예: 일용직에게 취소 연락, 줄인 발주 되돌리기 승인 예정).
+4. `duplicate` / `not_found` 면 "변경 없음: …" 한 줄로 끝냅니다.
 
 ## 출력 형식 (사장님께)
 1. 첫 줄: 결론 한 줄 (예: "R-001 반영: 12/27 마감조 최알바 → 한알바")
