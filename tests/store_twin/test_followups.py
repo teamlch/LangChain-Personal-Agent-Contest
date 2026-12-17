@@ -114,3 +114,82 @@ def test_prompt_falls_back_to_cut_when_call_rejected():
     from restaurant_agent.features.store_twin.prompts import SYSTEM_PROMPT
 
     assert "request_on_call_staff`)이 거절되면" in SYSTEM_PROMPT
+
+
+# ---- 호출 거절 → 줄인 발주서: 모델이 아니라 코드(core 대안)로 보장 ---------------------------
+
+
+def _run_with_twin(profile_path=None):
+    from langchain_core.messages import AIMessage
+
+    from restaurant_agent.core.agent import build_agent
+    from restaurant_agent.core.events import Event
+    from restaurant_agent.core.profile import OwnerProfile
+    from restaurant_agent.core.runner import EventRun
+    from restaurant_agent.features.store_twin import FEATURE
+    from tests.core.test_flow import ScriptedModel
+
+    from .conftest import ROOT
+
+    profile = OwnerProfile.load(ROOT / "data" / "examples" / "owner_profile.json")
+    model = ScriptedModel(messages=iter([AIMessage(content="결근 처리 끝")]))
+    event = Event(
+        id="t-absence",
+        type="shift_scheduler.urgent_absence",
+        occurred_at=FRI_CLOSE,
+        payload={"staff_id": "E01", "date": "2026-12-19"},
+    )
+    return EventRun(build_agent(profile, model=model, features=[]), event, features=[FEATURE])
+
+
+def test_rejecting_call_followup_asks_cut_order_next():
+    from restaurant_agent.core.runner import APPROVE, reject
+
+    run = _run_with_twin()
+    _absent("E01", "2026-12-19", FRI_CLOSE)
+    pending = run.start()
+    assert [p["name"] for p in pending] == ["request_on_call_staff"]
+    nxt = run.resume([reject("부르지 마")])
+    assert [p["name"] for p in nxt] == ["apply_absence_order_cut"]
+    assert "일용직을 부르지 않으면" in nxt[0]["description"]
+    assert run.resume([APPROVE]) is None
+    rec = run.record()
+    assert [(a["name"], a["approved"]) for a in run.after] == [
+        ("request_on_call_staff", False),
+        ("apply_absence_order_cut", True),
+    ]
+    assert "거절: " in rec.final_answer and "승인: " in rec.final_answer
+    assert TT.plan("E01", "2026-12-19")["already_applied"]
+
+
+def test_rejecting_both_ends_without_third_question():
+    from restaurant_agent.core.runner import reject
+
+    run = _run_with_twin()
+    _absent("E01", "2026-12-19", FRI_CLOSE)
+    run.start()
+    assert [p["name"] for p in run.resume([reject()])] == ["apply_absence_order_cut"]
+    assert run.resume([reject()]) is None
+    assert run.done
+
+
+def test_call_rejected_during_run_followup_offers_cut_instead():
+    """모델이 실행 중 올린 호출을 사장님이 거절했으면, 끝난 뒤에는 호출 대신 줄인 발주서를 묻는다."""
+    from restaurant_agent.core.runner import reject
+
+    run = _run_with_twin()
+    _absent("E01", "2026-12-19", FRI_CLOSE)
+    run.approvals = [
+        {"action": {"name": "request_on_call_staff", "args": {}}, "decision": reject()}
+    ]
+    pending = run._check_followups()
+    assert [p["name"] for p in pending] == ["apply_absence_order_cut"]
+
+
+def test_call_approved_no_cut_fallback():
+    from restaurant_agent.core.runner import APPROVE
+
+    run = _run_with_twin()
+    _absent("E01", "2026-12-19", FRI_CLOSE)
+    run.start()
+    assert run.resume([APPROVE]) is None

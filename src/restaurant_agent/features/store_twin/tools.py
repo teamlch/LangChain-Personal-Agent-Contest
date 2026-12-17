@@ -516,6 +516,8 @@ def pending_absence_followups(since: datetime) -> list:
                     + f"{p['why']}. 일용직 호출 요청을 보낼까요? (약 {_won(p['call_cost_krw'])})"
                     + (f" 호출이 안 되면 발주 줄이기안: {cut_text}" if cut_text else ""),
                     execute=lambda s=staff_id, d=day: _request_call(s, d),
+                    # 호출을 거절하면 놓칠 매출은 그대로 → 줄인 발주서를 이어서 묻는다
+                    fallback=lambda s=staff_id, d=day: _cut_after_call_rejected(s, d),
                 )
             )
         elif p["decision"] == "cut_order" and plan_b.get("less_usage"):
@@ -529,6 +531,29 @@ def pending_absence_followups(since: datetime) -> list:
                 )
             )
     return out
+
+
+def _cut_after_call_rejected(staff_id: str, day: str) -> list:
+    """일용직 호출을 거절했을 때 대신 물을 '줄인 발주서' 후속 조치 (줄일 게 없거나 이미 했으면 빈 목록)."""
+    from restaurant_agent.core.feature import Followup
+
+    try:
+        p = plan(staff_id, day)
+    except Exception:  # noqa: BLE001 - 대안 계산 실패가 실행 전체를 막지 않게
+        return []
+    plan_b = p.get("order_plan") or {}
+    if p.get("status") != "ok" or p.get("already_applied") or not plan_b.get("less_usage"):
+        return []
+    saved = f" (약 {_won(plan_b['saved_krw'])} 절약)" if plan_b.get("saved_krw") else ""
+    return [
+        Followup(
+            name="apply_absence_order_cut",
+            args={"staff_id": staff_id, "date": day},
+            description=f"일용직을 부르지 않으면 {p['date_text']}에 놓칠 매출만큼 재료가 남습니다. "
+            f"{_order_change_text(plan_b)} 진행할까요?{saved}",
+            execute=lambda s=staff_id, d=day: _apply_cut(s, d),
+        )
+    ]
 
 
 TOOLS = [

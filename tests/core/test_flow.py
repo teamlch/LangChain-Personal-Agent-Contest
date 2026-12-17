@@ -157,6 +157,30 @@ def test_followup_skipped_when_owner_already_rejected_same_tool(profile, order_e
     assert [p["name"] for p in pending] == ["send_owner_alert"]
 
 
+def test_followup_fallback_asked_after_reject(profile, order_event):
+    """거절한 후속 조치에 대안(fallback)이 있으면 이어서 묻는다. 대안까지 거절하면 끝."""
+    from restaurant_agent.core.feature import Feature, Followup
+    from restaurant_agent.core.runner import APPROVE, EventRun, reject
+
+    done = []
+
+    def followups(since):
+        cut = Followup("apply_cut", {}, "줄인 발주", lambda: done.append("cut"))
+        return [Followup("call", {}, "호출", lambda: done.append("call"), fallback=lambda: [cut])]
+
+    feature = Feature("fake", "가짜", [], lambda p: "", followups=followups)
+    for second, expected in [(APPROVE, ["cut"]), (reject(), [])]:
+        done.clear()
+        model = ScriptedModel(messages=iter([AIMessage(content="끝")]))
+        run = EventRun(
+            build_agent(profile, model=model, features=[]), order_event, features=[feature]
+        )
+        assert [p["name"] for p in run.start()] == ["call"]
+        assert [p["name"] for p in run.resume([reject()])] == ["apply_cut"]
+        assert run.resume([second]) is None and run.done
+        assert done == expected
+
+
 def test_trace_names_subagent_without_parent_chain():
     """실제 모델이 도구를 한꺼번에 부르면 부모 체인 콜백이 없어도, 에이전트 이름으로 하위 에이전트를 남긴다."""
     from uuid import uuid4
