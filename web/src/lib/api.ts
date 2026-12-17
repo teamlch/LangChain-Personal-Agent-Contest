@@ -376,6 +376,7 @@ export const TOOL_LABEL: Record<string, string> = {
   load_current_schedule: "현재 근무표 조회",
   estimate_staffing_needs: "필요 인원 계산",
   check_event_staffing: "일정 대비 인원 점검",
+  reflect_demand_change: "일정 반영 발주",
   generate_shift_draft: "근무표 초안 작성",
   validate_schedule: "근무표 점검",
   publish_schedule: "근무표 공지",

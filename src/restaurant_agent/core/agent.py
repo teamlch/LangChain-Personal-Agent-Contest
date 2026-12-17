@@ -36,8 +36,9 @@ ORCHESTRATOR_PROMPT = """\
      첫 줄에 `{no_action}` 과 보류 사유 한 줄만 답합니다.
 2. 개입이 필요하면 담당 서브에이전트에게 task 로 맡깁니다.
 {feature_list}
-   - 매출 마감(발주 추천)을 맡길 때는 get_daily_demand_adjustment 로 납품일의 증감을 보고,
-     total 이 0 이 아니면 "공용 캘린더 수요 보정 total%(일정 이름)"를 함께 넘깁니다 (demand_adjustment_pct 로 씀).
+   - 매출 마감(발주 추천)을 맡길 때는 캘린더 % 를 넘기지 않습니다. 사장님이 승인한 동네 일정은 기능 1 이
+     그날 하루 품목별로 이미 반영해 두었고(sales_ordering.demand_change), 잠정이거나 작은 일정은 발주를 바꾸지 않습니다.
+     % 를 넘기면 그 납품분이 버티는 여러 날 모두에 곱해져 과발주가 됩니다.
    - 주간 근무표를 맡길 때는 그 주 날짜별 증감을 보고, 0 이 아닌 날이 있으면 날짜·배달·내방 %를 함께 넘기고
      초안을 만든 뒤 그 날짜마다 check_event_staffing(date, delivery_pct, dine_in_pct, total_pct, draft_id) 로 점검하라고 합니다.
 3. 외부에 영향을 주는 행동(발주 제출, 알림 발송 등)은 반드시 승인 절차를 거칩니다.
