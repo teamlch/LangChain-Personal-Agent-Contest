@@ -26,12 +26,19 @@ from restaurant_agent.core.checkpoint import FileSaver
 from restaurant_agent.core.config import PROJECT_ROOT, Settings
 from restaurant_agent.core.events import Event, load_events
 from restaurant_agent.core.feature import discover_features
-from restaurant_agent.core.profile import OwnerProfile, clear_local_location, save_local_location
+from restaurant_agent.core.profile import (
+    OwnerProfile,
+    add_owner_note,
+    clear_local_location,
+    load_owner_notes,
+    remove_owner_note,
+    save_local_location,
+)
 from restaurant_agent.core.runlog import RunRecord, write_record
 from restaurant_agent.core.runner import APPROVE, EventRun, reject
 from restaurant_agent.core.schedule import plan
 from restaurant_agent.web.autopilot import Autopilot, Item, load_timeline
-from restaurant_agent.web.briefing import build_briefing
+from restaurant_agent.web.briefing import build_briefing, describe_request
 
 
 @asynccontextmanager
@@ -396,7 +403,7 @@ def get_briefing() -> dict[str, Any]:
         records=get_runs(limit=30)["runs"],
         events=[e.summary() for e in events],
         draft_lookup=_shift_draft,
-    )
+    ) | {"remembered": list(reversed(load_owner_notes()))[:5]}
 
 
 def _shift_draft(draft_id: str) -> dict[str, Any] | None:
@@ -416,6 +423,7 @@ def get_live_run(run_id: str) -> dict[str, Any]:
 class DecisionIn(BaseModel):
     approve: list[bool] = Field(description="승인 요청 순서대로 승인(true)/거절(false)")
     message: str = "사장님이 승인을 거절했습니다."
+    note: str = Field("", description="사장님이 직접 한 말 (예: '계란은 연말까지 20판이 맞아'). 다음 판단에도 쓴다")
 
 
 @app.post("/api/live-runs/{run_id}/decision")
@@ -425,8 +433,27 @@ def decide(run_id: str, body: DecisionIn) -> dict[str, Any]:
         raise HTTPException(409, f"승인 대기 상태가 아님: {live.status}")
     if len(body.approve) != len(live.pending):
         raise HTTPException(422, f"승인 요청 {len(live.pending)}개에 결정 {len(body.approve)}개")
-    live.decide([APPROVE if ok else reject(body.message) for ok in body.approve])
+    note = body.note.strip()
+    message = f"{body.message} 사장님 말: {note}" if note else body.message
+    if note:  # 다음 실행부터 모든 기능의 프롬프트(프로필)에 들어간다
+        add_owner_note(note, about=describe_request(live.pending[0], _shift_draft)["sentence"][:40])
+        _AGENT_CACHE.clear()
+    live.decide([APPROVE if ok else reject(message) for ok in body.approve])
     return live.to_dict()
+
+
+@app.get("/api/owner-notes")
+def get_owner_notes() -> dict[str, Any]:
+    """비서가 기억하는 사장님 말 (최근 순)."""
+    return {"notes": list(reversed(load_owner_notes()))}
+
+
+@app.delete("/api/owner-notes/{note_id}")
+def delete_owner_note(note_id: str) -> dict[str, Any]:
+    if not remove_owner_note(note_id):
+        raise HTTPException(404, "없는 메모")
+    _AGENT_CACHE.clear()
+    return get_owner_notes()
 
 
 def _live(run_id: str) -> LiveRun:

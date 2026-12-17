@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, Check, Copy, Loader2, Megaphone, MessageCircle, ShoppingBasket, Users, X } from "lucide-react";
+import { Brain, CalendarClock, Check, Copy, Loader2, Megaphone, MessageCircle, ShoppingBasket, Users, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -9,8 +9,9 @@ import { DeliverableGrid } from "@/components/deliverables";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { type Briefing, FEATURE_LABEL, api } from "@/lib/api";
+import { type Briefing, FEATURE_LABEL, type OwnerNote, api } from "@/lib/api";
 
 const FEATURE_ICON: Record<string, React.ReactNode> = {
   event_scout: <CalendarClock />,
@@ -77,6 +78,8 @@ export function BriefingCard({ data, reload }: { data: Briefing | null; reload: 
           </section>
         )}
 
+        {(data.remembered?.length ?? 0) > 0 && <Remembered notes={data.remembered ?? []} onChange={reload} />}
+
         {calm && <p className="text-sm text-muted-foreground">새로 생기는 일은 에이전트가 먼저 알아채서 여기에 올려 둘게요.</p>}
       </CardContent>
     </Card>
@@ -86,15 +89,24 @@ export function BriefingCard({ data, reload }: { data: Briefing | null; reload: 
 function AskRow({ ask, onDone }: { ask: Briefing["asks"][number]; onDone: () => void }) {
   const [sending, setSending] = useState<"approve" | "reject" | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [note, setNote] = useState("");
 
   async function decide(approve: boolean) {
     setSending(approve ? "approve" : "reject");
+    const said = approve ? "" : note.trim();
     try {
       await api(`/api/live-runs/${ask.run_id}/decision`, {
         method: "POST",
-        body: JSON.stringify({ approve: ask.lines.map(() => approve) }),
+        body: JSON.stringify({ approve: ask.lines.map(() => approve), note: said }),
       });
-      setDone(approve ? "승인했어요. 처리되면 '보낼 문자'에 올라와요." : "거절했어요. 다시 묻지 않을게요.");
+      setDone(
+        approve
+          ? "승인했어요. 처리되면 '보낼 문자'에 올라와요."
+          : said
+            ? "거절했어요. 하신 말씀은 기억해 두고 다음부터 따를게요."
+            : "거절했어요. 다시 묻지 않을게요.",
+      );
       toast(approve ? "승인했습니다" : "거절했습니다");
       onDone();
     } catch (e) {
@@ -130,17 +142,81 @@ function AskRow({ ask, onDone }: { ask: Briefing["asks"][number]; onDone: () => 
       </div>
       {done ? (
         <span className="shrink-0 text-sm text-muted-foreground">{done}</span>
+      ) : asking ? (
+        <form
+          className="flex w-full shrink-0 flex-col gap-1.5 @2xl/main:w-80"
+          onSubmit={(e) => {
+            e.preventDefault();
+            decide(false);
+          }}
+        >
+          <span className="text-xs text-muted-foreground">왜 아닌지 한마디 남기시면 기억해 두고 다음부터 따를게요 (안 써도 돼요)</span>
+          <Input
+            autoFocus
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="예: 이번 주는 장터 때문에 원래 양이 맞아요"
+          />
+          <div className="flex gap-1.5">
+            <Button type="submit" size="sm" variant="destructive" disabled={sending !== null}>
+              {sending === "reject" ? <Loader2 className="animate-spin" /> : <X />} 거절하기
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setAsking(false)}>
+              취소
+            </Button>
+          </div>
+        </form>
       ) : (
         <div className="flex shrink-0 gap-1.5">
           <Button size="lg" disabled={sending !== null} onClick={() => decide(true)}>
             {sending === "approve" ? <Loader2 className="animate-spin" /> : <Check />} 승인
           </Button>
-          <Button size="lg" variant="outline" disabled={sending !== null} onClick={() => decide(false)}>
-            {sending === "reject" ? <Loader2 className="animate-spin" /> : <X />} 거절
+          <Button size="lg" variant="outline" disabled={sending !== null} onClick={() => setAsking(true)}>
+            <X /> 거절
           </Button>
         </div>
       )}
     </div>
+  );
+}
+
+/** 비서가 기억하는 사장님 말. 틀리게 기억했으면 지울 수 있다. */
+function Remembered({ notes, onChange }: { notes: OwnerNote[]; onChange: () => void }) {
+  async function forget(id: string) {
+    try {
+      await api(`/api/owner-notes/${id}`, { method: "DELETE" });
+      toast("잊었습니다");
+      onChange();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+  }
+  return (
+    <section className="flex flex-col gap-1.5">
+      <div>
+        <h3 className="flex items-center gap-1.5 text-sm font-medium">
+          <Brain className="size-4 text-muted-foreground" /> 비서가 기억하는 사장님 말
+        </h3>
+        <p className="text-xs text-muted-foreground">발주·근무표·알림을 판단할 때 늘 따릅니다. 이제 아니면 지워 주세요.</p>
+      </div>
+      <ul className="flex flex-col gap-1 text-sm">
+        {notes.map((n) => (
+          <li key={n.id} className="flex items-start gap-2">
+            <span className="min-w-0 flex-1">
+              &ldquo;{n.text}&rdquo;
+              <span className="text-xs text-muted-foreground">
+                {" "}
+                · {n.at.slice(5, 10).replace("-", "/")}
+                {n.about ? ` · ${n.about}` : ""}
+              </span>
+            </span>
+            <Button size="xs" variant="ghost" onClick={() => forget(n.id)}>
+              지우기
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

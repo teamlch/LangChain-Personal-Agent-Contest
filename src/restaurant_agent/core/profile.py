@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import os
+import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -44,6 +46,58 @@ def clear_local_location() -> bool:
     return False
 
 
+MAX_OWNER_NOTES = 20  # 프롬프트에는 최근 것만 (오래된 말은 밀려난다)
+
+
+def owner_notes_path() -> Path:
+    """사장님이 거절·수정하며 직접 한 말을 두는 개인 파일 (git 에 안 올라감). 테스트는 OWNER_NOTES_PATH."""
+    return PROJECT_ROOT / os.getenv("OWNER_NOTES_PATH", "data/private/owner_notes.json")
+
+
+def load_owner_notes() -> list[dict[str, Any]]:
+    path = owner_notes_path()
+    if not path.exists():
+        return []
+    try:
+        notes = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return []
+    return [n for n in notes if isinstance(n, dict) and str(n.get("text", "")).strip()]
+
+
+def _save_owner_notes(notes: list[dict[str, Any]]) -> None:
+    path = owner_notes_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(notes, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def add_owner_note(text: str, about: str = "") -> dict[str, Any] | None:
+    """사장님 말 1개를 기억한다. 같은 말은 한 번만, 최근 MAX_OWNER_NOTES 개만 남긴다."""
+    text = " ".join(text.split())
+    if not text:
+        return None
+    notes = load_owner_notes()
+    same = next((n for n in notes if n.get("text") == text), None)
+    notes = [n for n in notes if n is not same]
+    note = {
+        "id": same["id"] if same else uuid.uuid4().hex[:8],
+        "at": datetime.now().isoformat(timespec="seconds"),
+        "about": about.strip() or (same or {}).get("about", ""),
+        "text": text,
+    }
+    _save_owner_notes((notes + [note])[-MAX_OWNER_NOTES:])
+    return note
+
+
+def remove_owner_note(note_id: str) -> bool:
+    notes = load_owner_notes()
+    kept = [n for n in notes if n.get("id") != note_id]
+    if len(kept) == len(notes):
+        return False
+    _save_owner_notes(kept)
+    return True
+
+
 class OwnerProfile(BaseModel):
     owner_name: str
     restaurant_name: str
@@ -61,6 +115,8 @@ class OwnerProfile(BaseModel):
     )
     signature_menu: list[str] = Field(default_factory=list)
     location_source: LocationSource = Field("profile", exclude=True)
+    # 사장님이 거절·수정하며 직접 한 말 (data/private/owner_notes.json). 공용 프로필 파일에는 저장하지 않는다.
+    owner_notes: list[str] = Field(default_factory=list, exclude=True)
 
     @classmethod
     def load(cls, path: Path) -> OwnerProfile:
@@ -76,6 +132,7 @@ class OwnerProfile(BaseModel):
         if override:
             profile.set_location(override)
             profile.location_source = "env"
+        profile.owner_notes = [_note_line(n) for n in load_owner_notes()]
         return profile
 
     def location(self) -> StoreLocation:
@@ -105,4 +162,16 @@ class OwnerProfile(BaseModel):
             f"- 대표 메뉴: {menu}\n"
             f"- 목표: {self.goal}\n"
             f"- 선호/제약:\n{prefs}"
+            + (
+                "\n- 사장님이 전에 직접 한 말 (판단할 때 꼭 따르고, 같은 걸 다시 묻지 않기):\n"
+                + "\n".join(f"  - {n}" for n in self.owner_notes)
+                if self.owner_notes
+                else ""
+            )
         )
+
+
+def _note_line(note: dict[str, Any]) -> str:
+    day = str(note.get("at", ""))[:10]
+    about = f"[{note['about']}] " if note.get("about") else ""
+    return f"{day} {about}{note['text']}".strip()
