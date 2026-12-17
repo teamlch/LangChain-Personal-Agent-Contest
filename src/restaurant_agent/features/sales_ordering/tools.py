@@ -95,7 +95,6 @@ PRICE_TYPO_RATIO = 3.0
 PACK_WASTE_GUARD = True
 # 납품일 재고에서 그 전에 상하는 기존 재고를 뺀다 (유통기한 LONG_SHELF_DAYS 일 미만 품목)
 EXPIRY_AWARE_STOCK = True
-EXPIRY_IN_COVER = True
 # 폐기 균형: 여유분이 이 값 이하인(보수적, '조금 모자라도 됨') 사장님은 상할 재고 때문에만 새로 사는 포장이
 # EXPIRY_SKIP_WASTE_SHARE 넘게 버려질 것 같으면 사지 않는다. 품절 회피 사장님은 그래도 산다.
 # (282 시뮬레이션: 보수적 프로필은 이 규칙으로 지금보다 품절·폐기 둘 다 적고, 품절 회피 프로필은 사는 쪽이
@@ -1160,8 +1159,6 @@ def _usable_stock_at_delivery(
         lots.append([target + timedelta(days=shelf - 1), arrivals[target]])
         lots.sort(key=lambda x: x[0])
     # 이번 납품분이 버티는 기간: 그 안에 쓰는 양 + 기간이 끝나도 상하지 않고 남는 양만 재고로 친다
-    if not EXPIRY_IN_COVER:
-        return sum(lot[1] for lot in lots)
     usable = 0.0
     cover = info.cover_days(target)
     for k in range(cover):
