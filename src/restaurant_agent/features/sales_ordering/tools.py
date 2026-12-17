@@ -685,6 +685,220 @@ def plan_usage_change(
     }
 
 
+CALENDAR_KEY_PREFIX = "calendar|"
+
+
+def _recorded_adjustments() -> dict[str, dict[str, Any]]:
+    """기록된 소진 보정: key → 마지막 기록."""
+    path = usage_adjustments_path()
+    latest: dict[str, dict[str, Any]] = {}
+    if not path.exists():
+        return latest
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        try:
+            rec = json.loads(raw)
+            latest[str(rec["key"])] = rec
+        except (ValueError, KeyError, TypeError):
+            continue
+    return latest
+
+
+def _covering_delivery(info: ItemInfo, day: date, now: datetime) -> tuple[date | None, bool]:
+    """그날 쓸 재료가 들어오는 납품일 = 그날이나 그 전 마지막 납품. (납품일, 주문 마감 지남).
+
+    그날 더 쓰는 양은 이 납품분을 늘려야 채울 수 있다 (그 뒤 납품은 늦음).
+    """
+    as_of = _inventory()[0]
+    for k in range(0, 15):
+        t = day - timedelta(days=k)
+        if (as_of is not None and t <= as_of) or t < now.date():
+            break
+        if _undeliverable(info.supplier, t) or (
+            info.delivery_days and t.weekday() not in info.delivery_days
+        ):
+            continue
+        deadline = order_deadline(info.supplier, t)
+        if deadline is None:
+            deadline = datetime.combine(t - timedelta(days=1), datetime.max.time())
+        return t, now > deadline
+    return None, True
+
+
+def plan_demand_change(
+    key: str,
+    day: str | date,
+    demand_adjustment_pct: float,
+    reason: str,
+    now: datetime,
+    safety_stock_pct: float = 10.0,
+    max_waste_pct: float | None = None,
+) -> dict[str, Any]:
+    """하루짜리 수요 변화(동네 일정 등)가 발주를 어떻게 바꿔야 하는지 (기록·실행 없는 미리보기).
+
+    매출 증감 %를 '그날 하루' 품목별 소진 변화(그날 예상 소진 × %)로 바꿔 소진 보정으로 계산한다.
+    recommend_order 에 % 를 넣으면 그 납품분이 버티는 여러 날 모두에 % 가 붙고(과발주),
+    그날이 배송 요일이 아닌 품목은 빠지기 때문이다.
+
+    품목마다 그날을 책임지는 납품분을 골라
+    - 늘어남: 이미 넣은 발주가 있으면 늘어난 만큼만 추가 발주서(add_orders), 없으면 마감 때 반영(at_close),
+      그 납품분 주문 마감이 지났으면 late
+    - 줄어듦: 이미 넣은 발주가 있으면 줄어든 만큼 뺀 수정안(corrections), 없으면 마감 때 반영(at_close)
+    같은 key 로 이미 기록된 값(같은 일정의 이전 값·취소)은 이 값으로 바꿔 친다.
+    적용할 때는 record_usage_adjustment(key, day, change_less_usage, reason) 로 기록한다.
+    """
+    day = _d(day) if isinstance(day, str) else day
+    items = _items()
+    usage = _daily_usage()
+    more: dict[str, float] = {}
+    if demand_adjustment_pct:
+        for item in items:
+            q = _day_need(item, day, usage)["qty"] * demand_adjustment_pct / 100
+            if abs(q) > 1e-9:
+                more[item] = q
+    less = {k: -v for k, v in more.items()}
+    change: UsageChange = (str(key), day, less, reason)
+
+    # 같은 key 의 이전 기록 (일정 날짜·값이 바뀌었거나 취소됐으면 그 품목도 다시 본다)
+    old = _recorded_adjustments().get(str(key))
+    old_more: dict[tuple[date, str], float] = {}
+    if old:
+        try:
+            old_day = _d(old["day"])
+            for k, v in (old.get("less_usage") or {}).items():
+                old_more[(old_day, str(k))] = -float(v)
+        except (KeyError, ValueError, TypeError):
+            old_more = {}
+    net: dict[tuple[date, str], float] = defaultdict(float)
+    for item, q in more.items():
+        net[(day, item)] += q
+    for k, q in old_more.items():
+        net[k] -= q
+
+    recs: dict[tuple[date, str | None, bool], dict[str, Any]] = {}
+
+    def rec(target: date, exclude: str | None, adjusted: bool) -> dict[str, Any]:
+        k = (target, exclude, adjusted)
+        if k not in recs:
+            recs[k] = build_recommendation(
+                target,
+                0.0,
+                safety_stock_pct,
+                max_waste_pct,
+                exclude_order_id=exclude,
+                now=now,
+                usage_adjustments=True,
+                extra_usage=change if adjusted else None,
+            )
+        return recs[k]
+
+    def qty_in(r: dict[str, Any], item: str) -> float:
+        if r.get("status") != "ok":
+            return 0.0
+        return next((float(x["recommended_qty"]) for x in r["lines"] if x["item"] == item), 0.0)
+
+    groups: dict[tuple[str, date], list[str]] = defaultdict(list)
+    late: list[dict[str, Any]] = []
+    for (d, item), q in sorted(net.items(), key=lambda x: (x[0][0], x[0][1])):
+        info = items.get(item)
+        if info is None or abs(q) < 1e-9:
+            continue
+        if q > 0:
+            target, is_late = _covering_delivery(info, d, now)
+        else:
+            target = _first_changeable_delivery(info, d, now)
+            is_late = target is None
+        if target is None or is_late:
+            late.append(
+                {
+                    "item": item,
+                    "supplier": info.supplier,
+                    "unit": info.unit,
+                    "day": d.isoformat(),
+                    "delivery_date": target.isoformat() if target else None,
+                    "change_usage": round(q, 3),
+                    "reason": "주문 마감이 지나 이 납품분은 바꿀 수 없음",
+                }
+            )
+            continue
+        if item not in groups[(info.supplier, target)]:
+            groups[(info.supplier, target)].append(item)
+
+    add_orders, corrections, at_close = [], [], []
+    for (supplier, target), names in sorted(groups.items(), key=lambda x: (x[0][1], x[0][0])):
+        found = existing_orders(supplier, target)
+        prior = found[0] if found else None
+        order_by = rec(target, None, False).get("by_supplier", {}).get(supplier, {}).get("order_by")
+        head = {"supplier": supplier, "delivery_date": target.isoformat(), "order_by": order_by}
+        add, close_lines, fix = [], [], {}
+        for item in names:
+            info = items[item]
+            usual, event = (
+                qty_in(rec(target, None, False), item),
+                qty_in(rec(target, None, True), item),
+            )
+            if prior and event > usual:
+                add.append({"item": item, "qty": _clean(event - usual), "unit": info.unit})
+            elif prior and event < usual:
+                pass  # 이미 넣은 발주가 있으면 아래 수정안으로 (발주를 빼고 다시 계산)
+            elif not prior and event != usual:
+                close_lines.append(
+                    {
+                        "item": item,
+                        "unit": info.unit,
+                        "usual_qty": _clean(usual),
+                        "event_qty": _clean(event),
+                    }
+                )
+            if prior and event <= usual:
+                placed = sum(float(i["qty"]) for i in prior["items"] if i["item"] == item)
+                drop = qty_in(rec(target, prior["order_id"], False), item) - qty_in(
+                    rec(target, prior["order_id"], True), item
+                )
+                if placed and drop > 0:
+                    fix[item] = _clean(max(0.0, placed - drop))
+        if add:
+            cost = sum(float(a["qty"]) * items[a["item"]].unit_price for a in add)
+            add_orders.append({**head, "items": add, "est_cost": round(cost)})
+        if fix:
+            proposed = [
+                {**i, "qty": fix.get(i["item"], i["qty"])}
+                for i in prior["items"]
+                if fix.get(i["item"], i["qty"])
+            ]
+            corrections.append(
+                {
+                    **head,
+                    "correction_of": prior["order_id"],
+                    "original_items": prior["items"],
+                    "proposed_items": proposed,
+                    "changes": [
+                        {
+                            "item": i["item"],
+                            "from": i["qty"],
+                            "to": fix[i["item"]],
+                            "unit": i.get("unit", ""),
+                        }
+                        for i in prior["items"]
+                        if i["item"] in fix
+                    ],
+                }
+            )
+        if close_lines:
+            at_close.append({**head, "lines": close_lines})
+    return {
+        "status": "ok",
+        "key": str(key),
+        "date": day.isoformat(),
+        "demand_adjustment_pct": demand_adjustment_pct,
+        "add_orders": add_orders,
+        "corrections": corrections,
+        "at_close": at_close,
+        "late": late,
+        "unchanged": not (add_orders or corrections or at_close or late),
+        "change_less_usage": {k: round(v, 4) for k, v in less.items()},
+    }
+
+
 def _ledger_orders() -> dict[str, list[dict[str, Any]]]:
     """장부의 발주번호 → 발주 줄들 (마지막 기록 기준). 빈 품목 목록은 취소."""
     path = ledger_path()
@@ -815,13 +1029,14 @@ def record_usage_adjustment(
 
     기능 1 매출 마감 추천(recommend_order)과 발주 검사가 그날 예상 소진에서 이만큼 빼고 계산한다.
     key 가 같으면 마지막 기록이 이긴다 (같은 결근을 다시 적용해도 두 번 빼지 않음).
-    빈 less_usage 로 기록하면 그 key 의 보정을 취소한다.
+    빈 less_usage 로 기록하면 그 key 의 보정을 취소한다. 음수는 '더 쓸 양' (동네 일정으로 손님이 느는 날).
     reason 은 사장님 보고에 날짜 뒤에 붙어 나오므로 직원 이름 없이 상황만 적는다 ('직원 결근으로 일손 부족').
     """
     rec = {
         "key": str(key),
         "day": (_d(day) if isinstance(day, str) else day).isoformat(),
-        "less_usage": {str(k): float(v) for k, v in less_usage.items() if float(v) > 0},
+        # 음수는 '더 쓸 양' (예: 동네 일정으로 손님이 느는 날)
+        "less_usage": {str(k): float(v) for k, v in less_usage.items() if float(v) != 0},
         "reason": str(reason),
     }
     path = usage_adjustments_path()
@@ -870,7 +1085,7 @@ def _adjustment_table(
         try:
             day = _d(rec["day"])
             for item, qty in (rec.get("less_usage") or {}).items():
-                if float(qty) > 0:
+                if float(qty) != 0:
                     out[(day, str(item))].append((float(qty), str(rec.get("reason") or "")))
         except (KeyError, ValueError, TypeError):
             continue
@@ -1214,13 +1429,15 @@ def build_recommendation(
             for k in range(1, (target - as_of).days + cover):
                 day = as_of + timedelta(days=k)
                 for less, reason in adjustments.get((day, info.item), []):
-                    less = min(less, _day_need(info.item, day, usage)["qty"] * factor)
-                    if less <= 0:
+                    if less > 0:
+                        less = min(less, _day_need(info.item, day, usage)["qty"] * factor)
+                    if less == 0:
                         continue
                     if day >= target:
                         need = max(0.0, need - less)
+                    what = "덜 쓸 양" if less > 0 else "더 쓸 양"
                     adjust_notes.append(
-                        f"{_md(day)} {reason or '사용량 감소'} → 덜 쓸 양 {_amt(less, info.unit)} 반영"
+                        f"{_md(day)} {reason or '사용량 변화'} → {what} {_amt(abs(less), info.unit)} 반영"
                     )
 
         buffer_pct = safety_stock_pct
@@ -2436,7 +2653,7 @@ def recommend_order(
     now: 지금 시각 (이벤트 occurred_at, ISO). 주면 주문 마감이 지난 거래처에 late 가 붙는다.
     결과의 deadlines 는 거래처별 주문 마감 시각 (빠른 순). 사장님께 '언제까지 주문' 을 알려줄 때 쓴다.
     """
-    return build_recommendation(
+    out = build_recommendation(
         _d(target_date),
         demand_adjustment_pct,
         safety_stock_pct,
@@ -2444,6 +2661,69 @@ def recommend_order(
         now=_dt(now) if now else None,
         usage_adjustments=True,
     )
+    if demand_adjustment_pct and out.get("status") == "ok":
+        same_day = [
+            r.get("reason") or k
+            for k, r in _recorded_adjustments().items()
+            if k.startswith(CALENDAR_KEY_PREFIX)
+            and r.get("day") == _d(target_date).isoformat()
+            and r.get("less_usage")
+        ]
+        if same_day:
+            # 그날 동네 일정은 reflect_demand_change 로 품목별로 이미 반영됨 → % 를 또 곱하면 두 번 반영
+            out = build_recommendation(
+                _d(target_date),
+                0.0,
+                safety_stock_pct,
+                max_waste_pct,
+                now=_dt(now) if now else None,
+                usage_adjustments=True,
+            )
+            out["calendar_note"] = (
+                f"동네 일정({', '.join(same_day)})은 그날 품목별로 이미 반영돼 있어 "
+                f"수요 보정 {demand_adjustment_pct:+g}% 는 쓰지 않았습니다 (두 번 반영 방지)"
+            )
+    return out
+
+
+@tool
+@_tool_errors_as_result
+def reflect_demand_change(
+    date: str,
+    demand_adjustment_pct: float,
+    event_title: str,
+    calendar_event_id: str = "",
+    status: str = "",
+    now: str = "",
+    safety_stock_pct: float = 10.0,
+    max_waste_pct: float | None = None,
+) -> dict[str, Any]:
+    """사장님이 승인한 동네 일정의 수요 변화(그날 매출 증감 %)를 발주에 반영한다 (sales_ordering.demand_change).
+
+    그날 하루 품목별 소진 변화로 기록해, 다음 매출 마감 추천·발주 검사가 자동으로 같은 양을 반영한다.
+    같은 일정(calendar_event_id)을 다시 넘기면 마지막 값이 이긴다. status='cancelled' 면 0% (원래대로).
+    결과
+    - add_orders: 이미 발주한 납품분에 더 필요한 양 → 그대로 submit_order_draft (추가 발주서, 승인 필요)
+    - corrections: 이미 발주한 납품분을 줄일 수정안 → 그대로 request_order_correction (승인 필요)
+    - at_close: 아직 발주 전 → 그 납품분 매출 마감 추천에 자동 반영 (품목별 평소→일정 반영 수량)
+    - late: 주문 마감이 지나 바꿀 수 없는 품목
+    date: 일정 날짜(YYYY-MM-DD, 그날 매출이 바뀌는 날). now: 이벤트 occurred_at (ISO).
+    """
+    pct = 0.0 if status == "cancelled" else float(demand_adjustment_pct)
+    at = _dt(now) if now else datetime.now()
+    day = _d(date)
+    as_of = _inventory()[0]
+    if day < at.date() or (as_of is not None and day <= as_of):
+        return {
+            "status": "skipped",
+            "message": f"{date} 은(는) 이미 지난 날짜라 발주에 반영하지 않습니다.",
+        }
+    key = f"{CALENDAR_KEY_PREFIX}{calendar_event_id or event_title}"
+    reason = str(event_title or "동네 일정")
+    plan = plan_demand_change(key, day, pct, reason, at, safety_stock_pct, max_waste_pct)
+    record_usage_adjustment(key, day, plan["change_less_usage"], reason)
+    plan["recorded"] = True
+    return plan
 
 
 def _dt(value: str) -> datetime:
@@ -2707,6 +2987,7 @@ TOOLS = [
     load_order_history,
     analyze_consumption,
     recommend_order,
+    reflect_demand_change,
     check_order_mistakes,
     submit_order_draft,
     request_order_correction,
