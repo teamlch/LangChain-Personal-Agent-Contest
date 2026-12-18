@@ -28,6 +28,7 @@ from restaurant_agent.features.sales_ordering.forecast import _daily_forecasts, 
 from restaurant_agent.features.sales_ordering.orders import (
     _orders,
     _orders_by_item,
+    _usage_adjustments,
     late_orders_accepted,
 )
 from restaurant_agent.features.sales_ordering.recommend import (
@@ -38,6 +39,7 @@ from restaurant_agent.features.sales_ordering.recommend import (
     _usable_within_shelf,
     _usually_meets_min,
     build_recommendation,
+    stock_age_warning,
 )
 
 
@@ -195,6 +197,32 @@ def _guess_delivery(order_id: str) -> tuple[date | None, bool]:
         # 날짜를 모르면 매출 비교를 건너뛰지 말고, 재고 기준일 다음 날 납품으로 본다
         return _inventory()[0] + timedelta(days=1), True
     return None, False
+
+
+def _reduced_by_usage_change(delivery: date | None) -> dict[str, list[str]]:
+    """이 납품분이 책임지는 날에 '덜 쓸 양'(결근·동네 일정 감소)이 기록된 품목 → 사유들 ('12/19(토) 직원 결근')."""
+    if delivery is None:
+        return {}
+    items = _items()
+    out: dict[str, list[str]] = defaultdict(list)
+    for (day, item), entries in sorted(_usage_adjustments().items()):
+        if day < delivery or (day - delivery).days > 14 or sum(q for q, _ in entries) <= 0:
+            continue
+        info = items.get(item)
+        if info is None:
+            continue
+        covering = None  # 그날 쓸 재료가 들어오는 납품 = 그날이나 그 전 마지막 배송일
+        for k in range((day - delivery).days + 1):
+            t = day - timedelta(days=k)
+            if _undeliverable(info.supplier, t) or (
+                info.delivery_days and t.weekday() not in info.delivery_days
+            ):
+                continue
+            covering = t
+            break
+        if covering == delivery:
+            out[item] += [f"{_md(day)} {r}".strip() for q, r in entries if q > 0]
+    return out
 
 
 def find_order_mistakes(
@@ -675,6 +703,25 @@ def find_order_mistakes(
             f"승인한 발주서에 있던 {_josa(name + ' ' + _amt(d['qty'], d['unit']), '이')} 이번 발주에 없습니다.",
         )
 
+    # 결근·동네 일정으로 줄인 발주서보다 많이 넣음: 줄인 이유를 모르고 평소대로 넣었을 수 있다
+    reduced = _reduced_by_usage_change(original_delivery or delivery_date) if replaced_draft else {}
+    for name, d in sorted((replaced_draft or {}).items()):
+        line = merged.get(name)
+        if not line or line["bad_qty"] or name not in reduced or line["qty"] <= d["qty"]:
+            continue
+        if line.get("unit") and not same_unit(str(line["unit"]), str(d["unit"])):
+            continue  # 단위가 다르면 수량 비교가 안 된다 (단위 불일치로 따로 알림)
+        why = ", ".join(reduced[name][:2])
+        add(
+            "medium",
+            "draft_reduced_overridden",
+            name,
+            f"승인한 발주서는 {why} 때문에 {_amt(d['qty'], d['unit'])}로 줄였는데, "
+            f"이번 발주는 {_amt(line['qty'], d['unit'])}입니다. 줄인 이유가 그대로면 "
+            f"{_amt(d['qty'], d['unit'])}로 고치세요.",
+            draft_qty=d["qty"],
+        )
+
     terms = _suppliers().get(supplier)
 
     def price(name: str) -> float:
@@ -812,6 +859,7 @@ def find_order_mistakes(
         if (original_delivery or delivery_date)
         else None,
         "delivery_date_assumed": delivery_assumed,
+        **({"stock_warning": stale["message"]} if (stale := stock_age_warning(ordered_at)) else {}),
         "proposed_delivery_date": proposed_delivery.isoformat() if proposed_delivery else None,
         "issues": issues,
         "proposed_items": proposed if has_proposal else None,

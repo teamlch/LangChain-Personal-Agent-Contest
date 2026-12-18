@@ -198,6 +198,28 @@ def _usable_within_shelf(
     return total
 
 
+def stock_age_warning(now: datetime | None) -> dict[str, Any] | None:
+    """재고 기록이 now 보다 P.STALE_STOCK_DAYS 일 이상 지났으면 경고 (now 가 없으면 판단하지 않음).
+
+    납품일 재고는 마지막 재고 기록에서 하루씩 예측 사용량을 빼서 구하므로, 기록이 오래될수록
+    실제 재고와 멀어진다 (예: 12/16 재고로 12/30 납품분을 추천하면 거의 모든 품목이 0 에서 시작).
+    """
+    as_of = _inventory()[0]
+    if now is None or as_of is None:
+        return None
+    days = (now.date() - as_of).days
+    if days < P.STALE_STOCK_DAYS:
+        return None
+    return {
+        "stock_as_of": as_of.isoformat(),
+        "days_old": days,
+        "message": (
+            f"재고 기록이 {days}일 전({_md(as_of)} 마감) 것입니다. 그 뒤 사용량은 예측으로 채워 계산해서 "
+            "실제 재고와 다를 수 있습니다. 오늘 재고를 입력하면 정확해집니다."
+        ),
+    }
+
+
 def build_recommendation(
     target: date,
     demand_adjustment_pct: float = 0.0,
@@ -478,10 +500,12 @@ def build_recommendation(
                 ),
             }
 
+    stale = stock_age_warning(now)
     return {
         "status": "ok",
         "target_date": target.isoformat(),
         "stock_as_of": as_of.isoformat(),
+        **({"stock_warning": stale["message"]} if stale else {}),
         "demand_adjustment_pct": demand_adjustment_pct,
         "safety_stock_pct": safety_stock_pct,
         "max_waste_pct": max_waste_pct,

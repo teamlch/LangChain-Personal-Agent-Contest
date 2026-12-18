@@ -206,12 +206,25 @@ def _truncate_ledger(size: int) -> None:
         note_ledger_write()
 
 
-def reset_order_ledger() -> None:
-    """장부와 소진 보정을 비운다 (이벤트 재생을 처음부터 다시 할 때)."""
+def reset_order_ledger() -> dict[str, int]:
+    """장부와 소진 보정을 비운다 (이벤트 재생·데모를 처음부터 다시 할 때). 지운 기록 수를 돌려준다.
+
+    비우지 않으면 앞 판에서 승인한 발주서가 '이미 넣은 발주'로 남아 다음 판의 추천·검사가 달라진다.
+    발주서 파일(.md)은 판단에 쓰지 않으므로 그대로 둔다.
+    """
+
+    def lines(path: Path) -> int:
+        return len(path.read_text(encoding="utf-8").splitlines()) if path.exists() else 0
+
     with _LEDGER_LOCK:
+        cleared = {
+            "ledger": lines(ledger_path()),
+            "usage_adjustments": lines(usage_adjustments_path()),
+        }
         ledger_path().unlink(missing_ok=True)
+        usage_adjustments_path().unlink(missing_ok=True)
         note_ledger_write()
-    usage_adjustments_path().unlink(missing_ok=True)
+    return cleared
 
 
 # ---- 소진 보정: 다른 기능이 '그날 이 재료는 평소보다 덜(더) 쓴다'를 알려 두는 곳 -------------------

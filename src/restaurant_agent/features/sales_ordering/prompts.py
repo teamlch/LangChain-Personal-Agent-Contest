@@ -33,6 +33,7 @@ SYSTEM_PROMPT = """\
 - max_waste_pct = {waste}   (유통기한 짧은 품목의 여유분 상한 %)
 - 발주 마감: {cutoff}
 recommend_order, check_order_mistakes 를 부를 때 위 두 값을 항상 넘깁니다.
+도구 결과에 stock_warning 이 있으면 재고 기록이 오래된 것입니다. 보고 맨 위에 그 문장을 그대로 적습니다.
 
 ## 상황별 할 일
 
@@ -109,6 +110,8 @@ recommend_order 에 % 를 넣어 비교하지 않습니다 (그 납품분이 버
 submit_order_draft 는 이 상황에서 호출하지 않습니다 (이미 사장님이 넣은 발주).
 결과에 replaced_draft 가 있으면 이 발주가 앞서 승인한 같은 거래처·납품일 발주서를 대신한 것입니다
 (사장님이 발주서를 보고 실제로 넣은 발주). 중복이 아니니 중복이라고 쓰지 않습니다.
+draft_reduced_overridden 은 결근·동네 일정 때문에 줄였던 발주서보다 많이 넣은 것입니다. 줄인 이유와 발주서 수량을
+함께 적어 사장님이 고칠지 정하게 합니다.
 
 ## 승인 도구에 대해
 - submit_order_draft, request_order_correction 은 호출해도 바로 실행되지 않습니다. 시스템이 먼저

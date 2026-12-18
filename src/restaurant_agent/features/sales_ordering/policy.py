@@ -95,7 +95,10 @@ CONFIRM_KINDS = {
     "missing_order_id",
     "correction_target_missing",
     "far_delivery",
+    "draft_reduced_overridden",
 }
+# 재고 기록이 이 일수 이상 지났으면 추천·검사 결과에 경고를 붙인다 (그 뒤 사용량은 예측으로 채운 것)
+STALE_STOCK_DAYS = 3
 # 발주일보다 이만큼 넘게 뒤의 납품일은 날짜를 잘못 적었을 수 있다
 FAR_DELIVERY_DAYS = 14
 # 납품일 문제 (받을 수 있는 날이 있으면 수정 요청으로 납품일을 바꾼다)
