@@ -3,13 +3,13 @@
 import { ChevronLeft, ChevronRight, Download, ExternalLink } from "lucide-react";
 import { useState } from "react";
 
-import { ApiErrorAlert, KindBadge, Pct, StatusBadge } from "@/components/common";
+import { ApiErrorAlert, KindBadge, StatusBadge } from "@/components/common";
 import { PageBody, PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { type CalendarEvent, KIND_LABEL, STATUS_LABEL, dayLabel, pct, timeLabel, useApi } from "@/lib/api";
+import { type CalendarEvent, KIND_LABEL, STATUS_LABEL, dayLabel, timeLabel, useApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
@@ -132,7 +132,7 @@ export default function CalendarPage() {
               <Legend className={CHIP.up}>▲ 매출 늘어날 일정</Legend>
               <Legend className={CHIP.down}>▼ 매출 줄어들 일정</Legend>
               <Legend className={CHIP.flat}>매출 평시</Legend>
-              <span>점선은 잠정, 가운데 줄은 취소된 일정. 누르면 근거와 준비할 것이 나옵니다.</span>
+              <span>점선은 잠정, 가운데 줄은 취소된 일정. 누르면 출처까지 나옵니다.</span>
             </div>
           </section>
         )}
@@ -180,9 +180,7 @@ function EventChip({ event: e, onOpen }: { event: CalendarEvent; onOpen: () => v
         <span>
           {timeLabel(e)} · {e.location || "장소 미정"}
         </span>
-        <span className="tabular-nums">
-          매출 {change(e.demand_impact_pct)} · 배달 {change(e.delivery_impact_pct)} · 내방 {change(e.dine_in_impact_pct)}
-        </span>
+        <span>{e.outlook}</span>
         <span className="opacity-70">
           {KIND_LABEL[e.kind] ?? "기타"} · {STATUS_LABEL[e.status] ?? e.status}
         </span>
@@ -190,8 +188,6 @@ function EventChip({ event: e, onOpen }: { event: CalendarEvent; onOpen: () => v
     </Tooltip>
   );
 }
-
-const change = (n: number) => (Math.round(n) === 0 ? "평시" : pct(n));
 
 function EventDetail({ event: e }: { event: CalendarEvent }) {
   const last = lastDay(e);
@@ -202,7 +198,7 @@ function EventDetail({ event: e }: { event: CalendarEvent }) {
         <DialogDescription>
           {dayLabel(e.start)}
           {last !== e.start.slice(0, 10) && ` ~ ${dayLabel(last)}`} {timeLabel(e)} · {e.location || "장소 미정"}
-          {e.peak_hours && ` · 피크 ${e.peak_hours}`}
+          
         </DialogDescription>
       </DialogHeader>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -210,30 +206,15 @@ function EventDetail({ event: e }: { event: CalendarEvent }) {
         <StatusBadge status={e.status} />
         {e.notified_at && <span className="text-xs text-muted-foreground">사장님께 알림 보냄</span>}
       </div>
-      <dl className="grid grid-cols-3 gap-2 text-center">
-        {[
-          ["매출", e.demand_impact_pct],
-          ["배달", e.delivery_impact_pct],
-          ["내방", e.dine_in_impact_pct],
-        ].map(([label, value]) => (
-          <div key={label} className="rounded-lg bg-muted py-2">
-            <dt className="text-xs text-muted-foreground">{label}</dt>
-            <dd><Pct value={Number(value)} /></dd>
-          </div>
-        ))}
-      </dl>
-      <Detail title="준비할 것">{e.prep_notes}</Detail>
-      <Detail title="근거">{e.reasons}</Detail>
-      <div>
-        <h4 className="mb-1.5 text-xs font-medium text-muted-foreground">출처 · 신뢰도 {Math.round(e.confidence * 100)}%</h4>
-        <ul className="flex flex-col gap-1">
+      <p className="text-base leading-relaxed">{e.outlook}</p>
+      {e.sources.length > 0 && (
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <span>출처</span>
           {e.sources.map((s) => (
-            <li key={s}>
-              <Source value={s} />
-            </li>
+            <Source key={s} value={s} />
           ))}
-        </ul>
-      </div>
+        </div>
+      )}
     </DialogContent>
   );
 }
@@ -246,22 +227,5 @@ function Source({ value }: { value: string }) {
       <span className="truncate">{new URL(value).hostname}</span>
       <ExternalLink className="size-3 shrink-0" />
     </a>
-  );
-}
-
-function Detail({ title, children }: { title: string; children: string[] }) {
-  return (
-    <div>
-      <h4 className="mb-1.5 text-xs font-medium text-muted-foreground">{title}</h4>
-      {children.length ? (
-        <ul className="flex list-disc flex-col gap-1 pl-4">
-          {children.map((r) => (
-            <li key={r}>{r}</li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-muted-foreground">없음</p>
-      )}
-    </div>
   );
 }

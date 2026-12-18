@@ -139,7 +139,8 @@ def test_pending_alerts_cover_new_and_changed_events_once(env):
     saved = T.save_calendar_event.invoke(args)
     [followup] = T.pending_alerts(since)
     assert followup.name == "send_owner_alert" and followup.args["event_ids"] == [saved["event_id"]]
-    assert "배달 +28%" in followup.args["body"]
+    assert "배달은 28%" in followup.args["body"] or "배달이 28%" in followup.args["body"]
+    assert "친화도" not in followup.args["body"]
 
     followup.execute()
     assert T.pending_alerts(since) == []  # 알렸으면 다시 묻지 않음

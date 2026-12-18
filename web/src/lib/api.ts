@@ -38,10 +38,8 @@ export type CalendarEvent = {
   delivery_impact_pct: number;
   dine_in_impact_pct: number;
   peak_hours: string;
-  confidence: number;
-  relevance_score: number;
-  reasons: string[];
-  prep_notes: string[];
+  /** 사장님이 읽는 예상 한두 문장. 계산 근거는 서버에만 저장하고 화면에 보내지 않는다 */
+  outlook: string;
   sources: string[];
   notified_at: string | null;
 };

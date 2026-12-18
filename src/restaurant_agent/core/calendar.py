@@ -344,11 +344,10 @@ def to_ics(events: Iterable[CalendarEvent]) -> str:
     for e in events:
         desc = [
             f"예상 매출 {e.demand_impact_pct:+.0f}% "
-            f"(배달 {e.delivery_impact_pct:+.0f}%, 내방 {e.dine_in_impact_pct:+.0f}%)"
+            f"(배달 {e.delivery_impact_pct:+.0f}%, 매장 손님 {e.dine_in_impact_pct:+.0f}%)"
         ]
         if e.peak_hours:
             desc.append(f"피크 {e.peak_hours}")
-        desc += [f"- {n}" for n in e.prep_notes]
         desc += e.sources[:3]
         lines += ["BEGIN:VEVENT", f"UID:{e.id}@restaurant-agent", f"DTSTAMP:{stamp}"]
         if e.all_day:

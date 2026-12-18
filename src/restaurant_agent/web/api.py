@@ -21,7 +21,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from restaurant_agent.core.agent import build_agent
-from restaurant_agent.core.calendar import CalendarStore
+from restaurant_agent.core.calendar import CalendarEvent, CalendarStore
 from restaurant_agent.core.checkpoint import FileSaver
 from restaurant_agent.core.config import PROJECT_ROOT, Settings
 from restaurant_agent.core.events import Event, load_events
@@ -37,6 +37,8 @@ from restaurant_agent.core.profile import (
 from restaurant_agent.core.runlog import RunRecord, write_record
 from restaurant_agent.core.runner import APPROVE, EventRun, reject
 from restaurant_agent.core.schedule import plan
+from restaurant_agent.features.event_scout.owner_text import outlook
+from restaurant_agent.features.event_scout.sales_link import SalesHistory
 from restaurant_agent.web.autopilot import Autopilot, Item, load_timeline
 from restaurant_agent.web.briefing import build_briefing, describe_request
 
@@ -65,6 +67,18 @@ def _profile() -> OwnerProfile:
 
 def _calendar() -> CalendarStore:
     return CalendarStore(_settings().calendar_path)
+
+
+def _for_owner(events: list[CalendarEvent]) -> list[dict[str, Any]]:
+    """화면용 일정: 사장님이 읽을 한두 문장(outlook)을 붙이고, 저장용 근거·점수는 뺀다."""
+    if not events:
+        return []
+    sales = SalesHistory.load(fallback=_profile().preferences.get("sales_data_path"))
+    hidden = ("reasons", "prep_notes", "relevance_score", "confidence")
+    return [
+        {k: v for k, v in e.summary().items() if k not in hidden} | {"outlook": outlook(e, sales)}
+        for e in events
+    ]
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -128,7 +142,7 @@ def reset_location() -> dict[str, Any]:
 def get_calendar(days: int = 14, start: date | None = None) -> dict[str, Any]:
     start = start or date.today()
     events = _calendar().query(start, start + timedelta(days=days), include_cancelled=True)
-    return {"start": start, "days": days, "events": [e.summary() for e in events]}
+    return {"start": start, "days": days, "events": _for_owner(events)}
 
 
 @app.get("/api/calendar/adjustment")
@@ -156,7 +170,7 @@ def get_alerts(limit: int = 50) -> dict[str, Any]:
     store = _calendar()
     for a in alerts:
         found = (store.get(i) for i in a.get("event_ids") or [])
-        a["events"] = [e.summary() for e in found if e]
+        a["events"] = _for_owner([e for e in found if e])
     return {"alerts": alerts}
 
 
