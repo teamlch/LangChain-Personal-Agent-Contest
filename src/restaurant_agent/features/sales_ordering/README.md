@@ -31,6 +31,20 @@
 | `submit_order_draft` | 외부 영향 (승인 필요) | `runs/order_drafts/` 에 발주서 파일 생성 (실제 전송 연동 전) |
 | `request_order_correction` | 외부 영향 (승인 필요) | 실수 의심 발주의 수정안을 사장님께 보내고, 승인되면 수정 발주서 생성 |
 
+### 코드 구조
+도구는 `tools.py` 에 있고, 계산은 역할별 모듈로 나눴다. 아래로 갈수록 위 모듈을 쓰고, 거꾸로 부르지 않는다.
+
+| 모듈 | 하는 일 |
+|------|---------|
+| `policy.py` | 조정값: 여유분·경고 기준·실험 스위치. 시뮬레이션·테스트는 이 모듈 값을 바꿔 끼운다 |
+| `data.py` | CSV 읽기·캐시, 날짜·숫자·단위 해석, 품목·거래처·매출·재고 |
+| `orders.py` | 발주 기록 = CSV 이력 + 발주 장부(`order_ledger.jsonl`) + 소진 보정(`usage_adjustments.jsonl`) |
+| `forecast.py` | 매출 × 레시피 → 품목별 하루 사용량, 요일별 예측 |
+| `recommend.py` | 납품일 재고(유통기한 반영), `build_recommendation`, 거래처 배송일 |
+| `checks.py` | 넣은 발주의 실수 검사 (`find_order_mistakes`) |
+| `drafts.py` | 발주서 파일·번호 |
+| `tools.py` | 에이전트 도구, 다른 기능이 부르는 계산(`plan_usage_change`, `plan_demand_change`), 예전 이름 재노출 |
+
 ### 발주 추천 공식
 ```
 하루 필요량 = 최근 4주 같은 요일 중앙값 (판매 + 품절로 못 판 수량 × 50%)

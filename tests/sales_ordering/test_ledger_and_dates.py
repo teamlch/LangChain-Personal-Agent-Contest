@@ -679,7 +679,9 @@ def test_drafts_made_at_the_same_instant_get_different_order_ids(monkeypatch):
         def now(cls, tz=None):
             return real_datetime(2026, 12, 18, 9, 46, 48, 938859)
 
-    monkeypatch.setattr(T, "datetime", Frozen)
+    from restaurant_agent.features.sales_ordering import drafts
+
+    monkeypatch.setattr(drafts, "datetime", Frozen)
     ids = [
         T.submit_order_draft.invoke(
             {

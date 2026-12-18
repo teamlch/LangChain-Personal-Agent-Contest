@@ -112,14 +112,14 @@ def test_recommend_rejects_far_future_and_absurd_demand(data):
 @pytest.mark.parametrize("qty", [-5, 0, "nan", "칠십"])
 def test_order_file_not_written_for_bad_qty(data, qty, tmp_path, monkeypatch):
     monkeypatch.setenv("ORDER_DRAFTS_DIR", str(tmp_path / "drafts"))
-    monkeypatch.setattr(T, "drafts_dir", lambda: tmp_path / "drafts")
+    monkeypatch.setenv("ORDER_DRAFTS_DIR", str(tmp_path / "drafts"))
     out = T.submit_order_draft.invoke({"supplier": "한빛축산", "items": [{**CHICKEN, "qty": qty}]})
     assert out["status"] == "error"
     assert not (tmp_path / "drafts").exists() or not any((tmp_path / "drafts").iterdir())
 
 
 def test_empty_correction_not_written(data, tmp_path, monkeypatch):
-    monkeypatch.setattr(T, "drafts_dir", lambda: tmp_path / "drafts")
+    monkeypatch.setenv("ORDER_DRAFTS_DIR", str(tmp_path / "drafts"))
     out = T.request_order_correction.invoke(
         {
             "order_id": "PO-X",
@@ -133,7 +133,7 @@ def test_empty_correction_not_written(data, tmp_path, monkeypatch):
 
 
 def test_supplier_name_cannot_escape_drafts_dir(data, tmp_path, monkeypatch):
-    monkeypatch.setattr(T, "drafts_dir", lambda: tmp_path / "drafts")
+    monkeypatch.setenv("ORDER_DRAFTS_DIR", str(tmp_path / "drafts"))
     out = T.submit_order_draft.invoke({"supplier": "../../evil", "items": [{**CHICKEN, "qty": 1}]})
     assert Path(out["file"]).resolve().parent == (tmp_path / "drafts").resolve()
 

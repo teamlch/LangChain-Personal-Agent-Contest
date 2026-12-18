@@ -616,9 +616,9 @@ def test_pack_round_up_skipped_when_it_would_be_wasted(tmp_path, monkeypatch):
     assert line["recommended_qty"] == 0
     assert any("폐기 예상이라" in n for n in line["notes"])
 
-    from restaurant_agent.features.sales_ordering import tools
+    from restaurant_agent.features.sales_ordering import policy
 
-    monkeypatch.setattr(tools, "PACK_WASTE_GUARD", False)
+    monkeypatch.setattr(policy, "PACK_WASTE_GUARD", False)
     assert _line(build_recommendation(date(2026, 12, 15), 0, 5, 5), "식빵")["recommended_qty"] == 40
 
 
@@ -701,16 +701,17 @@ TUESDAYS = ("2026-11-17", "2026-11-24", "2026-12-01", "2026-12-08")
 
 def test_lost_sales_raise_forecast_by_share(tmp_path, monkeypatch):
     """화요일마다 품절로 4개 못 팖: 반영 비율 50% → 화요일 예측 10 + 2 = 12."""
+    from restaurant_agent.features.sales_ordering import policy
     from restaurant_agent.features.sales_ordering import tools as T
 
     _mini_store(tmp_path, monkeypatch)
     rows = "".join(f"{d},토스트,4\n" for d in TUESDAYS)
     (tmp_path / "lost_sales.csv").write_text("date,menu,qty\n" + rows, encoding="utf-8")
-    monkeypatch.setattr(T, "LOST_DEMAND_SHARE", 0.5)
+    monkeypatch.setattr(policy, "LOST_DEMAND_SHARE", 0.5)
     T._demand_usage.cache_clear()
     line = _line(build_recommendation(date(2026, 12, 15), safety_stock_pct=0), "식빵")
     assert line["forecast_usage"] == 12
-    monkeypatch.setattr(T, "LOST_DEMAND_IN_FORECAST", False)
+    monkeypatch.setattr(policy, "LOST_DEMAND_IN_FORECAST", False)
     line = _line(build_recommendation(date(2026, 12, 15), safety_stock_pct=0), "식빵")
     assert line["forecast_usage"] == 10
 

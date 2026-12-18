@@ -356,16 +356,17 @@ def backtest(
     lost_in_forecast: bool = True,
 ) -> dict[str, Any]:
     """use_loss=False, variability_z=0, pack_waste_guard=False 이면 이전 모델로 계산 (비교용)."""
+    from restaurant_agent.features.sales_ordering import policy as P
     from restaurant_agent.features.sales_ordering import tools as T
 
     b = Brunch(raw)
     if not use_loss:
         b.daily_loss = lambda iid, as_of, days=28: 0.0  # type: ignore[method-assign]
-    old_z, old_guard, old_lost = T.VARIABILITY_Z, T.PACK_WASTE_GUARD, T.LOST_DEMAND_IN_FORECAST
-    T.PACK_WASTE_GUARD = pack_waste_guard
-    T.LOST_DEMAND_IN_FORECAST = lost_in_forecast
+    old_z, old_guard, old_lost = P.VARIABILITY_Z, P.PACK_WASTE_GUARD, P.LOST_DEMAND_IN_FORECAST
+    P.PACK_WASTE_GUARD = pack_waste_guard
+    P.LOST_DEMAND_IN_FORECAST = lost_in_forecast
     if variability_z is not None:
-        T.VARIABILITY_Z = variability_z
+        P.VARIABILITY_Z = variability_z
     by_id = {v: k for k, v in b.name.items()}
     po_by_day: dict[date, dict[str, list[dict[str, str]]]] = defaultdict(lambda: defaultdict(list))
     for r in b.po:
@@ -486,8 +487,8 @@ def backtest(
                     )
             d += timedelta(days=1)
     finally:
-        T.VARIABILITY_Z, T.PACK_WASTE_GUARD = old_z, old_guard
-        T.LOST_DEMAND_IN_FORECAST = old_lost
+        P.VARIABILITY_Z, P.PACK_WASTE_GUARD = old_z, old_guard
+        P.LOST_DEMAND_IN_FORECAST = old_lost
         if old_env is None:
             os.environ.pop("SALES_ORDERING_DATA_DIR", None)
         else:
