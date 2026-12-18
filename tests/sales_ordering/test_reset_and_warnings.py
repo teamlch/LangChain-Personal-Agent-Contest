@@ -133,3 +133,83 @@ def test_reset_command(capsys):
     assert main(["reset"]) == 0
     assert "발주 장부 1건" in capsys.readouterr().out
     assert main([]) == 2
+
+
+# ---- 비서가 고친 발주서 · 문구 · 다른 날 발주서 ----------------------------------------------
+
+
+def _correct_draft(draft_qty, new_qty):
+    d = T.submit_order_draft.invoke(
+        {
+            "supplier": BAKERY,
+            "delivery_date": DAY,
+            "items": [{"item": BREAD, "qty": draft_qty, "unit": "20매 봉"}],
+        }
+    )
+    out = T.request_order_correction.invoke(
+        {
+            "order_id": d["order_id"],
+            "supplier": BAKERY,
+            "original_items": [{"item": BREAD, "qty": draft_qty, "unit": "20매 봉"}],
+            "proposed_items": [{"item": BREAD, "qty": new_qty, "unit": "20매 봉"}],
+            "reasons": ["결근"],
+            "original_delivery_date": DAY,
+        }
+    )
+    assert out["status"] == "corrected"
+    return d["order_id"]
+
+
+def test_actual_order_replaces_corrected_draft():
+    """발주서 8봉 → 결근으로 수정 발주 5봉 → 사장님이 실제로 8봉: 중복이 아니고, 장부엔 실제 발주만."""
+    T.record_usage_adjustment(f"store_twin|E01|{DAY}", DAY, {BREAD: 3.0}, "직원 결근으로 일손 부족")
+    draft_id = _correct_draft(8, 5)
+
+    out = _place(8)
+    kinds = {i["type"] for i in out["issues"]}
+    assert "duplicate_delivery" not in kinds
+    assert out["replaced_draft"] == [BREAD]
+    assert "draft_reduced_overridden" in kinds  # 수정 발주(5봉)보다 많이 넣음
+    ids = {o["order_id"] for o in T.existing_orders(BAKERY, T._d(DAY))}
+    assert ids == {"PO1217-B1"} and draft_id not in ids
+
+
+def test_small_adjustment_does_not_claim_the_draft_was_reduced_for_it():
+    """사장님이 낮게 잡은 발주서(3봉) 뒤에 작은 결근 보정(0.2봉): 결근 때문에 줄였다고 하지 않는다."""
+    _draft(3)
+    T.record_usage_adjustment(f"store_twin|E09|{DAY}", DAY, {BREAD: 0.2}, "직원 결근으로 일손 부족")
+    out = _place(8)
+    assert not [i for i in out["issues"] if i["type"] == "draft_reduced_overridden"]
+
+
+def test_reduced_message_does_not_assert_cause():
+    T.record_usage_adjustment(f"store_twin|E01|{DAY}", DAY, {BREAD: 3.0}, "직원 결근으로 일손 부족")
+    _draft(_bread(_rec()))
+    msg = next(i for i in _place(8)["issues"] if i["type"] == "draft_reduced_overridden")["message"]
+    assert (
+        "때문에" not in msg
+        and "줄인 수량일 수 있습니다" in msg
+        and "(12/19(토) 직원 결근으로 일손 부족)" in msg
+    )
+
+
+def test_draft_left_on_another_day_is_noted():
+    _draft(8)  # 12/19 발주서
+    out = T.check_order_mistakes.invoke(
+        {
+            "order_id": "PO1217-B2",
+            "supplier": BAKERY,
+            "items": [{"item": BREAD, "qty": 8, "unit": "20매 봉"}],
+            "delivery_date": "2026-12-20",
+            "ordered_at": "2026-12-17T16:00:00+09:00",
+            **POLICY,
+        }
+    )
+    hit = [i for i in out["issues"] if i["type"] == "draft_other_day"]
+    assert len(hit) == 1 and hit[0]["action"] == "참고" and "12/19" in hit[0]["message"]
+
+
+def test_same_day_draft_is_not_noted_as_other_day():
+    _draft(8)
+    out = _place(8)
+    assert not [i for i in out["issues"] if i["type"] == "draft_other_day"]

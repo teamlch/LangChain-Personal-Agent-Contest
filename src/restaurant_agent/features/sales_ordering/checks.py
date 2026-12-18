@@ -26,9 +26,11 @@ from restaurant_agent.features.sales_ordering.data import (
 )
 from restaurant_agent.features.sales_ordering.forecast import _daily_forecasts, _daily_usage
 from restaurant_agent.features.sales_ordering.orders import (
+    _ledger_orders,
     _orders,
     _orders_by_item,
     _usage_adjustments,
+    is_draft,
     late_orders_accepted,
 )
 from restaurant_agent.features.sales_ordering.recommend import (
@@ -199,12 +201,12 @@ def _guess_delivery(order_id: str) -> tuple[date | None, bool]:
     return None, False
 
 
-def _reduced_by_usage_change(delivery: date | None) -> dict[str, list[str]]:
-    """이 납품분이 책임지는 날에 '덜 쓸 양'(결근·동네 일정 감소)이 기록된 품목 → 사유들 ('12/19(토) 직원 결근')."""
+def _reduced_by_usage_change(delivery: date | None) -> dict[str, tuple[float, list[str]]]:
+    """이 납품분이 책임지는 날에 '덜 쓸 양'(결근·동네 일정 감소)이 기록된 품목 → (덜 쓸 양 합, 사유들)."""
     if delivery is None:
         return {}
     items = _items()
-    out: dict[str, list[str]] = defaultdict(list)
+    out: dict[str, tuple[float, list[str]]] = {}
     for (day, item), entries in sorted(_usage_adjustments().items()):
         if day < delivery or (day - delivery).days > 14 or sum(q for q, _ in entries) <= 0:
             continue
@@ -221,7 +223,11 @@ def _reduced_by_usage_change(delivery: date | None) -> dict[str, list[str]]:
             covering = t
             break
         if covering == delivery:
-            out[item] += [f"{_md(day)} {r}".strip() for q, r in entries if q > 0]
+            less, whys = out.get(item, (0.0, []))
+            out[item] = (
+                less + sum(q for q, _ in entries),
+                whys + [f"{_md(day)} {r}".strip() for q, r in entries if q > 0],
+            )
     return out
 
 
@@ -647,7 +653,9 @@ def find_order_mistakes(
         if delivery_date is not None:
             dup = sorted(
                 {
-                    "승인한 발주서" if o.get("source") == "draft" else o["order_id"]
+                    "승인한 발주서"
+                    if is_draft(o["order_id"], o.get("source", ""))
+                    else o["order_id"]
                     for o in past
                     if o["delivery_date"] == delivery_date
                 }
@@ -711,16 +719,48 @@ def find_order_mistakes(
             continue
         if line.get("unit") and not same_unit(str(line["unit"]), str(d["unit"])):
             continue  # 단위가 다르면 수량 비교가 안 된다 (단위 불일치로 따로 알림)
-        why = ", ".join(reduced[name][:2])
+        less, whys = reduced[name]
+        # 기록된 '덜 쓸 양'이 차이의 절반도 못 되면, 발주서가 낮은 건 다른 이유(사장님 판단 등)로 본다
+        if less < P.REDUCED_DRAFT_EXPLAINS * (line["qty"] - d["qty"]):
+            continue
         add(
             "medium",
             "draft_reduced_overridden",
             name,
-            f"승인한 발주서는 {why} 때문에 {_amt(d['qty'], d['unit'])}로 줄였는데, "
-            f"이번 발주는 {_amt(line['qty'], d['unit'])}입니다. 줄인 이유가 그대로면 "
-            f"{_amt(d['qty'], d['unit'])}로 고치세요.",
+            f"승인한 발주서는 {_amt(d['qty'], d['unit'])}인데 이번 발주는 "
+            f"{_amt(line['qty'], d['unit'])}입니다. 이 납품분 기간에 덜 쓸 양 "
+            f"{_josa(_amt(round(less, 1), d['unit']), '이')} "
+            f"({', '.join(whys[:2])}) "
+            f"기록돼 있어, 발주서는 그만큼 줄인 수량일 수 있습니다. 그 이유가 그대로면 "
+            f"{_josa(_amt(d['qty'], d['unit']), '로')} 고치세요.",
             draft_qty=d["qty"],
         )
+
+    # 같은 거래처의 다른 날 승인 발주서가 남아 있음: 날짜를 옮겨 넣었다면 같은 물건이 두 번 들어온다
+    if delivery_date is not None and not replaced_draft:
+        others = sorted(
+            {
+                (lines[0]["delivery_date"], oid)
+                for oid, lines in _ledger_orders().items()
+                if lines
+                and oid != order_id
+                and is_draft(oid, lines[0].get("source", ""))
+                and lines[0]["supplier"] == supplier
+                and lines[0]["delivery_date"] != delivery_date
+                and abs((lines[0]["delivery_date"] - delivery_date).days)
+                <= P.DRAFT_OTHER_DAY_WINDOW
+            }
+        )
+        if others:
+            days = ", ".join(_md(day) for day, _ in others)
+            add(
+                "medium",
+                "draft_other_day",
+                None,
+                f"{supplier}의 {days} 납품 승인 발주서도 아직 남아 있습니다. 날짜를 옮겨 이번 발주로 "
+                "넣은 거라면 그 발주서는 빼야 같은 물건이 두 번 계산되지 않습니다.",
+                draft_orders=[oid for _, oid in others],
+            )
 
     terms = _suppliers().get(supplier)
 

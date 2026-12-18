@@ -172,6 +172,14 @@ def record_order(
         note_ledger_write()
 
 
+def is_draft(order_id: str, source: str) -> bool:
+    """비서가 만든 발주서인가: 승인한 발주서, 또는 그 발주서를 고친 수정 발주 (번호가 DRAFT- 그대로).
+
+    사장님이 실제로 넣은 발주(placed)나 그 발주를 고친 수정 발주(PO 번호)는 아니다.
+    """
+    return source == "draft" or (source == "correction" and str(order_id).startswith("DRAFT-"))
+
+
 def replace_drafts(
     supplier: str, delivery_date: date, by_order_id: str
 ) -> dict[str, dict[str, Any]]:
@@ -184,7 +192,7 @@ def replace_drafts(
     """
     replaced: dict[str, dict[str, Any]] = {}
     for oid, lines in _ledger_orders().items():
-        if not lines or lines[0].get("source") != "draft" or oid == by_order_id:
+        if not lines or not is_draft(oid, lines[0].get("source", "")) or oid == by_order_id:
             continue
         if lines[0]["supplier"] != supplier or lines[0]["delivery_date"] != delivery_date:
             continue
