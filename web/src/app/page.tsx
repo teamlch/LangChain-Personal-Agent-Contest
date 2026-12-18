@@ -217,7 +217,7 @@ export default function Dashboard() {
           <CardContent className="flex flex-col divide-y">
             {runs.data?.runs.length === 0 && <p className="text-sm text-muted-foreground">아직 실행 기록이 없습니다.</p>}
             {runs.data?.runs.map((r) => (
-              <div key={r.thread_id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
+              <div key={`${r.thread_id}-${r.recorded_at}`} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
                 <OutcomeBadge outcome={r.outcome} />
                 <span className="w-40 shrink-0 truncate text-sm font-medium">{r.title || eventLabel(r.event_type)}</span>
                 <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{plain(r.final_answer)}</span>

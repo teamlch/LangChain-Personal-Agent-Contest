@@ -6,6 +6,22 @@ LangChain **Deep Agents** 로 만든, 동네 식당 사장님 한 분을 위한 
 > 사장님이 매번 묻지 않아도 매출·발주·주변 이벤트를 보고 지금 할 일을 알아차리고,
 > 바로 쓸 수 있는 발주표나 준비 체크리스트까지 만들어 둡니다.
 
+## 심사위원께: 5분 안에 확인하는 법
+
+| 하고 싶은 것 | 방법 | 키 필요 |
+| --- | --- | --- |
+| 화면으로 한눈에 보기 | [`docs/demo/index.html`](docs/demo/index.html) 을 브라우저로 열기. 실제 실행 기록을 휴대폰 화면으로 재생 (9장면 + 1주일) | 없음 |
+| 제출 숫자가 기록과 맞는지 | `uv sync && uv run python scripts/verify_submission.py` → 필수 기록 네 종류·재채점·키 노출·단위 테스트를 표로 출력 (약 40초) | 없음 |
+| 에이전트를 직접 돌려 보기 | 아래 [실행](#실행)의 `scripts/demo_day.py` | 모델 키 |
+| 설명서·예상 질문 | [`docs/submission/`](docs/submission/README.md) | 없음 |
+
+| 결과 (가상 매장, `anthropic:claude-sonnet-5-5`) | 값 | 기록 |
+| --- | --- | --- |
+| 팀 정답지 재채점 | 37건 중 35건 통과 (잡아야 할 실수 14/15) | [`runs/submitted/benchmark/rerun_1217_night`](runs/submitted/benchmark/rerun_1217_night) |
+| 사장님 1주일 연속 실행 | 이벤트 32건 → 승인 26번, 결과물 26개. 채점 21건 중 20건 통과 | [`runs/submitted/week`](runs/submitted/week/README.md) |
+| 잡아낸 발주 실수 (1주일) | 약 177만 원 (계란 160판 오입력 등) | 같은 곳 |
+| 사장님 손이 간 시간 (추정) | 손으로 약 375분 → 승인만 약 22분 | 같은 곳 |
+
 ## 기능
 
 | # | 기능 | 담당 | 패키지 | 하는 일 |
@@ -24,7 +40,8 @@ LangChain **Deep Agents** 로 만든, 동네 식당 사장님 한 분을 위한 
                        ├─ 개입할 이유 없음 → [NO_ACTION] + 보류 사유
                        ├─ task → sales_ordering 서브에이전트 ─ 도구들 (발주 제출은 승인 필요)
                        ├─ task → event_scout   서브에이전트 ─ 도구들 (알림 발송은 승인 필요)
-                       └─ task → shift_scheduler 서브에이전트 ─ 도구들 (근무표 공지는 승인 필요)
+                       ├─ task → shift_scheduler 서브에이전트 ─ 도구들 (근무표 공지는 승인 필요)
+                       └─ task → store_twin    서브에이전트 ─ 결근 날 일용직 호출 vs 발주 줄이기 (둘 다 승인 필요)
                      ─▶ 결과물 1개 + 근거   ─▶ runs/*.jsonl, LangSmith trace
 ```
 
@@ -47,7 +64,8 @@ src/restaurant_agent/
 └── features/
     ├── sales_ordering/    # 기능 1 (__init__.py 의 FEATURE, tools.py, prompts.py)
     ├── event_scout/       # 기능 2
-    └── shift_scheduler/   # 기능 3
+    ├── shift_scheduler/   # 기능 3
+    └── store_twin/        # 기능 1↔3 연결 (긴급 결근 → 매출 영향 → 호출 또는 발주 줄이기)
 web/                       # 사장님 화면 (Next.js + shadcn, 흑백) — web/README.md
 data/examples/             # 예제 데이터 (가상) — 프로필, 기능별 events.jsonl, CSV
 tests/                     # core/, 기능별 폴더

@@ -38,12 +38,50 @@ export type CalendarEvent = {
   delivery_impact_pct: number;
   dine_in_impact_pct: number;
   peak_hours: string;
-  confidence: number;
-  relevance_score: number;
-  reasons: string[];
-  prep_notes: string[];
+  /** 사장님이 읽는 예상 한두 문장. 계산 근거는 서버에만 저장하고 화면에 보내지 않는다 */
+  outlook: string;
   sources: string[];
   notified_at: string | null;
+};
+
+export type ScheduleWeek = { week_start: string; published: boolean; drafts: number };
+
+export type ScheduleView = {
+  week_start: string | null;
+  /** published: 공지된(또는 기존) 근무표, draft: 공지 전 초안, none: 없음 */
+  source: "published" | "draft" | "none";
+  draft_id?: string | null;
+  has_published?: boolean;
+  published_at?: string | null;
+  days?: { date: string; weekday: string; open: boolean }[];
+  shifts?: { id: string; label: string }[];
+  staff?: {
+    staff_id: string;
+    name: string;
+    role: string;
+    senior: boolean;
+    day_worker: boolean;
+    hours: number;
+    max_hours: number | null;
+    /** 날짜 → ["07:00-13:00", ...] */
+    cells: Record<string, string[]>;
+    cross_role_dates: string[];
+  }[];
+  shortages?: { date: string; weekday: string; shift: string; role: string; need: number; have: number }[];
+  urgent_absences?: { date: string; staff_id: string; name: string; status: string; gaps: number }[];
+  pending_requests?: { request_id: string; name: string; type: string; date: string; reason: string }[];
+  drafts?: {
+    draft_id: string;
+    kind: string;
+    created_at: string | null;
+    published: boolean;
+    /** 이미 공지된 근무표로 대체된 지난 초안 */
+    superseded: boolean;
+    reflected_requests: number;
+    unmet_requests: number;
+    call_suggestions: number;
+  }[];
+  weeks: ScheduleWeek[];
 };
 
 export type DayAdjustment = { date: string; total: number; delivery: number; dine_in: number };
@@ -425,6 +463,8 @@ export const STORE_UPDATED = "store-updated";
 /** 목록 미리보기용: 마크다운 기호를 빼고 한 줄로. */
 export function plain(text: string): string {
   return text
+    .replace(/^[ \t]*\|[ \t:|-]+\|[ \t]*$/gm, "") // 표 구분선
+    .replace(/^[ \t]*\|(.+)\|[ \t]*$/gm, (_, row: string) => row.split("|").map((c) => c.trim()).join(" · "))
     .replace(/\*\*|__|`/g, "")
     .replace(/^\s*(#+|[-*]\s(\[[ x]\]\s)?|\d+\.\s)/gm, "")
     .replace(/\s+/g, " ")

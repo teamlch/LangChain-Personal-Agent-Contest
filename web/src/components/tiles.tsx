@@ -3,7 +3,7 @@
 import { Bell, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
-import { AgentText, KindBadge, Pct, StatusBadge } from "@/components/common";
+import { AgentText, KindBadge, StatusBadge } from "@/components/common";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ARG_LABEL, type ActionRequest, type Alert, dateTime, dayLabel, timeLabel, toolLabel } from "@/lib/api";
@@ -81,14 +81,10 @@ export function AlertTile({ alert: a }: { alert: Alert }) {
                   <div className="text-xs text-muted-foreground">
                     {dayLabel(e.start)} {timeLabel(e)} · {e.location || "장소 미정"}
                   </div>
-                  <div className="flex gap-4 text-sm">
-                    <span>배달 <Pct value={e.delivery_impact_pct} /></span>
-                    <span>매장 손님 <Pct value={e.dine_in_impact_pct} /></span>
-                  </div>
-                  {e.prep_notes[0] && <div className="text-xs">준비: {e.prep_notes[0]}</div>}
+                  <p className="text-sm">{e.outlook}</p>
                   {e.sources[0] && (
                     <a href={e.sources[0]} target="_blank" rel="noreferrer" className="truncate text-xs text-muted-foreground underline">
-                      근거: {hostname(e.sources[0])}
+                      출처: {hostname(e.sources[0])}
                     </a>
                   )}
                 </div>

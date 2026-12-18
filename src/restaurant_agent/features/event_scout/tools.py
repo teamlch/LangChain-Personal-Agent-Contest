@@ -28,6 +28,7 @@ from restaurant_agent.core.calendar_tools import CALENDAR_READ_TOOLS, get_store
 from restaurant_agent.core.config import Settings
 from restaurant_agent.core.profile import OwnerProfile
 from restaurant_agent.features.event_scout import calibration, discovery, hype, reader, relevance
+from restaurant_agent.features.event_scout.owner_text import outlook
 from restaurant_agent.features.event_scout.sales_link import WEEKDAYS, SalesHistory, won
 from restaurant_agent.features.event_scout.search import (
     default_datalab,
@@ -358,6 +359,8 @@ def save_calendar_event(
         "delivery_impact_pct": r.delivery_impact_pct,
         "dine_in_impact_pct": r.dine_in_impact_pct,
         "demand_impact_pct": r.demand_impact_pct,
+        # 사장님께 보여 줄 말 (알림·보고에 그대로 쓴다)
+        "owner_line": _alert_line(result.event, _sales()),
         "changes": [c.model_dump(mode="json") for c in result.changes],
         "already_notified": result.event.notified_at is not None,
     }
@@ -499,21 +502,11 @@ _STATUS_NOTE = {"tentative": " (잠정)", "changed": " (변경)", "cancelled": "
 _WEEKDAYS = "월화수목금토일"
 
 
-def _alert_line(e: CalendarEvent) -> str:
+def _alert_line(e: CalendarEvent, sales: SalesHistory | None = None) -> str:
     when = f"{e.start:%m/%d}({_WEEKDAYS[e.start.weekday()]})"
     if not e.all_day and (e.start.hour or e.start.minute):
         when += f" {e.start:%H:%M}"
-
-    def p(v: float) -> str:
-        return "평시" if not v else f"{v:+.0f}%"
-
-    impact = (
-        "영업 영향 없음"
-        if e.status == "cancelled"
-        else f"배달 {p(e.delivery_impact_pct)}, 내방 {p(e.dine_in_impact_pct)}"
-    )
-    tip = f" — {e.prep_notes[0]}" if e.prep_notes and e.status != "cancelled" else ""
-    return f"- {when} {e.title}{_STATUS_NOTE.get(e.status, '')}: {impact}{tip}"
+    return f"- {when} {e.title}{_STATUS_NOTE.get(e.status, '')}: {outlook(e, sales)}"
 
 
 def pending_alerts(since: datetime) -> list:
@@ -542,7 +535,8 @@ def pending_alerts(since: datetime) -> list:
     title = f"매출 영향 일정 {len(events)}건" + (
         " (변경 포함)" if any(e.status in ("changed", "cancelled") for e in events) else ""
     )
-    body = "\n".join(_alert_line(e) for e in events)
+    sales = _sales()
+    body = "\n".join(_alert_line(e, sales) for e in events)
     return [
         Followup(
             name="send_owner_alert",

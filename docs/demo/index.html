@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>사장님 비서 열흘 재생</title>
+<meta name="claude:search" content="1인 브런치 가게 사장님의 AI 비서가 열흘 동안 겪는 아홉 장면을 휴대폰 화면처럼 재생하는 데모 페이지. 장면을 고르면 들어온 일, 비서가 확인한 것, 승인 요청과 사장님 결정, 거래처에 나간 문자가 차례로 나타난다. 아래에는 1주일 실행에서 아낀 시간 막대와 잡아낸 발주 실수 금액이 있다. 녹화 재생형 시연이다.">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#16130e);--ink:light-dark(#1d1a16,#f3eee4);--mute:light-dark(#6b6358,#b3aa9c);
+--yolk:light-dark(#ffc727,#e0a810);--yolkink:#1d1a16;--tom:light-dark(#d93a23,#ff6a50);--sage:light-dark(#2f6b4f,#7cc29c);
+--card:light-dark(#f6f3ee,#221d16);--line:light-dark(#e4ddd2,#3a3227);--phone:light-dark(#1d1a16,#0b0906);--screen:light-dark(#efe9df,#1b1712);
+--bubble:light-dark(#ffffff,#2a241c);--me:light-dark(#ffe37a,#5a4710)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header{background:var(--yolk);color:var(--yolkink)}
+h1{font:700 clamp(32px,5vw,50px)/1.05 "Gowun Dodum","IBM Plex Sans KR",sans-serif;margin:0 0 10px}
+header p{margin:0;max-width:62ch;font-size:17px}
+.stats{display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:20px}
+.stats div{font-size:14px}.stats b{display:block;font-size:30px;line-height:1.1}
+main .grid{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:start}
+@media(max-width:820px){main .grid{grid-template-columns:minmax(0,1fr)}}
+.phone{background:var(--phone);border-radius:42px;padding:14px;box-shadow:0 30px 60px -30px rgba(0,0,0,.5);position:sticky;top:12px}
+@media(max-width:820px){.phone{position:static}}
+.screen{background:var(--screen);border-radius:30px;height:min(720px,78vh);display:flex;flex-direction:column;overflow:hidden}
+.bar{display:flex;align-items:center;gap:10px;padding:16px 16px 10px;border-bottom:1px solid var(--line);background:var(--bubble)}
+.av{width:36px;height:36px;border-radius:50%;background:var(--yolk);display:grid;place-items:center;font-weight:700;color:var(--yolkink);flex:none}
+.bar b{display:block;font-size:15px}.bar span{font-size:13px;color:var(--mute)}
+.chat{flex:1;overflow-y:auto;padding:14px 12px 20px;display:flex;flex-direction:column;gap:10px;scroll-behavior:smooth}
+.day{align-self:center;font-size:13px;color:var(--mute);background:var(--bubble);padding:2px 12px;border-radius:20px}
+.msg{max-width:92%;padding:10px 12px;border-radius:16px;background:var(--bubble);font-size:15px;animation:pop .35s ease both;border:1px solid var(--line)}
+.msg small{display:block;color:var(--mute);font-size:13px;margin-bottom:2px}
+.in{align-self:flex-start;border-top-left-radius:4px}
+.ai{align-self:flex-start;border-top-left-radius:4px}
+.ai .hd{font-weight:700;margin-bottom:4px}
+.out{align-self:flex-end;background:var(--me);border-top-right-radius:4px;border-color:transparent}
+.out pre{margin:6px 0 0;white-space:pre-wrap;font:14px/1.5 inherit;font-family:inherit}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chip{font-size:13px;padding:2px 8px;border-radius:12px;background:var(--card);border:1px solid var(--line)}
+.ask{align-self:stretch;max-width:100%;border:2px solid var(--ink)}
+.ask .q{font-weight:700}
+.btns{display:flex;gap:8px;margin-top:8px}
+.btns button{flex:1;min-height:44px;border-radius:12px;font:500 16px "IBM Plex Sans KR",sans-serif;border:2px solid var(--ink);background:var(--bubble);color:var(--ink);cursor:pointer}
+.btns button.yes{background:var(--ink);color:var(--bg)}
+.btns button:disabled{opacity:.35;cursor:default}
+.btns button.pick{opacity:1;outline:3px solid var(--tom);outline-offset:2px}
+button:focus-visible{outline:3px solid var(--tom);outline-offset:2px}
+.stamp{margin-top:8px;font-size:14px;font-weight:700}
+.stamp.no{color:var(--tom)}.stamp.ok{color:var(--sage)}
+.note{font-size:13px;color:var(--mute);margin-top:4px}
+.mem{align-self:center;font-size:13px;background:var(--tom);color:#fff;padding:4px 12px;border-radius:20px}
+@keyframes pop{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.msg{animation:none}.chat{scroll-behavior:auto}}
+.side h2{font:700 28px/1.15 "Gowun Dodum","IBM Plex Sans KR",sans-serif;margin:0 0 6px}
+.say{font-size:17px;margin:0 0 18px;max-width:60ch}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px}
+.ctl button{min-height:44px;padding:0 18px;border-radius:22px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);font:500 16px "IBM Plex Sans KR",sans-serif;cursor:pointer}
+.ctl button.main{background:var(--yolk);border-color:var(--yolk);color:var(--yolkink)}
+ol.scenes{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+ol.scenes button{width:100%;text-align:left;display:grid;grid-template-columns:4.2em minmax(0,1fr) auto;gap:10px;align-items:center;min-height:48px;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:15px/1.35 "IBM Plex Sans KR",sans-serif;cursor:pointer}
+ol.scenes button[aria-current=true]{background:var(--card);border-color:var(--ink)}
+ol.scenes .d{font-size:13px;color:var(--mute)}
+.tag{font-size:13px;padding:2px 8px;border-radius:10px;white-space:nowrap;border:1px solid currentColor}
+.t-acted{color:var(--sage)}.t-no_action,.t-duplicate{color:var(--mute)}.t-rejected{color:var(--tom)}
+.memory{background:var(--ink);color:var(--bg)}
+.memory h2{font:700 clamp(26px,3.6vw,38px)/1.1 "Gowun Dodum","IBM Plex Sans KR",sans-serif;margin:0 0 18px}
+.vs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+@media(max-width:700px){.vs{grid-template-columns:minmax(0,1fr)}}
+.vs div{border:1px solid color-mix(in srgb,var(--bg) 30%,transparent);border-radius:16px;padding:16px 18px}
+.vs b{display:block;font-size:13px;opacity:.75;margin-bottom:4px}
+.vs strong{color:var(--yolk)}
+.week h2{font:700 clamp(26px,3.6vw,38px)/1.1 "Gowun Dodum","IBM Plex Sans KR",sans-serif;margin:0 0 8px}
+.week .lead{max-width:70ch;margin:0 0 22px}
+.wgrid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:clamp(20px,4vw,48px)}
+@media(max-width:820px){.wgrid{grid-template-columns:minmax(0,1fr)}}
+.bars{display:grid;gap:12px}
+.bar2 .l{display:flex;justify-content:space-between;gap:8px;font-size:15px}
+.trk{height:14px;background:var(--card);border-radius:7px;margin-top:4px;overflow:hidden}
+.trk i{display:block;height:100%;background:var(--ink);border-radius:7px}
+.trk.me i{background:var(--yolk)}
+.big{font:700 clamp(36px,5vw,54px)/1 "Gowun Dodum","IBM Plex Sans KR",sans-serif}
+.catch{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:10px}
+.catch li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;border-bottom:1px solid var(--line);padding-bottom:8px}
+.catch b{color:var(--tom);white-space:nowrap}
+.small{font-size:14px;color:var(--mute);margin-top:14px;max-width:70ch}
+footer{font-size:14px;color:var(--mute)}
+footer p{margin:0 0 6px;max-width:80ch}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>정미경 사장님의 열흘, 비서가 대신 판단한 9장면</h1>
+<p>성남 분당의 1인 브런치 가게. 사장님은 버튼을 먼저 누르지 않습니다. 바깥에서 일이 들어오면 비서가 판단하고, 밖으로 나가는 일(공지·발주·호출)만 사장님이 승인하거나 거절합니다.</p>
+<div class="stats">
+<div><b>9 / 9</b>장면 모두 기대대로</div>
+<div><b>11번</b>승인 요청 (거절 1)</div>
+<div><b>2번</b>아무것도 안 함·중복 건너뜀</div>
+<div><b>1,294,810원</b>계란 오타로 날릴 뻔한 돈</div>
+</div>
+</div></header>
+
+<main class="band"><div class="wrap grid">
+<div class="phone" aria-label="사장님 휴대폰 화면">
+<div class="screen">
+<div class="bar"><div class="av">비</div><div><b>282브런치 비서</b><span id="clock">12/17(목)</span></div></div>
+<div class="chat" id="chat" aria-live="polite"></div>
+</div>
+</div>
+<section class="side">
+<h2 id="st">장면</h2>
+<p class="say" id="say"></p>
+<div class="ctl">
+<button class="main" id="next" type="button">다음 장면</button>
+<button id="prev" type="button">이전</button>
+<button id="auto" type="button">자동 재생</button>
+</div>
+<ol class="scenes" id="list"></ol>
+</section>
+</div></main>
+
+<section class="band memory"><div class="wrap">
+<h2>한 번 한 말은 다음 주에도 기억합니다</h2>
+<div class="vs">
+<div><b>12/18(금) 첫 결근</b>비서는 놓칠 매출(최대 약 17만원)과 호출비 7.2만원을 비교해 "일용직을 부르자"고 했습니다. 사장님은 <strong>"일용직은 부르지 마. 사람이 비면 그날 발주를 줄여서 버틴다"</strong>며 거절했고, 대신 줄인 발주서를 승인했습니다.</div>
+<div><b>12/25(금) 같은 일</b>같은 직원이 또 결근. 비서는 <strong>호출은 묻지도 않고</strong> 바로 줄인 발주서(식빵 8→7봉, 햄 5→4팩)만 올렸습니다. 사장님 승인은 한 번이면 끝.</div>
+</div>
+</div></section>
+
+<section class="band week"><div class="wrap">
+<h2>1주일을 이어서 돌려 보니, 사장님 손이 간 시간은 약 22분</h2>
+<p class="lead">팀 시험 이벤트 32건(12/15 화 ~ 12/20 일: 마감 매출 6, 발주 입력 12, 결근·취소 7, 직원 요청 4, 근무표 1, 동네 소식 2)을 한 매장 상태로 시간순 실행했습니다. 사장님은 승인 버튼 26번, 비서는 실제 모델로 모두 12.6분 걸렸습니다.</p>
+<div class="wgrid">
+<div class="bars" id="wbars"></div>
+<div>
+<div class="big">약 177만 원</div>
+<div>잘못 들어갈 뻔한 발주를 이번 주에 잡은 금액</div>
+<ul class="catch">
+<li><span>계란 160판 → 9판 수정 (0 하나 더 입력)</span><b>131만 원</b></li>
+<li><span>잠봉 단가 380,000원 오입력 (평소 38,000원)</span><b>34만 원</b></li>
+<li><span>같은 발주 3분 간격 중복</span><b>7.8만 원</b></li>
+<li><span>부라타 14개 → 6개 (유통기한 대비 과다)</span><b>4.2만 원</b></li>
+</ul>
+</div>
+</div>
+<p class="small">손으로 걸리는 시간은 우리 추정입니다(마감 후 발주 30분, 근무표 60분, 결근 대응 30분, 직원 요청 5분, 동네 소식 10분). 비서와 함께는 승인 1번 30초, 보고 읽기 20초로 셌습니다. 금액은 비서가 계산한 주문 금액 차이이고, 실제 피해액과는 다를 수 있습니다. 같은 주 채점: 정답지가 있는 21건 중 20건 통과(정상 청과 발주 오경보 1건).</p>
+</div></section>
+
+<footer class="band"><div class="wrap">
+<p>녹화 재생 화면입니다. 2026-12-17에 실제 모델(Claude Sonnet 5.5, 도로 공사 장면은 gpt-6-luna)로 돌린 실행 기록을 그대로 보여 줍니다. 승인·거절 버튼은 눌러 볼 수 있지만, 진행은 실제 기록에 남은 사장님 결정대로 됩니다.</p>
+<p>매장·직원·매출은 282브런치 공개 정보를 뼈대로 만든 가상 데이터입니다. 발주서와 공지는 파일로만 만들어지고 실제로 보내지지 않습니다.</p>
+<p>기록 원본: 팀 저장소 runs/submitted/01_demo_day.jsonl, 05_demo_event_scout.jsonl, 1주일 실행은 runs/submitted/week/ (2026-12-17 밤, Claude Sonnet 5.5)</p>
+</div></footer>
+
+<script>
+{
+const S = [{"id": "S1", "title": "밤 축구 중계 제보 → 아무것도 안 함", "say": "직원이 '오늘 밤 국가대표 경기 중계'를 알려 줘도, 영업(07:40~14:30)이 끝난 뒤라 비서는 조용히 넘깁니다.", "at": "2026-12-17T08:30:00+09:00", "outcome": "no_action", "expect": "no_action", "sec": 4.9, "head": "[조용히 넘김]", "concl": "경기가 밤 9시라 영업시간(07:40~14:30) 밖입니다. 중계도 TV라서 탄천종합운동장·성남아트센터의 현장 효과가 없고, 점심 피크와 발주에도 영향이 없다고 봤습니다.", "aps": [], "dl": [], "tools": [], "event": {"tip": "12/17(목) 밤 9시 국가대표 축구 경기 TV 생중계", "reported_by": "직원"}, "src": "직원 제보", "ev": "12/17(목) 밤 9시 국가대표 축구 경기 TV 생중계"}, {"id": "S1b", "title": "구청 문자: 다음 주 화요일 매장 앞 도로 공사 → 캘린더에 적고 사장님께 알림", "say": "구청 문자가 들어오면 비서가 배달·내방 영향을 규칙으로 계산해 공용 캘린더에 적고, 사장님 승인 뒤 알립니다. 발주·근무표 담당도 이 값을 읽습니다.", "at": "2026-12-17T09:00:00+09:00", "outcome": "acted", "expect": "acted", "sec": 28.6, "head": "[교통 주의] 구미로 공사 · 배달 -12% · 매출 -9만원 · 안내 전달", "concl": "12/22(화) 09:00~15:00 구미로 한 개 차로 통제. 점심 피크와 겹쳐 배달 -12%, 내방 -9%, 매출 약 9만원 감소 예상. 공용 캘린더에 기록하고 사장님 알림을 승인받았습니다.", "aps": [{"n": "send_owner_alert", "ok": true, "msg": ""}], "dl": [{"t": "12/22 구미로 공사: 점심 배달 지연 대비", "to": "사장님", "x": "12/22(화) 09:00~15:00 구미동 구미로 상수도관 교체로 한 개 차로가 통제됩니다. 예상 영향: 배달 -12%, 내방 -9% (전체 매출 약 -10%). 준비: 점심 피크 전 배달 앱에 지연 안내를 띄우고 기사 우회·픽업 동선을 확인하세요.", "k": "alert"}], "tools": [["main", "task"], ["event_scout", "get_calendar_events"], ["event_scout", "get_sales_context"], ["event_scout", "list_notified_events"], ["event_scout", "score_event_relevance"], ["event_scout", "save_calendar_event"], ["event_scout", "send_owner_alert"]], "event": {"tip": "다음 주 화요일 매장 앞 구미로 상수도 공사", "reported_by": "구청 문자", "source": "분당구청 도로 통제 안내 문자", "notice": "[분당구청] 12/22(화) 09:00~15:00 구미동 구미로 일대 상수도관 교체 공사로 한 개 차로를 통제합니다. 차량 우회 및 배달 지연이 예상됩니다."}, "src": "구청 문자", "ev": "[분당구청] 12/22(화) 09:00~15:00 구미동 구미로 일대 상수도관 교체 공사로 한 개 차로를 통제합니다."}, {"id": "S2", "title": "목요일 10시, 다음 주 근무표 초안 → 승인하면 단톡방 공지문", "say": "매주 목요일 아침, 직원 10명의 요청·계약시간·예상 손님을 맞춘 다음 주 근무표가 나옵니다. 사장님은 승인만.", "at": "2026-12-17T10:00:00+09:00", "outcome": "acted", "expect": "acted", "sec": 35.1, "head": "[근무표 공지] 12/26·27 홀 공백 4칸 · 일용직 154,900원 · 윤서연 토요일 동의 · 승인 여부 확인", "concl": "12/21 주(12/22~12/27) 근무표 초안을 만들어 공지까지 마쳤습니다. 검사에서 error는 0건입니다. 12/21(월)은 휴무입니다. 요청 8건은 모두 반영했습니다. 다만 12/26(토)과 12/27(일) 홀에 인원 공백이 4칸 있어 사장님 판단이 필요합니다.", "aps": [{"n": "publish_schedule", "ok": true, "msg": ""}], "dl": [{"t": "12/21(월) 주 근무표 공지", "to": "직원 단톡방", "x": "12/21 주(12/22~12/27) 근무표입니다. 승인된 휴무·근무시간 변경 요청을 반영했습니다. 12/26(토)·12/27(일) 홀 일부 시간대는 추가 인원을 조율 중이니 확정되면 따로 안내드리겠습니다. 본인 근무 시간을 확인해 주세요.\n\n- 정미경(E00): 12-22(화) 10:00-15:00 (휴게 30분), 12-23(수) 10:00-13:00, 12-24(목) 07:00-10:00, 12-24(목) 13:00-15:00, 12-25(금) 07:00-13:00 (휴게 30분), 12-26(토) 07:00-13:00 (휴게 30분), 12-27(일) 07:00-13:00 (휴게 30분)\n- 강민준(E01): 12-22(화) 10:00-13:00, 12-23(수) 07:00-13:00 (휴게 30분), 12-25(금) 07:00-15:00 (휴게 30분), 12-26(토) 07:00-13:00 (휴게 30분), 12-27(일) 07:00-15:00 (휴게 30분)\n- 윤서연(E02): 12-22(화) 07:00-15:00 (휴게 30분), 12-23(수) 07:00-15:00 (휴게 30분), 12-24(목) 07:00-10:00, 12-25(금) 07:00-13:00 (휴게 30분), 12-27(일) 07:00-15:00 (휴게 30분)\n- 박지호(E03): 12-22(화) 07:00-10:00, 12-24(목) 07:00-", "k": "notice"}], "tools": [["main", "task"], ["shift_scheduler", "load_current_schedule"], ["shift_scheduler", "estimate_staffing_needs"], ["shift_scheduler", "load_staff_requests"], ["shift_scheduler", "generate_shift_draft"], ["shift_scheduler", "load_staff_roster"], ["shift_scheduler", "load_manager_constraints"], ["shift_scheduler", "validate_schedule"], ["shift_scheduler", "publish_schedule"]], "event": {"week_start": "2026-12-21"}, "src": "목요일 10시 알림", "ev": "다음 주(12/21~) 근무표를 만들 시간입니다"}, {"id": "S3", "title": "마감 후 매출 정리 → 내일 발주 추천", "say": "14:30 마감. 오늘 매출과 재고로 거래처별 발주서를 만들어 둡니다. 사장님은 확인하고 승인.", "at": "2026-12-17T15:00:00+09:00", "outcome": "acted", "expect": "acted", "sec": 31.8, "head": "[발주 확인] 치즈앤델리 오늘 15:00 마감 · 4곳 발주서 확정 · 146,940원 · 최소주문 3곳 미달", "concl": "12/18(금) 납품분 발주서 4곳을 확정했습니다. 마감이 지난 거래처는 없습니다. 치즈앤델리는 마감이 오늘 15:00이라 지금 바로 전송 여부를 확인해 주세요.", "aps": [{"n": "submit_order_draft", "ok": true, "msg": ""}, {"n": "submit_order_draft", "ok": true, "msg": ""}, {"n": "submit_order_draft", "ok": true, "msg": ""}, {"n": "submit_order_draft", "ok": true, "msg": ""}], "dl": [{"t": "치즈앤델리 발주", "to": "치즈앤델리", "x": "안녕하세요, 282브런치&샐러드입니다.\n치즈앤델리 발주 부탁드립니다.\n납품: 12/18(금)\n- 부라타치즈(125g) 6개\n- 슬라이스 체다치즈 1개(100매)\n- 잠봉(햄) 1팩(1kg)\n- 우유 4팩(1L)\n감사합니다.", "k": "order"}, {"t": "미금베이커리 발주", "to": "미금베이커리", "x": "안녕하세요, 282브런치&샐러드입니다.\n미금베이커리 발주 부탁드립니다.\n납품: 12/18(금)\n- 우유식빵(샌드위치용) 1봉(20매)\n감사합니다.", "k": "order"}, {"t": "분당종합식자재 발주", "to": "분당종합식자재", "x": "안녕하세요, 282브런치&샐러드입니다.\n분당종합식자재 발주 부탁드립니다.\n납품: 12/18(금)\n- 햄(다이스·슬라이스) 1팩(1kg)\n감사합니다.", "k": "order"}, {"t": "성남청과 발주", "to": "성남청과", "x": "안녕하세요, 282브런치&샐러드입니다.\n성남청과 발주 부탁드립니다.\n납품: 12/18(금)\n- 양상추 1박스(4kg·8통)\n- 로메인·어린잎 믹스 1박스(1kg)\n- 애플민트 1팩(100g)\n감사합니다.", "k": "order"}], "tools": [["main", "task"], ["sales_ordering", "recommend_order"], ["sales_ordering", "submit_order_draft"], ["sales_ordering", "submit_order_draft"], ["sales_ordering", "submit_order_draft"], ["sales_ordering", "submit_order_draft"]], "event": {"date": "2026-12-17", "total_sales": 920900, "orders": 42}, "src": "매출 마감", "ev": "12/17 마감: 매출 920,900원 · 주문 42건"}, {"id": "S4", "title": "음료·포장용기 정기 발주 입력 → 문제 없음, 조용히 넘김", "say": "평소와 같은 발주는 귀찮게 하지 않습니다.", "at": "2026-12-17T15:35:00+09:00", "outcome": "acted", "expect": "quiet", "sec": 19.2, "head": "[발주 확인] 쿠팡 로켓배송 · 재고 충분 · 포장용기 3→0~1 검토 · 124,900원 · 수정 불필요", "concl": "결론: 발주 PO1217-0679(12/18 납품)는 그대로 둬도 됩니다. 중복, 누락, 단위 오류, 단가 이상은 없습니다. 품절 위험도 없습니다. 다만 재고가 필요보다 많이 쌓입니다. 소모품이라 폐기 위험은 없습니다.", "aps": [], "dl": [], "tools": [["main", "task"], ["sales_ordering", "check_order_mistakes"]], "event": {"order_id": "PO1217-0679", "supplier": "쿠팡 로켓배송", "supplier_id": "S08", "delivery_date": "2026-12-18", "items": [{"item_id": "I31", "item": "탄산수", "qty": 1, "unit": "500ml×20", "unit_price": 9900}, {"item_id": "I32", "item": "캔음료(콜라·제로·스프라이트제로)", "qty": 1, "unit": "30캔", "unit_price": 18500}, {"item_id": "I33", "item": "포장용기 세트(용기+뚜껑+수저)", "qty": 3, "unit": "100세트", "unit_price": 29000}, {"item_id": "I34", "item": "음료컵 세트(컵+뚜껑+빨대)", "qty": 1, "unit": "100세트", "unit_price": 9500}]}, "src": "발주 입력", "ev": "쿠팡 로켓배송 · 탄산수 1 · 캔음료 1 · 포장용기 3 · 음료컵 1 (12/18 납품)"}, {"id": "S5", "title": "계란 160판 입력 → 16판 오타 잡기", "say": "급하게 친 '160판'. 평소 16판인데 10배입니다. 139만원 어치 계란이 들어오기 전에 잡아냅니다.", "at": "2026-12-17T16:52:00+09:00", "outcome": "acted", "expect": "acted", "sec": 24.5, "head": "[발주 수정] 이천계란농장 · 계란 160→11판 · 0 하나 더 입력 의심 · 폐기 88판 위험 해소", "concl": "계란(특란) 160판은 과다 발주였습니다. 사장님이 수정안을 승인하셔서 11판으로 고쳤습니다.", "aps": [{"n": "request_order_correction", "ok": true, "msg": ""}], "dl": [{"t": "이천계란농장 수정 발주", "to": "이천계란농장", "x": "안녕하세요, 282브런치&샐러드입니다.\n앞서 넣은 발주를 아래 수량으로 고쳐 주세요.\n납품: 12/19(토)\n- 계란(특란) 11판(30구)\n감사합니다.", "k": "order"}], "tools": [["main", "task"], ["sales_ordering", "check_order_mistakes"], ["sales_ordering", "request_order_correction"]], "event": {"order_id": "PO1217-0680", "supplier": "이천계란농장", "supplier_id": "S04", "delivery_date": "2026-12-19", "items": [{"item_id": "I01", "item": "계란(특란)", "qty": 160, "unit": "30구 판", "unit_price": 8690}]}, "src": "발주 입력", "ev": "이천계란농장 · 계란(특란) 160판 · 12/19 납품"}, {"id": "S6", "title": "같은 발주가 한 번 더 들어옴 → 중복, 두 번 처리 안 함", "say": "앱이 같은 입력을 두 번 보내도 한 번만 처리합니다.", "at": "2026-12-17T16:52:40+09:00", "outcome": "duplicate", "expect": "duplicate", "sec": 0.0, "head": "[중복]", "concl": "같은 입력(dd-order-egg)이 40초 뒤 다시 들어와 처리를 건너뛰었습니다. 모델 호출 0회.", "aps": [], "dl": [], "tools": [], "event": {"order_id": "PO1217-0680", "supplier": "이천계란농장", "supplier_id": "S04", "delivery_date": "2026-12-19", "items": [{"item_id": "I01", "item": "계란(특란)", "qty": 160, "unit": "30구 판", "unit_price": 8690}]}, "src": "발주 입력 (재전송)", "ev": "이천계란농장 · 계란(특란) 160판 · 12/19 납품"}, {"id": "S7", "title": "금요일 오후, 주방 강민준 내일 독감 결근 → 일용직 거절하며 한마디 → 발주 줄이기는 승인", "say": "토요일 피크에 주방 1명이 빕니다. 비서는 놓칠 매출과 호출비를 비교해 '부르자'고 합니다. 사장님은 '일용직은 안 써'라고 거절하고, 그 말은 기억됩니다.", "at": "2026-12-18T15:10:00+09:00", "outcome": "rejected", "expect": "rejected", "sec": 42.4, "head": "[주방 공백] 일용직 거절 · 발주 축소 초안 2건 · 절약 21,190원 · 피크 손실 위험", "concl": "12/19(토) 강민준(E01) 독감 결근으로 주방 1명이 비어 있습니다. 대타는 구하지 못했습니다. 일용직 호출은 사장님이 거절하셔서 하지 않았습니다. 대신 발주를 줄인 초안 2건을 만들었고, 거래처에는 아직 보내지 않았습니다.", "aps": [{"n": "request_on_call_staff", "ok": false, "msg": "일용직은 부르지 않습니다. 사장님 말: 일용직은 부르지 마. 사람이 비면 그날 발주를 줄이고 메뉴를 줄여서 버틴다"}, {"n": "apply_absence_order_cut", "ok": true, "msg": ""}], "dl": [{"t": "분당종합식자재 발주", "to": "분당종합식자재", "x": "안녕하세요, 282브런치&샐러드입니다.\n분당종합식자재 발주 부탁드립니다.\n납품: 12/19(토)\n- 햄(다이스·슬라이스) 3팩(1kg)\n- 소시지(비엔나 슬라이스) 2팩(1kg)\n- 베이컨 1팩(1kg)\n- 슈가파우더 1kg\n- 케첩 1개(3.3kg)\n감사합니다.", "k": "order"}, {"t": "이천계란농장 발주", "to": "이천계란농장", "x": "안녕하세요, 282브런치&샐러드입니다.\n이천계란농장 발주 부탁드립니다.\n납품: 12/23(수)\n- 계란(특란) 10판(30구)\n감사합니다.", "k": "order"}], "tools": [["main", "task"], ["shift_scheduler", "handle_urgent_absence"], ["main", "task"], ["store_twin", "assess_absence_impact"], ["store_twin", "request_on_call_staff"], ["store_twin", "apply_absence_order_cut"], ["store_twin", "submit_order_draft"], ["store_twin", "submit_order_draft"]], "event": {"staff_id": "E01", "date": "2026-12-19", "reason": "독감", "reported_at": "2026-12-18T15:10:00+09:00"}, "src": "긴급 결근", "ev": "주방 강민준: 내일 12/19(토) 독감으로 못 나옵니다"}, {"id": "S8", "title": "일주일 뒤 같은 일 (강민준 12/26 토 결근) → 기억한 말대로 일용직은 묻지도 않고 발주 줄이기만", "say": "일주일 뒤 같은 상황. 비서는 지난주 '일용직은 부르지 마'를 기억해, 이번엔 일용직 이야기를 꺼내지 않고 발주 줄이기만 올립니다. 같은 일을 두 번 거절할 필요가 없습니다.", "at": "2026-12-25T15:10:00+09:00", "outcome": "acted", "expect": "acted", "sec": 39.3, "head": "[내일 발주 감축] 12/26 주방 2칸 공백 · 일용직 미호출 · 식빵 8→7 · 햄 5→4 · 초안만 작성", "concl": "내일(12/26 토) 주방 대타를 못 구했습니다. 지침대로 일용직은 부르지 않고, 발주를 줄이고 메뉴를 줄여서 버티는 안으로 준비했습니다. 발주서는 초안 상태이고 거래처에는 아직 전송하지 않았습니다.", "aps": [{"n": "apply_absence_order_cut", "ok": true, "msg": ""}], "dl": [{"t": "미금베이커리 발주", "to": "미금베이커리", "x": "안녕하세요, 282브런치&샐러드입니다.\n미금베이커리 발주 부탁드립니다.\n납품: 12/26(토)\n- 우유식빵(샌드위치용) 7봉(20매)\n감사합니다.", "k": "order"}, {"t": "분당종합식자재 발주", "to": "분당종합식자재", "x": "안녕하세요, 282브런치&샐러드입니다.\n분당종합식자재 발주 부탁드립니다.\n납품: 12/26(토)\n- 쌀(국내산 백미) 1포대(10kg)\n- 햄(다이스·슬라이스) 4팩(1kg)\n- 소시지(비엔나 슬라이스) 3팩(1kg)\n- 베이컨 1팩(1kg)\n- 냉동새우(흰다리 31/40) 5팩(1kg)\n- 푸실리 파스타 1봉(3kg)\n- 발사믹 식초 1병(1L)\n- 딸기잼 1병(1kg)\n- 마요네즈 1개(3.2kg)\n- 김가루 1kg\n- 고춧가루(국내산) 1kg\n- 설탕 1개(3kg)\n- 엑스트라버진 올리브오일 1L\n- 건파슬리 1개(100g)\n- 오이피클 1통(3kg)\n감사합니다.", "k": "order"}], "tools": [["main", "task"], ["shift_scheduler", "handle_urgent_absence"], ["main", "task"], ["store_twin", "assess_absence_impact"], ["store_twin", "apply_absence_order_cut"], ["store_twin", "submit_order_draft"], ["store_twin", "submit_order_draft"]], "event": {"staff_id": "E01", "date": "2026-12-26", "reason": "병원", "reported_at": "2026-12-25T15:10:00+09:00"}, "src": "긴급 결근", "ev": "주방 강민준: 내일 12/26(토) 병원 때문에 못 나옵니다"}];
+const NAME = {send_owner_alert:'사장님 알림 보내기',publish_schedule:'근무표 단톡방 공지',submit_order_draft:'발주서 만들기',request_order_correction:'수정 발주서 보내기',request_on_call_staff:'일용직 호출 요청',apply_absence_order_cut:'결근 날 줄인 발주서'};
+const TOOL = {task:'담당 비서에게 넘김',get_calendar_events:'캘린더 확인',get_sales_context:'요일별 매출',list_notified_events:'이미 알린 일정',score_event_relevance:'영향 점수',save_calendar_event:'캘린더에 기록',load_current_schedule:'지금 근무표',estimate_staffing_needs:'필요 인원',load_staff_requests:'직원 요청',generate_shift_draft:'근무표 초안',load_staff_roster:'직원 명단',load_manager_constraints:'운영 방침',validate_schedule:'노동 기준 검사',recommend_order:'발주 추천',check_order_mistakes:'발주 실수 검사',handle_urgent_absence:'대타 찾기',assess_absence_impact:'놓칠 매출 계산'};
+const OUT = {acted:'처리함',no_action:'아무것도 안 함',duplicate:'중복 건너뜀',rejected:'거절 포함'};
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const WD = '일월화수목금토';
+const when = iso => { const m = iso.match(/(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/); const d = new Date(+m[1], m[2]-1, +m[3]); return `${+m[2]}/${+m[3]}(${WD[d.getDay()]}) ${m[4]}:${m[5]}`; };
+const $ = id => document.getElementById(id);
+const chat = $('chat');
+let cur = 0, timer = null, queue = [], waiting = null;
+
+$('list').innerHTML = S.map((s, i) => `<li><button type="button" data-i="${i}"><span class="d">${esc(when(s.at).split(' ')[0])}</span><span>${esc(s.title)}</span><span class="tag t-${esc(s.outcome)}">${esc(OUT[s.outcome] || s.outcome)}</span></button></li>`).join('');
+
+const add = html => { const d = document.createElement('div'); d.innerHTML = html; const el = d.firstElementChild; chat.appendChild(el); chat.scrollTop = chat.scrollHeight; return el; };
+const tools = s => { const seen = []; for (const [, n] of s.tools) { const t = TOOL[n]; if (t && !seen.includes(t)) seen.push(t); } return seen; };
+
+function steps(s) {
+  const q = [];
+  q.push(() => add(`<div class="day">${esc(when(s.at))}</div>`));
+  q.push(() => add(`<div class="msg in"><small>${esc(s.src)}</small>${esc(s.ev)}</div>`));
+  const ts = tools(s);
+  q.push(() => add(`<div class="msg ai"><div class="hd">${esc(s.head)}</div>${esc(s.concl)}${ts.length ? `<div class="chips">${ts.map(t => `<span class="chip">${esc(t)}</span>`).join('')}</div>` : ''}${s.sec ? `<div class="note">판단에 ${esc(s.sec)}초</div>` : ''}</div>`));
+  const groups = [];
+  s.aps.forEach(a => { const g = groups.find(x => x.n === a.n && x.ok === a.ok && a.n === 'submit_order_draft'); g ? g.c++ : groups.push({...a, c: 1}); });
+  if (s.id === 'S8') q.push(() => add(`<div class="mem">지난주 사장님 말을 기억함: 일용직은 묻지 않음</div>`));
+  groups.forEach(a => q.push(() => ask(a)));
+  if (s.id === 'S7') q.push(() => add(`<div class="mem">한마디 저장: 다음 판단부터 모든 담당이 따름</div>`));
+  s.dl.slice(0, 4).forEach(d => q.push(() => add(`<div class="msg out"><small>${esc(d.title)} → ${esc(d.to)}</small><pre>${esc(d.x)}</pre></div>`)));
+  if (s.dl.length > 4) q.push(() => add(`<div class="note" style="align-self:flex-end">외 ${s.dl.length - 4}건</div>`));
+  return q;
+}
+
+function ask(a) {
+  const el = add(`<div class="msg ask"><div class="q">${esc(NAME[a.n] || a.n)}${a.c > 1 ? ` ${a.c}건` : ''}, 진행할까요?</div><div class="btns"><button class="yes" type="button" data-v="1">승인</button><button type="button" data-v="0">거절</button></div></div>`);
+  return new Promise(done => {
+    const finish = (picked) => {
+      el.querySelectorAll('button').forEach(b => { b.disabled = true; if (picked !== null && +b.dataset.v === picked) b.classList.add('pick'); });
+      const real = a.ok ? 1 : 0;
+      let h = `<div class="stamp ${a.ok ? 'ok' : 'no'}">사장님 ${a.ok ? '승인' : '거절'}</div>`;
+      if (a.msg) h += `<div class="note">"${esc(a.msg)}"</div>`;
+      if (picked !== null && picked !== real) h += `<div class="note">실제 기록에서는 ${a.ok ? '승인' : '거절'}했습니다. 기록대로 진행합니다.</div>`;
+      el.insertAdjacentHTML('beforeend', h); chat.scrollTop = chat.scrollHeight;
+      waiting = null; setTimeout(done, 500);
+    };
+    el.querySelectorAll('button').forEach(b => b.addEventListener('click', () => finish(+b.dataset.v)));
+    waiting = () => finish(null);
+  });
+}
+
+async function play(i) {
+  const token = {}; play.t = token;
+  cur = Math.max(0, Math.min(S.length - 1, i));
+  const s = S[cur];
+  chat.innerHTML = '';
+  $('st').textContent = s.title;
+  $('say').textContent = s.say;
+  $('clock').textContent = when(s.at);
+  document.querySelectorAll('#list button').forEach(b => b.setAttribute('aria-current', +b.dataset.i === cur));
+  const fast = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  for (const f of steps(s)) {
+    if (play.t !== token) return;
+    const r = f();
+    if (r instanceof Promise) { if (timer) setTimeout(() => waiting && waiting(), 1400); await r; }
+    else await new Promise(ok => setTimeout(ok, fast ? 0 : 650));
+  }
+  if (timer && play.t === token) timer = setTimeout(() => { if (cur < S.length - 1) play(cur + 1); else stopAuto(); }, 2600);
+}
+function stopAuto() { clearTimeout(timer); timer = null; $('auto').textContent = '자동 재생'; }
+$('next').addEventListener('click', () => play(cur + 1));
+$('prev').addEventListener('click', () => play(cur - 1));
+$('auto').addEventListener('click', () => { if (timer) return stopAuto(); timer = 1; $('auto').textContent = '멈춤'; play(cur); });
+$('list').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { stopAuto(); play(+b.dataset.i); } });
+addEventListener('keydown', e => { if (e.key === 'ArrowRight') play(cur + 1); if (e.key === 'ArrowLeft') play(cur - 1); });
+const W=[['마감 후 발주 계산',150,10.2],['결근 대타·손해 계산',130,3.2],['다음 주 근무표',60,0.8],['동네 소식',20,0.8],['직원 요청',15,0.7],['발주 입력 확인',0,5.7]];
+const mx=180;
+$('wbars').innerHTML=W.map(([n,a,b])=>`<div class="bar2"><div class="l"><span>${n}</span><span>손으로 ${a ? a+'분' : '안 함'} → 비서와 ${b}분</span></div><div class="trk"><i style="width:${a/mx*100}%"></i></div><div class="trk me"><i style="width:${Math.max(b/mx*100,1)}%"></i></div></div>`).join('')+`<div class="bar2"><div class="l"><b>합계</b><b>375분 → 약 22분 (추정 약 5.9시간 절약)</b></div></div>`;
+const h = location.hash.match(/^#scene-(\d+)$/);
+play(h ? +h[1] - 1 : 0);
+}
+</script>
+</body>
+</html>
