@@ -666,3 +666,30 @@ def test_failed_check_rollback_keeps_ledger_write_from_another_run(monkeypatch):
     other.join(timeout=5)
     assert out["status"] == "error"
     assert "DRAFT-OTHER" in T._ledger_orders()
+
+
+def test_drafts_made_at_the_same_instant_get_different_order_ids(monkeypatch):
+    """모델이 발주서 도구를 동시에 불러 같은 시각이 찍혀도, 거래처마다 발주번호가 달라야 한다."""
+    from datetime import datetime as real_datetime
+
+    from restaurant_agent.features.sales_ordering import tools as T
+
+    class Frozen(real_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return real_datetime(2026, 12, 18, 9, 46, 48, 938859)
+
+    from restaurant_agent.features.sales_ordering import drafts
+
+    monkeypatch.setattr(drafts, "datetime", Frozen)
+    ids = [
+        T.submit_order_draft.invoke(
+            {
+                "supplier": s,
+                "delivery_date": "2026-12-19",
+                "items": [{"item": "우유", "qty": 1, "unit": "1L 팩"}],
+            }
+        )["order_id"]
+        for s in ("미금베이커리", "분당종합식자재", "성남청과")
+    ]
+    assert len(set(ids)) == 3
