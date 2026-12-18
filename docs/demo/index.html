@@ -5,8 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>사장님 비서 열흘 재생</title>
 <meta name="claude:search" content="1인 브런치 가게 사장님의 AI 비서가 열흘 동안 겪는 아홉 장면을 휴대폰 화면처럼 재생하는 데모 페이지. 장면을 고르면 들어온 일, 비서가 확인한 것, 승인 요청과 사장님 결정, 거래처에 나간 문자가 차례로 나타난다. 아래에는 1주일 실행에서 아낀 시간 막대와 잡아낸 발주 실수 금액이 있다. 녹화 재생형 시연이다.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;
 --bg:light-dark(#ffffff,#16130e);--ink:light-dark(#1d1a16,#f3eee4);--mute:light-dark(#6b6358,#b3aa9c);
@@ -232,9 +230,9 @@ $('prev').addEventListener('click', () => play(cur - 1));
 $('auto').addEventListener('click', () => { if (timer) return stopAuto(); timer = 1; $('auto').textContent = '멈춤'; play(cur); });
 $('list').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { stopAuto(); play(+b.dataset.i); } });
 addEventListener('keydown', e => { if (e.key === 'ArrowRight') play(cur + 1); if (e.key === 'ArrowLeft') play(cur - 1); });
-const W=[['마감 후 발주 계산',180,10.5],['결근 대타·손해 계산',130,3.2],['다음 주 근무표',60,0.8],['동네 소식',20,0.8],['직원 요청',15,0.7],['발주 입력 확인',0,5.7]];
+const W=[['마감 후 발주 계산',150,10.2],['결근 대타·손해 계산',130,3.2],['다음 주 근무표',60,0.8],['동네 소식',20,0.8],['직원 요청',15,0.7],['발주 입력 확인',0,5.7]];
 const mx=180;
-$('wbars').innerHTML=W.map(([n,a,b])=>`<div class="bar2"><div class="l"><span>${n}</span><span>손으로 ${a ? a+'분' : '안 함'} → 비서와 ${b}분</span></div><div class="trk"><i style="width:${a/mx*100}%"></i></div><div class="trk me"><i style="width:${Math.max(b/mx*100,1)}%"></i></div></div>`).join('')+`<div class="bar2"><div class="l"><b>합계</b><b>405분 → 약 22분 (추정 약 6.4시간 절약)</b></div></div>`;
+$('wbars').innerHTML=W.map(([n,a,b])=>`<div class="bar2"><div class="l"><span>${n}</span><span>손으로 ${a ? a+'분' : '안 함'} → 비서와 ${b}분</span></div><div class="trk"><i style="width:${a/mx*100}%"></i></div><div class="trk me"><i style="width:${Math.max(b/mx*100,1)}%"></i></div></div>`).join('')+`<div class="bar2"><div class="l"><b>합계</b><b>375분 → 약 22분 (추정 약 5.9시간 절약)</b></div></div>`;
 const h = location.hash.match(/^#scene-(\d+)$/);
 play(h ? +h[1] - 1 : 0);
 }

@@ -4,8 +4,7 @@
 | --- | --- |
 | [설명서_v3.md](설명서_v3.md) | 제출 설명서 최종본. 3분 영상 v3 대본·자막, 한계와 제출 전 확인할 것 포함 |
 | [심사위원_예상질문.md](심사위원_예상질문.md) | 평가 항목별 예상 질문 20개와 30초 답변 |
-| [기능1_실패2건_원인메모.md](기능1_실패2건_원인메모.md) | 정답지 재채점 실패 2건(so282-C3, xo-09) 원인 분석. 기능 1 코드는 바꾸지 않음 |
 
-- 데모 페이지는 저장소 `docs/demo/index.html` 을 브라우저로 열면 됩니다(설치·키 필요 없음). 문서 안의 claude.ai 링크는 팀장 공유 설정 뒤에 열립니다.
+- 데모 페이지는 저장소 `docs/demo/index.html` 을 브라우저로 열면 됩니다(설치·키 필요 없음).
 - 키 없이 숫자 다시 확인: `uv run python scripts/verify_submission.py`. 1주일을 실제 모델로 다시 돌리기: `./scripts/run_week.sh`.
 - 숫자의 근거: `runs/submitted/week/`(1주일 연속 실행), `runs/submitted/benchmark/rerun_1217_night/`(재채점 37건 중 35건).

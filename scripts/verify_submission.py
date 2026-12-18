@@ -73,15 +73,21 @@ def check_scores() -> list[tuple[str, bool, str]]:
             continue
         got = score(rel)
         rows.append(
-            (f"채점 {rel}", got == (graded, passed), f"{got[0]}건 중 {got[1]}건 통과 (설명서 {graded}건 중 {passed}건)")
+            (
+                f"채점 {rel}",
+                got == (graded, passed),
+                f"{got[0]}건 중 {got[1]}건 통과 (설명서 {graded}건 중 {passed}건)",
+            )
         )
     return rows
 
 
 def check_secrets() -> tuple[bool, str]:
-    files = subprocess.run(
-        ["git", "ls-files", "-z"], capture_output=True, check=True, cwd=ROOT
-    ).stdout.decode().split("\0")
+    files = (
+        subprocess.run(["git", "ls-files", "-z"], capture_output=True, check=True, cwd=ROOT)
+        .stdout.decode()
+        .split("\0")
+    )
     hits = []
     for name in filter(None, files):
         path = ROOT / name
@@ -90,7 +96,9 @@ def check_secrets() -> tuple[bool, str]:
         text = path.read_text(encoding="utf-8", errors="ignore")
         if any(p.search(text) for p in SECRET_PATTERNS):
             hits.append(name)
-    return not hits, f"{len(files) - 1}개 파일 확인" + (f" / 의심: {', '.join(hits)}" if hits else "")
+    return not hits, f"{len(files) - 1}개 파일 확인" + (
+        f" / 의심: {', '.join(hits)}" if hits else ""
+    )
 
 
 def run_tests() -> tuple[bool, str]:
@@ -123,7 +131,10 @@ def main() -> int:
     for name, ok, detail in rows:
         print(f"| {name} | {'통과' if ok else '실패'} | {detail} |")
     failed = [name for name, ok, _ in rows if not ok]
-    print(f"\n{len(rows) - len(failed)}/{len(rows)} 통과" + (f" — 실패: {', '.join(failed)}" if failed else ""))
+    print(
+        f"\n{len(rows) - len(failed)}/{len(rows)} 통과"
+        + (f" — 실패: {', '.join(failed)}" if failed else "")
+    )
     return 1 if failed else 0
 
 

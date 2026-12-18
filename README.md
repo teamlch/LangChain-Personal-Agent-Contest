@@ -20,7 +20,7 @@ LangChain **Deep Agents** 로 만든, 동네 식당 사장님 한 분을 위한 
 | 팀 정답지 재채점 | 37건 중 35건 통과 (잡아야 할 실수 14/15) | [`runs/submitted/benchmark/rerun_1217_night`](runs/submitted/benchmark/rerun_1217_night) |
 | 사장님 1주일 연속 실행 | 이벤트 32건 → 승인 26번, 결과물 26개. 채점 21건 중 20건 통과 | [`runs/submitted/week`](runs/submitted/week/README.md) |
 | 잡아낸 발주 실수 (1주일) | 약 177만 원 (계란 160판 오입력 등) | 같은 곳 |
-| 사장님 손이 간 시간 (추정) | 손으로 약 405분 → 승인만 약 22분 | 같은 곳 |
+| 사장님 손이 간 시간 (추정) | 손으로 약 375분 → 승인만 약 22분 | 같은 곳 |
 
 ## 기능
 
