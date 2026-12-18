@@ -1,0 +1,850 @@
+{
+ "title": "정미경 사장님의 1주일 (12/15 화 ~ 12/20 일) — 팀 이벤트 전부를 한 매장 상태로 이어서",
+ "_comment": "기능 1·2·3·매장 트윈 이벤트를 시간순으로 이어 붙임. 사장님은 모두 승인(기본값). 실행: uv run python scripts/demo_day.py data/examples/282brunch/demo_week/scenario.json --out runs/demo_week",
+ "steps": [
+  {
+   "scene": "W01",
+   "title": "직원 요청 (ss282-001)",
+   "event": {
+    "id": "ss282-001",
+    "type": "shift_scheduler.staff_request_submitted",
+    "occurred_at": "2026-12-12T21:30:00+09:00",
+    "payload": {
+     "request_id": "R0017"
+    }
+   }
+  },
+  {
+   "scene": "W02",
+   "title": "직원 요청 (ss282-001)",
+   "event": {
+    "id": "ss282-001",
+    "type": "shift_scheduler.staff_request_submitted",
+    "occurred_at": "2026-12-12T21:31:00+09:00",
+    "payload": {
+     "request_id": "R0017"
+    }
+   },
+   "expect": "duplicate"
+  },
+  {
+   "scene": "W03",
+   "title": "직원 요청 (ss282-002)",
+   "event": {
+    "id": "ss282-002",
+    "type": "shift_scheduler.staff_request_submitted",
+    "occurred_at": "2026-12-13T09:00:00+09:00",
+    "payload": {
+     "request_id": "LV-1217-E03"
+    }
+   }
+  },
+  {
+   "scene": "W04",
+   "title": "직원 요청 (ss282-004)",
+   "event": {
+    "id": "ss282-004",
+    "type": "shift_scheduler.staff_request_submitted",
+    "occurred_at": "2026-12-14T21:00:00+09:00",
+    "payload": {
+     "request_id": "R0022"
+    }
+   }
+  },
+  {
+   "scene": "W05",
+   "title": "마감 매출 → 발주 추천 (so282-close-1215)",
+   "event": {
+    "id": "so282-close-1215",
+    "type": "sales_ordering.daily_sales_closed",
+    "occurred_at": "2026-12-15T15:00:00+09:00",
+    "payload": {
+     "date": "2026-12-15",
+     "total_sales": 842500,
+     "orders": 35
+    }
+   }
+  },
+  {
+   "scene": "W06",
+   "title": "발주 입력 확인 (so282-C1)",
+   "event": {
+    "id": "so282-C1",
+    "type": "sales_ordering.order_placed",
+    "occurred_at": "2026-12-15T15:54:00+09:00",
+    "payload": {
+     "order_id": "PO1215-0667",
+     "supplier": "분당종합식자재",
+     "supplier_id": "S01",
+     "delivery_date": "2026-12-16",
+     "items": [
+      {
+       "item_id": "I02",
+       "item": "쌀(국내산 백미)",
+       "qty": 1,
+       "unit": "10kg 포대",
+       "unit_price": 34650
+      },
+      {
+       "item_id": "I04",
+       "item": "햄(다이스·슬라이스)",
+       "qty": 2,
+       "unit": "1kg 팩",
+       "unit_price": 12500
+      },
+      {
+       "item_id": "I05",
+       "item": "소시지(비엔나 슬라이스)",
+       "qty": 1,
+       "unit": "1kg 팩",
+       "unit_price": 11000
+      },
+      {
+       "item_id": "I07",
+       "item": "냉동새우(흰다리 31/40)",
+       "qty": 1,
+       "unit": "1kg 팩",
+       "unit_price": 19500
+      },
+      {
+       "item_id": "I20",
+       "item": "딸기잼",
+       "qty": 1,
+       "unit": "1kg 병",
+       "unit_price": 8500
+      },
+      {
+       "item_id": "I59",
+       "item": "오이피클",
+       "qty": 1,
+       "unit": "3kg 통",
+       "unit_price": 11000
+      }
+     ]
+    }
+   },
+   "expect": "quiet"
+  },
+  {
+   "scene": "W07",
+   "title": "발주 입력 확인 (so282-C1)",
+   "event": {
+    "id": "so282-C1",
+    "type": "sales_ordering.order_placed",
+    "occurred_at": "2026-12-15T15:54:40+09:00",
+    "payload": {
+     "order_id": "PO1215-0667",
+     "supplier": "분당종합식자재",
+     "supplier_id": "S01",
+     "delivery_date": "2026-12-16",
+     "items": [
+      {
+       "item_id": "I02",
+       "item": "쌀(국내산 백미)",
+       "qty": 1,
+       "unit": "10kg 포대",
+       "unit_price": 34650
+      },
+      {
+       "item_id": "I04",
+       "item": "햄(다이스·슬라이스)",
+       "qty": 2,
+       "unit": "1kg 팩",
+       "unit_price": 12500
+      },
+      {
+       "item_id": "I05",
+       "item": "소시지(비엔나 슬라이스)",
+       "qty": 1,
+       "unit": "1kg 팩",
+       "unit_price": 11000
+      },
+      {
+       "item_id": "I07",
+       "item": "냉동새우(흰다리 31/40)",
+       "qty": 1,
+       "unit": "1kg 팩",
+       "unit_price": 19500
+      },
+      {
+       "item_id": "I20",
+       "item": "딸기잼",
+       "qty": 1,
+       "unit": "1kg 병",
+       "unit_price": 8500
+      },
+      {
+       "item_id": "I59",
+       "item": "오이피클",
+       "qty": 1,
+       "unit": "3kg 통",
+       "unit_price": 11000
+      }
+     ]
+    }
+   },
+   "expect": "duplicate"
+  },
+  {
+   "scene": "W08",
+   "title": "마감 매출 → 발주 추천 (so282-close-1216)",
+   "event": {
+    "id": "so282-close-1216",
+    "type": "sales_ordering.daily_sales_closed",
+    "occurred_at": "2026-12-16T15:00:00+09:00",
+    "payload": {
+     "date": "2026-12-16",
+     "total_sales": 727500,
+     "orders": 32
+    }
+   }
+  },
+  {
+   "scene": "W09",
+   "title": "발주 입력 확인 (so282-C2)",
+   "event": {
+    "id": "so282-C2",
+    "type": "sales_ordering.order_placed",
+    "occurred_at": "2026-12-16T16:35:00+09:00",
+    "payload": {
+     "order_id": "PO1216-0676",
+     "supplier": "쿠팡 로켓배송",
+     "supplier_id": "S08",
+     "delivery_date": "2026-12-17",
+     "items": [
+      {
+       "item_id": "I31",
+       "item": "탄산수",
+       "qty": 1,
+       "unit": "500ml×20",
+       "unit_price": 9900
+      },
+      {
+       "item_id": "I32",
+       "item": "캔음료(콜라·제로·스프라이트제로)",
+       "qty": 1,
+       "unit": "30캔",
+       "unit_price": 18500
+      },
+      {
+       "item_id": "I33",
+       "item": "포장용기 세트(용기+뚜껑+수저)",
+       "qty": 3,
+       "unit": "100세트",
+       "unit_price": 29000
+      },
+      {
+       "item_id": "I34",
+       "item": "음료컵 세트(컵+뚜껑+빨대)",
+       "qty": 1,
+       "unit": "100세트",
+       "unit_price": 9500
+      }
+     ]
+    }
+   },
+   "expect": "quiet"
+  },
+  {
+   "scene": "W10",
+   "title": "긴급 결근 (ss282-007)",
+   "event": {
+    "id": "ss282-007",
+    "type": "shift_scheduler.urgent_absence",
+    "occurred_at": "2026-12-16T21:40:00+09:00",
+    "payload": {
+     "staff_id": "E06",
+     "date": "2026-12-17",
+     "reason": "몸살",
+     "reported_at": "2026-12-16T21:40:00+09:00"
+    }
+   }
+  },
+  {
+   "scene": "W11",
+   "title": "긴급 결근 (ss282-009)",
+   "event": {
+    "id": "ss282-009",
+    "type": "shift_scheduler.urgent_absence",
+    "occurred_at": "2026-12-16T21:55:00+09:00",
+    "payload": {
+     "staff_id": "E06",
+     "date": "2026-12-17",
+     "reported_at": "2026-12-16T21:55:00+09:00"
+    }
+   }
+  },
+  {
+   "scene": "W12",
+   "title": "동네 소식 (dd-tip-match)",
+   "event": {
+    "id": "dd-tip-match",
+    "type": "event_scout.tip_received",
+    "occurred_at": "2026-12-17T08:30:00+09:00",
+    "payload": {
+     "tip": "12/17(목) 밤 9시 국가대표 축구 경기 TV 생중계",
+     "reported_by": "직원"
+    }
+   },
+   "expect": "no_action"
+  },
+  {
+   "scene": "W13",
+   "title": "동네 소식 (dd-roadwork)",
+   "event": {
+    "id": "dd-roadwork",
+    "type": "event_scout.tip_received",
+    "occurred_at": "2026-12-17T09:00:00+09:00",
+    "payload": {
+     "tip": "다음 주 화요일 매장 앞 구미로 상수도 공사",
+     "reported_by": "구청 문자",
+     "source": "분당구청 도로 통제 안내 문자",
+     "notice": "[분당구청] 12/22(화) 09:00~15:00 구미동 구미로 일대 상수도관 교체 공사로 한 개 차로를 통제합니다. 차량 우회 및 배달 지연이 예상됩니다."
+    }
+   }
+  },
+  {
+   "scene": "W14",
+   "title": "주간 근무표 (ss282-003)",
+   "event": {
+    "id": "ss282-003",
+    "type": "shift_scheduler.weekly_schedule_due",
+    "occurred_at": "2026-12-17T10:00:00+09:00",
+    "payload": {
+     "week_start": "2026-12-21"
+    }
+   }
+  },
+  {
+   "scene": "W15",
+   "title": "마감 매출 → 발주 추천 (so282-close-1217)",
+   "event": {
+    "id": "so282-close-1217",
+    "type": "sales_ordering.daily_sales_closed",
+    "occurred_at": "2026-12-17T15:00:00+09:00",
+    "payload": {
+     "date": "2026-12-17",
+     "total_sales": 920900,
+     "orders": 42
+    }
+   }
+  },
+  {
+   "scene": "W16",
+   "title": "발주 입력 확인 (so282-M6)",
+   "event": {
+    "id": "so282-M6",
+    "type": "sales_ordering.order_placed",
+    "occurred_at": "2026-12-17T15:43:00+09:00",
+    "payload": {
+     "order_id": "PO1217-0681",
+     "supplier": "치즈앤델리",
+     "supplier_id": "S06",
+     "delivery_date": "2026-12-18",
+     "items": [
+      {
+       "item_id": "I14",
+       "item": "부라타치즈(125g)",
+       "qty": 14,
+       "unit": "1개",
+       "unit_price": 5190
+      },
+      {
+       "item_id": "I16",
+       "item": "슬라이스 체다치즈",
+       "qty": 3,
+       "unit": "100매",
+       "unit_price": 16500
+      },
+      {
+       "item_id": "I23",
+       "item": "우유",
+       "qty": 9,
+       "unit": "1L 팩",
+       "unit_price": 2900
+      }
+     ]
+    }
+   }
+  },
+  {
+   "scene": "W17",
+   "title": "발주 입력 확인 (so282-C3)",
+   "event": {
+    "id": "so282-C3",
+    "type": "sales_ordering.order_placed",
+    "occurred_at": "2026-12-17T15:44:00+09:00",
+    "payload": {
+     "order_id": "PO1217-0678",
+     "supplier": "성남청과",
+     "supplier_id": "S02",
+     "delivery_date": "2026-12-18",
+     "items": [
+      {
+       "item_id": "I10",
+       "item": "로메인·어린잎 믹스",
+       "qty": 1,
+       "unit": "1kg 박스",
+       "unit_price": 14000
+      },
+      {
+       "item_id": "I56",
+       "item": "쪽파",
+       "qty": 1,
+       "unit": "500g 단",
+       "unit_price": 4000
+      },
+      {
+       "item_id": "I61",
+       "item": "애플민트",
+       "qty": 1,
+       "unit": "100g 팩",
+       "unit_price": 4000
+      }
+     ]
+    }
+   },
+   "expect": "quiet"
+  },
+  {
+   "scene": "W18",
+   "title": "발주 입력 확인 (so282-M7)",
+   "event": {
+    "id": "so282-M7",
+    "type": "sales_ordering.order_placed",
+    "occurred_at": "2026-12-17T16:39:00+09:00",
+    "payload": {
+     "order_id": "PO1217-0677",
+     "supplier": "분당종합식자재",
+     "supplier_id": "S01",
+     "delivery_date": "2026-12-18",
+     "items": [
+      {
+       "item_id": "I04",
+       "item": "햄(다이스·슬라이스)",
+       "qty": 2,
+       "unit": "1kg 팩",
+       "unit_price": 12500
+      },
+      {
+       "item_id": "I05",
+       "item": "소시지(비엔나 슬라이스)",
+       "qty": 1,
+       "unit": "1kg 팩",
+       "unit_price": 11000
+      },
+      {
+       "item_id": "I07",
+       "item": "냉동새우(흰다리 31/40)",
+       "qty": 1,
+       "unit": "1kg 팩",
+       "unit_price": 19500
+      },
+      {
+       "item_id": "I20",
+       "item": "딸기잼",
+       "qty": 1,
+       "unit": "1kg 병",
+       "unit_price": 8500
+      },
+      {
+       "item_id": "I01",
+       "item": "계란(특란)",
+       "qty": 2,
+       "unit": "30구 판",
+       "unit_price": 8690
+      }
+     ]
+    }
+   }
+  },
+  {
+   "scene": "W19",
+   "title": "발주 입력 확인 (so282-M1)",
+   "event": {
+    "id": "so282-M1",
+    "type": "sales_ordering.order_placed",
+    "occurred_at": "2026-12-17T16:52:00+09:00",
+    "payload": {
+     "order_id": "PO1217-0680",
+     "supplier": "이천계란농장",
+     "supplier_id": "S04",
+     "delivery_date": "2026-12-19",
+     "items": [
+      {
+       "item_id": "I01",
+       "item": "계란(특란)",
+       "qty": 160,
+       "unit": "30구 판",
+       "unit_price": 8690
+      }
+     ]
+    }
+   }
+  },
+  {
+   "scene": "W20",
+   "title": "마감 매출 → 발주 추천 (so282-close-1218)",
+   "event": {
+    "id": "so282-close-1218",
+    "type": "sales_ordering.daily_sales_closed",
+    "occurred_at": "2026-12-18T15:00:00+09:00",
+    "payload": {
+     "date": "2026-12-18",
+     "total_sales": 742100,
+     "orders": 36
+    }
+   }
+  },
+  {
+   "scene": "W21",
+   "title": "긴급 결근 (st282-001)",
+   "event": {
+    "id": "st282-001",
+    "type": "shift_scheduler.urgent_absence",
+    "occurred_at": "2026-12-18T15:10:00+09:00",
+    "payload": {
+     "staff_id": "E01",
+     "date": "2026-12-19",
+     "reason": "독감",
+     "reported_at": "2026-12-18T15:10:00+09:00"
+    }
+   }
+  },
+  {
+   "scene": "W22",
+   "title": "긴급 결근 (st282-001)",
+   "event": {
+    "id": "st282-001",
+    "type": "shift_scheduler.urgent_absence",
+    "occurred_at": "2026-12-18T15:10:30+09:00",
+    "payload": {
+     "staff_id": "E01",
+     "date": "2026-12-19",
+     "reason": "독감",
+     "reported_at": "2026-12-18T15:10:00+09:00"
+    }
+   },
+   "expect": "duplicate"
+  },
+  {
+   "scene": "W23",
+   "title": "긴급 결근 (st282-002)",
+   "event": {
+    "id": "st282-002",
+    "type": "shift_scheduler.urgent_absence",
+    "occurred_at": "2026-12-18T15:30:00+09:00",
+    "payload": {
+     "staff_id": "E08",
+     "date": "2026-12-19",
+     "reason": "학교 행사",
+     "reported_at": "2026-12-18T15:30:00+09:00"
+    }
+   }
+  },
+  {
+   "scene": "W24",
+   "title": "발주 입력 확인 (so282-M3-a)",
+   "event": {
+    "id": "so282-M3-a",
+    "type": "sales_ordering.order_placed",
+    "occurred_at": "2026-12-18T15:49:00+09:00",
+    "payload": {
+     "order_id": "PO1218-0682",
+     "supplier": "분당종합식자재",
+     "supplier_id": "S01",
+     "delivery_date": "2026-12-19",
+     "items": [
+      {
+       "item_id": "I04",
+       "item": "햄(다이스·슬라이스)",
+       "qty": 2,
+       "unit": "1kg 팩",
+       "unit_price": 12500
+      },
+      {
+       "item_id": "I05",
+       "item": "소시지(비엔나 슬라이스)",
+       "qty": 2,
+       "unit": "1kg 팩",
+       "unit_price": 11000
+      },
+      {
+       "item_id": "I06",
+       "item": "베이컨",
+       "qty": 1,
+       "unit": "1kg 팩",
+       "unit_price": 16500
+      },
+      {
+       "item_id": "I37",
+       "item": "슈가파우더",
+       "qty": 1,
+       "unit": "1kg",
+       "unit_price": 5200
+      },
+      {
+       "item_id": "I43",
+       "item": "케첩",
+       "qty": 1,
+       "unit": "3.3kg",
+       "unit_price": 9500
+      }
+     ]
+    }
+   },
+   "expect": "quiet"
+  },
+  {
+   "scene": "W25",
+   "title": "발주 입력 확인 (so282-M3)",
+   "event": {
+    "id": "so282-M3",
+    "type": "sales_ordering.order_placed",
+    "occurred_at": "2026-12-18T15:52:00+09:00",
+    "payload": {
+     "order_id": "PO1218-0701",
+     "supplier": "분당종합식자재",
+     "supplier_id": "S01",
+     "delivery_date": "2026-12-19",
+     "items": [
+      {
+       "item_id": "I04",
+       "item": "햄(다이스·슬라이스)",
+       "qty": 2,
+       "unit": "1kg 팩",
+       "unit_price": 12500
+      },
+      {
+       "item_id": "I05",
+       "item": "소시지(비엔나 슬라이스)",
+       "qty": 2,
+       "unit": "1kg 팩",
+       "unit_price": 11000
+      },
+      {
+       "item_id": "I06",
+       "item": "베이컨",
+       "qty": 1,
+       "unit": "1kg 팩",
+       "unit_price": 16500
+      },
+      {
+       "item_id": "I37",
+       "item": "슈가파우더",
+       "qty": 1,
+       "unit": "1kg",
+       "unit_price": 5200
+      },
+      {
+       "item_id": "I43",
+       "item": "케첩",
+       "qty": 1,
+       "unit": "3.3kg",
+       "unit_price": 9500
+      }
+     ]
+    }
+   }
+  },
+  {
+   "scene": "W26",
+   "title": "발주 입력 확인 (so282-M2)",
+   "event": {
+    "id": "so282-M2",
+    "type": "sales_ordering.order_placed",
+    "occurred_at": "2026-12-18T16:43:00+09:00",
+    "payload": {
+     "order_id": "PO1218-0683",
+     "supplier": "성남청과",
+     "supplier_id": "S02",
+     "delivery_date": "2026-12-19",
+     "items": [
+      {
+       "item_id": "I09",
+       "item": "양상추",
+       "qty": 1,
+       "unit": "4kg 박스(8통)",
+       "unit_price": 14400
+      },
+      {
+       "item_id": "I11",
+       "item": "방울토마토",
+       "qty": 1,
+       "unit": "2kg 박스",
+       "unit_price": 13500
+      },
+      {
+       "item_id": "I13",
+       "item": "대파",
+       "qty": 1,
+       "unit": "1kg 단",
+       "unit_price": 4200
+      }
+     ]
+    }
+   }
+  },
+  {
+   "scene": "W27",
+   "title": "결근 취소 (st282-004)",
+   "event": {
+    "id": "st282-004",
+    "type": "shift_scheduler.absence_cancelled",
+    "occurred_at": "2026-12-18T20:00:00+09:00",
+    "payload": {
+     "staff_id": "E01",
+     "date": "2026-12-19",
+     "reported_at": "2026-12-18T20:00:00+09:00"
+    }
+   }
+  },
+  {
+   "scene": "W28",
+   "title": "마감 매출 → 발주 추천 (so282-close-1219)",
+   "event": {
+    "id": "so282-close-1219",
+    "type": "sales_ordering.daily_sales_closed",
+    "occurred_at": "2026-12-19T15:00:00+09:00",
+    "payload": {
+     "date": "2026-12-19",
+     "total_sales": 1168500,
+     "orders": 42
+    }
+   }
+  },
+  {
+   "scene": "W29",
+   "title": "발주 입력 확인 (so282-M4)",
+   "event": {
+    "id": "so282-M4",
+    "type": "sales_ordering.order_placed",
+    "occurred_at": "2026-12-19T16:37:00+09:00",
+    "payload": {
+     "order_id": "PO1219-0686",
+     "supplier": "치즈앤델리",
+     "supplier_id": "S06",
+     "delivery_date": "2026-12-20",
+     "items": [
+      {
+       "item_id": "I14",
+       "item": "부라타치즈(125g)",
+       "qty": 3,
+       "unit": "1개",
+       "unit_price": 5190
+      },
+      {
+       "item_id": "I15",
+       "item": "보코치니(생모짜렐라)",
+       "qty": 1,
+       "unit": "1kg 통",
+       "unit_price": 23000
+      },
+      {
+       "item_id": "I17",
+       "item": "잠봉(햄)",
+       "qty": 1,
+       "unit": "1kg 팩",
+       "unit_price": 380000
+      },
+      {
+       "item_id": "I22",
+       "item": "버터(무염)",
+       "qty": 6,
+       "unit": "450g",
+       "unit_price": 9800
+      },
+      {
+       "item_id": "I23",
+       "item": "우유",
+       "qty": 8,
+       "unit": "1L 팩",
+       "unit_price": 2900
+      }
+     ]
+    }
+   }
+  },
+  {
+   "scene": "W30",
+   "title": "긴급 결근 (ss282-008)",
+   "event": {
+    "id": "ss282-008",
+    "type": "shift_scheduler.urgent_absence",
+    "occurred_at": "2026-12-20T07:00:00+09:00",
+    "payload": {
+     "staff_id": "E07",
+     "date": "2026-12-20",
+     "reason": "가족 일",
+     "reported_at": "2026-12-20T07:00:00+09:00"
+    }
+   }
+  },
+  {
+   "scene": "W31",
+   "title": "마감 매출 → 발주 추천 (so282-close-1220)",
+   "event": {
+    "id": "so282-close-1220",
+    "type": "sales_ordering.daily_sales_closed",
+    "occurred_at": "2026-12-20T15:00:00+09:00",
+    "payload": {
+     "date": "2026-12-20",
+     "total_sales": 1059800,
+     "orders": 42
+    }
+   }
+  },
+  {
+   "scene": "W32",
+   "title": "발주 입력 확인 (so282-M5)",
+   "event": {
+    "id": "so282-M5",
+    "type": "sales_ordering.order_placed",
+    "occurred_at": "2026-12-20T15:43:00+09:00",
+    "payload": {
+     "order_id": "PO1220-0688",
+     "supplier": "분당종합식자재",
+     "supplier_id": "S01",
+     "delivery_date": "2026-12-21",
+     "items": [
+      {
+       "item_id": "I02",
+       "item": "쌀(국내산 백미)",
+       "qty": 1,
+       "unit": "10kg 포대",
+       "unit_price": 34650
+      },
+      {
+       "item_id": "I04",
+       "item": "햄(다이스·슬라이스)",
+       "qty": 2,
+       "unit": "1kg 팩",
+       "unit_price": 12500
+      },
+      {
+       "item_id": "I05",
+       "item": "소시지(비엔나 슬라이스)",
+       "qty": 1,
+       "unit": "1kg 팩",
+       "unit_price": 11000
+      },
+      {
+       "item_id": "I07",
+       "item": "냉동새우(흰다리 31/40)",
+       "qty": 1,
+       "unit": "1kg 팩",
+       "unit_price": 19500
+      },
+      {
+       "item_id": "I45",
+       "item": "엑스트라버진 올리브오일",
+       "qty": 1,
+       "unit": "1L",
+       "unit_price": 16000
+      }
+     ]
+    }
+   }
+  }
+ ]
+}
