@@ -415,6 +415,24 @@ def _shift_draft(draft_id: str) -> dict[str, Any] | None:
     return load_draft(draft_id)
 
 
+@app.get("/api/schedule")
+def get_schedule(week: str | None = None, draft: str | None = None) -> dict[str, Any]:
+    """근무표 화면: 직원 × 요일 표, 인원 부족, 긴급 결근, 대기 요청 (기능 3 파일, 읽기만)."""
+    try:
+        from restaurant_agent.features.shift_scheduler import view
+    except ImportError as exc:
+        raise HTTPException(404, "근무표 기능이 없음") from exc
+    week = week or view.default_week()
+    if not week:
+        return {"week_start": None, "source": "none", "weeks": []}
+    try:
+        return view.week_view(week, draft)
+    except KeyError as exc:
+        raise HTTPException(404, f"없는 초안: {draft}") from exc
+    except ValueError as exc:
+        raise HTTPException(422, f"주 시작일 형식이 아님: {week}") from exc
+
+
 @app.get("/api/live-runs/{run_id}")
 def get_live_run(run_id: str) -> dict[str, Any]:
     return _live(run_id).to_dict()

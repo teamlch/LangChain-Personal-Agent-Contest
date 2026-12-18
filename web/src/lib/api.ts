@@ -46,6 +46,43 @@ export type CalendarEvent = {
   notified_at: string | null;
 };
 
+export type ScheduleWeek = { week_start: string; published: boolean; drafts: number };
+
+export type ScheduleView = {
+  week_start: string | null;
+  /** published: 공지된(또는 기존) 근무표, draft: 공지 전 초안, none: 없음 */
+  source: "published" | "draft" | "none";
+  draft_id?: string | null;
+  published_at?: string | null;
+  days?: { date: string; weekday: string; open: boolean }[];
+  shifts?: { id: string; label: string }[];
+  staff?: {
+    staff_id: string;
+    name: string;
+    role: string;
+    senior: boolean;
+    day_worker: boolean;
+    hours: number;
+    max_hours: number | null;
+    /** 날짜 → ["07:00-13:00", ...] */
+    cells: Record<string, string[]>;
+    cross_role_dates: string[];
+  }[];
+  shortages?: { date: string; weekday: string; shift: string; role: string; need: number; have: number }[];
+  urgent_absences?: { date: string; staff_id: string; name: string; status: string; gaps: number }[];
+  pending_requests?: { request_id: string; name: string; type: string; date: string; reason: string }[];
+  drafts?: {
+    draft_id: string;
+    kind: string;
+    created_at: string | null;
+    published: boolean;
+    reflected_requests: number;
+    unmet_requests: number;
+    call_suggestions: number;
+  }[];
+  weeks: ScheduleWeek[];
+};
+
 export type DayAdjustment = { date: string; total: number; delivery: number; dine_in: number };
 
 export type ActionRequest = { name: string; args: Record<string, unknown>; description?: string };
