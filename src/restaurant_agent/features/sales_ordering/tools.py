@@ -3087,6 +3087,23 @@ def _entered_price(it: dict[str, Any], info: ItemInfo | None) -> float:
     return base
 
 
+_STAMP_LOCK = threading.Lock()
+_last_stamp: datetime | None = None
+
+
+def _draft_stamp() -> str:
+    """발주서 파일·번호용 시각. 같은 순간에 여러 발주서를 만들어도(모델이 도구를 동시에 부름) 번호가 겹치지 않게
+    앞 번호보다 늘 1마이크로초 이상 뒤로 잡는다. 번호가 겹치면 한 거래처 발주서를 대체할 때 다른 거래처 것까지
+    같은 번호로 처리된다."""
+    global _last_stamp
+    with _STAMP_LOCK:
+        now = datetime.now()
+        if _last_stamp is not None and now <= _last_stamp:
+            now = _last_stamp + timedelta(microseconds=1)
+        _last_stamp = now
+    return now.strftime("%Y%m%d-%H%M%S-%f")
+
+
 def _write_order_file(
     title: str,
     supplier: str,
@@ -3122,7 +3139,7 @@ def _write_order_file(
 
     out_dir = drafts_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    stamp = _draft_stamp()
     safe_supplier = re.sub(r"[^\w가-힣-]", "_", supplier)
     path = out_dir / f"{stamp}_{safe_supplier}.md"
     path.write_text(
