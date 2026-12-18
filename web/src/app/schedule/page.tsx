@@ -37,7 +37,8 @@ export default function SchedulePage() {
   const weeks = data?.weeks ?? [];
   const days = data?.days ?? [];
   const staff = data?.staff ?? [];
-  const drafts = (data?.drafts ?? []).filter((d) => !d.published);
+  const drafts = (data?.drafts ?? []).filter((d) => !d.published && !d.superseded);
+  const shown = data?.source === "draft" ? data.draft_id : null;
 
   return (
     <>
@@ -84,16 +85,27 @@ export default function SchedulePage() {
               ) : (
                 <Badge>공지됨{data.published_at ? ` · ${data.published_at.slice(5, 16).replace("T", " ")}` : ""}</Badge>
               )}
-              {drafts.map((d) => (
+              {shown && data.has_published && (
                 <button
-                  key={d.draft_id}
                   type="button"
-                  onClick={() => setDraft(draft === d.draft_id ? null : d.draft_id)}
+                  onClick={() => setDraft(null)}
                   className="rounded-md border px-2 py-0.5 text-xs hover:bg-muted"
                 >
-                  {draft === d.draft_id ? "공지된 근무표 보기" : `${d.kind} ${d.draft_id} 보기`}
+                  공지된 근무표 보기
                 </button>
-              ))}
+              )}
+              {drafts
+                .filter((d) => d.draft_id !== shown)
+                .map((d) => (
+                  <button
+                    key={d.draft_id}
+                    type="button"
+                    onClick={() => setDraft(d.draft_id)}
+                    className="rounded-md border px-2 py-0.5 text-xs hover:bg-muted"
+                  >
+                    {d.kind} {d.draft_id} 보기
+                  </button>
+                ))}
             </div>
 
             <Card>

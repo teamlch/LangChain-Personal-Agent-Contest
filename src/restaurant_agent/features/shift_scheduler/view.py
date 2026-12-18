@@ -7,9 +7,11 @@
 
 from __future__ import annotations
 
+import os
 from datetime import date, timedelta
 from typing import Any
 
+from restaurant_agent.core.calendar import now_kst
 from restaurant_agent.features.shift_scheduler import data as D
 from restaurant_agent.features.shift_scheduler import engine as E
 
@@ -18,6 +20,12 @@ REQUEST_LABEL = {
     "swap": "근무 교환",
     "availability_change": "가능 시간 변경",
 }
+
+
+def _today() -> date:
+    """'오늘' (AGENT_TODAY 로 고정 가능, 기본은 한국 시간)."""
+    fixed = os.getenv("AGENT_TODAY", "").strip()
+    return date.fromisoformat(fixed) if fixed else now_kst().date()
 
 
 def _week_start(d: date) -> str:
@@ -47,10 +55,12 @@ def default_week(today: date | None = None) -> str | None:
     weeks = [w["week_start"] for w in list_weeks()]
     if not weeks:
         return None
-    this_week = _week_start(today or date.today())
+    this_week = _week_start(today or _today())
     if this_week in weeks:
         return this_week
-    return min(weeks, key=lambda w: abs((date.fromisoformat(w) - date.fromisoformat(this_week)).days))
+    return min(
+        weeks, key=lambda w: abs((date.fromisoformat(w) - date.fromisoformat(this_week)).days)
+    )
 
 
 def _drafts_for(week_start: str, published: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -65,6 +75,8 @@ def _drafts_for(week_start: str, published: dict[str, Any] | None) -> list[dict[
                 "kind": "긴급 결근" if d.get("kind") == "urgent_absence" else "주간 초안",
                 "created_at": d.get("created_at"),
                 "published": d["draft_id"] == used,
+                # 번호는 주마다 차례로 붙는다. 공지된 초안보다 앞 번호면 이미 대체된 지난 초안
+                "superseded": bool(used) and d["draft_id"] < used,
                 "reflected_requests": len(d.get("reflected_requests", [])),
                 "unmet_requests": len(d.get("unmet_requests", [])),
                 "call_suggestions": len(d.get("call_suggestions", [])),
@@ -74,9 +86,15 @@ def _drafts_for(week_start: str, published: dict[str, Any] | None) -> list[dict[
 
 
 def week_view(week_start: str, draft_id: str | None = None) -> dict[str, Any]:
-    """week_start 주 근무표를 화면용으로. draft_id 를 주면 그 초안을 보여 준다."""
+    """week_start 주 근무표를 화면용으로. draft_id 를 주면 그 초안을 보여 준다.
+
+    공지된 근무표가 없고 초안만 있는 주는 가장 최근 초안을 보여 준다 (승인 전에 봐야 하므로).
+    """
     ctx = E.Context(week_start)
     published = D.load_schedule(week_start)
+    drafts = _drafts_for(week_start, published)
+    if not draft_id and not published and drafts:
+        draft_id = drafts[0]["draft_id"]
     schedule: dict[str, Any] | None
     if draft_id:
         schedule = D.load_draft(draft_id)
@@ -96,15 +114,17 @@ def week_view(week_start: str, draft_id: str | None = None) -> dict[str, Any]:
     hours = E.weekly_hours(ctx, assignments)
     role_order = {"주방": 0, "홀": 1}
     staff_rows = []
-    for sid, st in sorted(
-        ctx.staff.items(), key=lambda kv: (role_order.get(kv[1].role, 9), kv[0])
-    ):
+    for sid, st in sorted(ctx.staff.items(), key=lambda kv: (role_order.get(kv[1].role, 9), kv[0])):
         cells: dict[str, list[str]] = {}
         for d in days:
             pieces = blocks.get((sid, d["date"]), [])
             if pieces:
-                cells[d["date"]] = [f"{D.to_hhmm(p['start'])}-{D.to_hhmm(p['end'])}" for p in pieces]
-        cross = sorted({a["date"] for a in assignments if a["staff_id"] == sid and a.get("cross_role")})
+                cells[d["date"]] = [
+                    f"{D.to_hhmm(p['start'])}-{D.to_hhmm(p['end'])}" for p in pieces
+                ]
+        cross = sorted(
+            {a["date"] for a in assignments if a["staff_id"] == sid and a.get("cross_role")}
+        )
         staff_rows.append(
             {
                 "staff_id": sid,
@@ -125,7 +145,9 @@ def week_view(week_start: str, draft_id: str | None = None) -> dict[str, Any]:
             have = sum(
                 1
                 for a in assignments
-                if a["date"] == n["date"] and a["shift_id"] == n["shift_id"] and a["role"] == n["role"]
+                if a["date"] == n["date"]
+                and a["shift_id"] == n["shift_id"]
+                and a["role"] == n["role"]
             )
             if have < n["need"]:
                 shortages.append(
@@ -184,6 +206,7 @@ def week_view(week_start: str, draft_id: str | None = None) -> dict[str, Any]:
         "shortages": shortages,
         "urgent_absences": sorted(urgent, key=lambda u: u["date"]),
         "pending_requests": pending,
-        "drafts": _drafts_for(week_start, published),
+        "has_published": published is not None,
+        "drafts": drafts,
         "weeks": list_weeks(),
     }

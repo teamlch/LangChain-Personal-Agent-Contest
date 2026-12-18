@@ -53,6 +53,7 @@ export type ScheduleView = {
   /** published: 공지된(또는 기존) 근무표, draft: 공지 전 초안, none: 없음 */
   source: "published" | "draft" | "none";
   draft_id?: string | null;
+  has_published?: boolean;
   published_at?: string | null;
   days?: { date: string; weekday: string; open: boolean }[];
   shifts?: { id: string; label: string }[];
@@ -76,6 +77,8 @@ export type ScheduleView = {
     kind: string;
     created_at: string | null;
     published: boolean;
+    /** 이미 공지된 근무표로 대체된 지난 초안 */
+    superseded: boolean;
     reflected_requests: number;
     unmet_requests: number;
     call_suggestions: number;

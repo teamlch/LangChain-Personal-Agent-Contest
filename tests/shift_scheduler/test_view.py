@@ -51,6 +51,35 @@ def test_draft_and_urgent_absence_show_up(brunch):
     ]
 
 
+def test_week_with_only_draft_shows_latest_draft():
+    """공지 전이면 초안을 바로 보여 준다 (승인하기 전에 봐야 하므로)."""
+    E.generate_draft("2026-12-21")
+    latest = E.generate_draft("2026-12-21")
+    v = V.week_view("2026-12-21")
+    assert v["source"] == "draft" and v["draft_id"] == latest["draft_id"]
+    assert not v["has_published"]
+    assert any(s["cells"] for s in v["staff"])
+
+
+def test_draft_replaced_by_published_one_is_superseded():
+    old = E.generate_draft(WEEK)["draft_id"]
+    used = E.generate_draft(WEEK)["draft_id"]
+    newer = E.generate_draft(WEEK)["draft_id"]
+    flags = {
+        d["draft_id"]: (d["published"], d["superseded"])
+        for d in V._drafts_for(WEEK, {"source_draft_id": used})
+    }
+    assert flags == {old: (False, True), used: (True, False), newer: (False, False)}
+
+
+def test_default_week_follows_agent_today(monkeypatch):
+    E.generate_draft("2026-12-21")
+    monkeypatch.setenv("AGENT_TODAY", "2026-12-23")
+    assert V.default_week() == "2026-12-21"
+    monkeypatch.setenv("AGENT_TODAY", "2026-12-17")
+    assert V.default_week() == WEEK
+
+
 def test_view_does_not_write_state(brunch):
     V.week_view(WEEK)
     V.list_weeks()
@@ -62,7 +91,8 @@ def test_unknown_draft_raises():
         V.week_view(WEEK, "nope")
 
 
-def test_api_schedule():
+def test_api_schedule(monkeypatch):
+    monkeypatch.setenv("AGENT_TODAY", "2026-12-17")
     from restaurant_agent.web import api
 
     client = TestClient(api.app)
