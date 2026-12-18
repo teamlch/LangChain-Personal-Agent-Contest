@@ -747,6 +747,8 @@ def find_order_mistakes(
                 and is_draft(oid, lines[0].get("source", ""))
                 and lines[0]["supplier"] == supplier
                 and lines[0]["delivery_date"] != delivery_date
+                # 납품일이 이미 지난 발주서는 받은 것이다: 날짜를 옮긴 게 아니다
+                and (ordered_at is None or lines[0]["delivery_date"] >= ordered_at.date())
                 and abs((lines[0]["delivery_date"] - delivery_date).days)
                 <= P.DRAFT_OTHER_DAY_WINDOW
             }

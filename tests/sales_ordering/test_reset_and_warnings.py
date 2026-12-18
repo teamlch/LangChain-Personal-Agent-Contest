@@ -213,3 +213,20 @@ def test_same_day_draft_is_not_noted_as_other_day():
     _draft(8)
     out = _place(8)
     assert not [i for i in out["issues"] if i["type"] == "draft_other_day"]
+
+
+@pytest.mark.parametrize(("ordered_day", "noted"), [("2026-12-19", True), ("2026-12-20", False)])
+def test_delivered_draft_is_not_noted_as_left(ordered_day, noted):
+    """12/19 납품 발주서: 납품 당일까지는 알리고, 납품일이 지나면 이미 받은 것이라 알리지 않는다."""
+    _draft(8)
+    out = T.check_order_mistakes.invoke(
+        {
+            "order_id": "PO1220-B3",
+            "supplier": BAKERY,
+            "items": [{"item": BREAD, "qty": 8, "unit": "20매 봉"}],
+            "delivery_date": "2026-12-22",
+            "ordered_at": f"{ordered_day}T16:00:00+09:00",
+            **POLICY,
+        }
+    )
+    assert any(i["type"] == "draft_other_day" for i in out["issues"]) is noted
