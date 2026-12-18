@@ -55,7 +55,9 @@ uv run pytest
 모델이 깜빡하거나 망설이면 안 되는 일(예: 새 일정 알림, 발주 마감 전 확인 요청)은 프롬프트에만 맡기지 말고
 `followups` 로 보장합니다. 실행이 끝나면 core 러너가 `followups(실행 시작 시각)` 을 불러, 돌려준
 `Followup(name, args, description, execute)` 마다 사장님 승인을 받고 승인되면 `execute()` 합니다.
-CLI·화면의 승인 흐름과 실행 기록은 그대로 따라옵니다. 예: `features/event_scout/tools.py` 의 `pending_alerts`.
+CLI·화면의 승인 흐름과 실행 기록은 그대로 따라옵니다.
+사장님이 거절했을 때 대신 물을 일이 있으면 `Followup(..., fallback=lambda: [대안 Followup])` 으로 넘깁니다
+(예: 일용직 호출 거절 → 줄인 발주서). 실행 중 모델이 올린 같은 도구를 거절한 경우에도 대안으로 바꿔 묻습니다. 예: `features/event_scout/tools.py` 의 `pending_alerts`.
 
 ### 매장 위치 (`core/location.py`) — 가상 매장
 

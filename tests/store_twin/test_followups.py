@@ -114,3 +114,135 @@ def test_prompt_falls_back_to_cut_when_call_rejected():
     from restaurant_agent.features.store_twin.prompts import SYSTEM_PROMPT
 
     assert "request_on_call_staff`)이 거절되면" in SYSTEM_PROMPT
+
+
+# ---- 호출 거절 → 줄인 발주서: 모델이 아니라 코드(core 대안)로 보장 ---------------------------
+
+
+def _run_with_twin(profile_path=None):
+    from langchain_core.messages import AIMessage
+
+    from restaurant_agent.core.agent import build_agent
+    from restaurant_agent.core.events import Event
+    from restaurant_agent.core.profile import OwnerProfile
+    from restaurant_agent.core.runner import EventRun
+    from restaurant_agent.features.store_twin import FEATURE
+    from tests.core.test_flow import ScriptedModel
+
+    from .conftest import ROOT
+
+    profile = OwnerProfile.load(ROOT / "data" / "examples" / "owner_profile.json")
+    model = ScriptedModel(messages=iter([AIMessage(content="결근 처리 끝")]))
+    event = Event(
+        id="t-absence",
+        type="shift_scheduler.urgent_absence",
+        occurred_at=FRI_CLOSE,
+        payload={"staff_id": "E01", "date": "2026-12-19"},
+    )
+    return EventRun(build_agent(profile, model=model, features=[]), event, features=[FEATURE])
+
+
+def test_rejecting_call_followup_asks_cut_order_next():
+    from restaurant_agent.core.runner import APPROVE, reject
+
+    run = _run_with_twin()
+    _absent("E01", "2026-12-19", FRI_CLOSE)
+    pending = run.start()
+    assert [p["name"] for p in pending] == ["request_on_call_staff"]
+    nxt = run.resume([reject("부르지 마")])
+    assert [p["name"] for p in nxt] == ["apply_absence_order_cut"]
+    assert "일용직을 부르지 않으면" in nxt[0]["description"]
+    assert run.resume([APPROVE]) is None
+    rec = run.record()
+    assert [(a["name"], a["approved"]) for a in run.after] == [
+        ("request_on_call_staff", False),
+        ("apply_absence_order_cut", True),
+    ]
+    assert "거절: " in rec.final_answer and "승인: " in rec.final_answer
+    assert TT.plan("E01", "2026-12-19")["already_applied"]
+
+
+def test_rejecting_both_ends_without_third_question():
+    from restaurant_agent.core.runner import reject
+
+    run = _run_with_twin()
+    _absent("E01", "2026-12-19", FRI_CLOSE)
+    run.start()
+    assert [p["name"] for p in run.resume([reject()])] == ["apply_absence_order_cut"]
+    assert run.resume([reject()]) is None
+    assert run.done
+
+
+def test_call_rejected_during_run_followup_offers_cut_instead():
+    """모델이 실행 중 올린 호출을 사장님이 거절했으면, 끝난 뒤에는 호출 대신 줄인 발주서를 묻는다."""
+    from restaurant_agent.core.runner import reject
+
+    run = _run_with_twin()
+    _absent("E01", "2026-12-19", FRI_CLOSE)
+    run.approvals = [
+        {"action": {"name": "request_on_call_staff", "args": {}}, "decision": reject()}
+    ]
+    pending = run._check_followups()
+    assert [p["name"] for p in pending] == ["apply_absence_order_cut"]
+
+
+def test_call_approved_no_cut_fallback():
+    from restaurant_agent.core.runner import APPROVE
+
+    run = _run_with_twin()
+    _absent("E01", "2026-12-19", FRI_CLOSE)
+    run.start()
+    assert run.resume([APPROVE]) is None
+
+
+# ---- 사장님 말 '일용직은 부르지 마' 를 모델 없이 코드가 지킴 -----------------------------------
+
+
+def test_owner_note_detects_day_worker_ban():
+    from restaurant_agent.core.profile import owner_forbids_day_workers
+
+    assert owner_forbids_day_workers([{"text": "일용직은 부르지 마. 발주 줄여서 버틴다"}])
+    assert owner_forbids_day_workers([{"text": "단기 알바 쓰지 마"}])
+    assert not owner_forbids_day_workers([{"text": "일용직 불러도 돼"}])
+    assert not owner_forbids_day_workers([{"text": "우유는 부르지 마"}])
+    assert not owner_forbids_day_workers([])
+
+
+def test_owner_note_latest_day_worker_rule_wins():
+    """진범 리뷰(PR 33): 단어 포함만 보면 생기던 오판 4가지."""
+    from restaurant_agent.core.profile import owner_forbids_day_workers
+
+    ban = {"at": "2026-12-12T10:00:00", "text": "일용직은 부르지 마"}
+    lifted = {"at": "2026-12-19T10:00:00", "text": "이제 일용직 불러도 돼"}
+    assert not owner_forbids_day_workers([ban, lifted])
+    assert owner_forbids_day_workers([lifted, {**ban, "at": "2026-12-20T09:00:00"}])
+    # 이번 한 번만 하는 말은 늘 지킬 규칙이 아님
+    assert not owner_forbids_day_workers([{"text": "이번엔 일용직 안 불러도 돼"}])
+    assert owner_forbids_day_workers(
+        [ban, {"at": "2026-12-19T10:00:00", "text": "이번엔 일용직 불러도 돼"}]
+    )
+    # 반대 뜻
+    assert not owner_forbids_day_workers([{"text": "일용직 안 부르면 안 돼, 꼭 불러"}])
+    # '쓰지 말아줘'
+    assert owner_forbids_day_workers([{"text": "일용직 쓰지 말아줘"}])
+    # 시각이 없으면 저장된 순서(나중 것이 최근)
+    assert not owner_forbids_day_workers([{"text": "일용직 쓰지 마"}, {"text": "일용직 써도 돼"}])
+
+
+def test_owner_note_blocks_call_even_if_model_forgets(monkeypatch, tmp_path):
+    """모델이 avoid_day_workers 를 안 넘겨도, 기억한 말이 있으면 대타 후보·호출 판단에서 일용직을 뺀다."""
+    from restaurant_agent.core.profile import add_owner_note
+    from restaurant_agent.features.shift_scheduler.tools import handle_urgent_absence
+
+    monkeypatch.setenv("OWNER_NOTES_PATH", str(tmp_path / "notes.json"))
+    add_owner_note("일용직은 부르지 마. 사람이 비면 그날 발주를 줄여서 버틴다", "긴급 결근")
+    r = handle_urgent_absence.invoke(
+        {"staff_id": "E01", "date": "2026-12-19", "reported_at": FRI_CLOSE}
+    )
+    assert "E10" not in str(r.get("covers", []))
+    p = TT.plan("E01", "2026-12-19")
+    assert p["decision"] == "cut_order"
+    names = [
+        f.name for f in TT.pending_absence_followups(datetime.now(UTC) - timedelta(seconds=30))
+    ]
+    assert "request_on_call_staff" not in names

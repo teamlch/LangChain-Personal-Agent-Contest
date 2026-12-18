@@ -89,6 +89,81 @@ def add_owner_note(text: str, about: str = "") -> dict[str, Any] | None:
     return note
 
 
+_DAY_WORKER = ("일용직", "단기 알바", "단기알바", "일당 알바")
+# 이번 한 번만 하는 말은 늘 지킬 규칙을 바꾸지 않는다.
+_ONE_TIME = (
+    "이번엔",
+    "이번에는",
+    "이번만",
+    "이번 한 번",
+    "이번 주만",
+    "오늘만",
+    "오늘은",
+    "내일만",
+    "내일은",
+)
+# '안 불러도 돼' 는 허락이 아니라 '부를 필요 없음' — 금지 쪽으로 본다.
+_NO_NEED = ("안 불러도", "안불러도", "안 써도", "안써도")
+_ALLOW = (
+    "불러도 돼",
+    "불러도 됨",
+    "불러도 된다",
+    "불러도 괜찮",
+    "써도 돼",
+    "써도 됨",
+    "써도 괜찮",
+    "꼭 불러",
+    "불러 줘",
+    "불러줘",
+    "안 부르면 안",
+    "안 쓰면 안",
+    "허용",
+)
+_FORBID = (
+    "부르지",
+    "안 불",
+    "안불",
+    "쓰지 마",
+    "쓰지마",
+    "쓰지 말",
+    "쓰지말",
+    "안 써",
+    "안써",
+    "금지",
+    "부르면 안",
+    "쓰면 안",
+)
+
+
+def day_worker_stance(text: str) -> bool | None:
+    """사장님 말 한 줄이 일용직에 대해 정한 규칙. True=늘 부르지 않음, False=불러도 됨, None=규칙 아님."""
+    if not any(w in text for w in _DAY_WORKER) or any(w in text for w in _ONE_TIME):
+        return None
+    if any(w in text for w in _NO_NEED):
+        return True
+    if any(w in text for w in _ALLOW):
+        return False
+    if any(w in text for w in _FORBID):
+        return True
+    return None
+
+
+def owner_forbids_day_workers(notes: list[dict[str, Any]] | None = None) -> bool:
+    """사장님 말(기억) 중 일용직에 대한 가장 최근 규칙이 '부르지 마' 면 True.
+
+    모델이 깜빡해도 코드(대타 후보·호출 후속 조치)가 지키도록 기능 3·매장 트윈이 함께 쓴다.
+    나중에 '이제 불러도 돼' 라고 하면 풀리고, '이번엔' 처럼 한 번만 하는 말은 규칙을 바꾸지 않는다.
+    """
+    items = load_owner_notes() if notes is None else notes
+    ordered = sorted(enumerate(items), key=lambda p: (str(p[1].get("at", "")), p[0]))
+    stance = False
+    for _, n in ordered:
+        found = day_worker_stance(str(n.get("text", "")))
+        if found is not None:
+            stance = found
+    return stance
+
+
 def remove_owner_note(note_id: str) -> bool:
     notes = load_owner_notes()
     kept = [n for n in notes if n.get("id") != note_id]

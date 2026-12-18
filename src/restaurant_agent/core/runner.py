@@ -155,6 +155,15 @@ class EventRun:
                     {"name": f.name, "approved": d["type"] == "approve", "deliverable": made}
                 )
                 self.trace.calls.append(call)
+            # 거절한 후속 조치에 대안이 있으면 이어서 묻는다 (예: 일용직 호출 거절 → 줄인 발주서)
+            rejected_now = [
+                f for f, d in zip(followups, decisions, strict=True) if d["type"] == "reject"
+            ]
+            nxt = _expand(rejected_now, self._rejected_names())
+            if nxt:
+                self._followups = nxt
+                self.pending = [f.request() for f in nxt]
+                return self.pending
             return None
         return self._step(self.agent.invoke(Command(resume={"decisions": decisions}), self.config))
 
@@ -172,20 +181,23 @@ class EventRun:
         self._followups_checked = True
         # 이번 실행에서 사장님이 이미 거절한 도구는 후속 조치로 다시 묻지 않는다
         # (예: 모델이 올린 근무표 공지를 거절했는데 끝나고 또 "공지할까요?"가 뜨는 것 방지)
-        rejected = {
-            a["action"]["name"] for a in self.approvals if a["decision"]["type"] == "reject"
-        }
-        self._followups = [
-            f
-            for feature in self.features
-            if feature.followups
-            for f in feature.followups(self.started_at)
-            if f.name not in rejected
-        ]
+        # 거절한 도구에 대안(fallback)이 있으면 그 대안을 대신 묻는다
+        self._followups = _expand(
+            [
+                f
+                for feature in self.features
+                if feature.followups
+                for f in feature.followups(self.started_at)
+            ],
+            self._rejected_names(),
+        )
         if not self._followups:
             return None
         self.pending = [f.request() for f in self._followups]
         return self.pending
+
+    def _rejected_names(self) -> set[str]:
+        return {a["action"]["name"] for a in self.approvals if a["decision"]["type"] == "reject"}
 
     def record(self) -> RunRecord:
         messages = (self._result or {}).get("messages", [])
@@ -225,6 +237,17 @@ class EventRun:
             deliverables=made,
             occurred_at=self.event.occurred_at.isoformat(),
         )
+
+
+def _expand(followups: list[Followup], rejected: set[str], depth: int = 3) -> list[Followup]:
+    """거절된 이름의 후속 조치는 빼고, 대안이 있으면 대안으로 바꾼다 (대안의 대안은 depth 까지)."""
+    out: list[Followup] = []
+    for f in followups:
+        if f.name not in rejected:
+            out.append(f)
+        elif f.fallback and depth > 0:
+            out.extend(_expand(f.fallback(), rejected, depth - 1))
+    return out
 
 
 # ---- 실행 뒤 승인 결과를 최종 보고에 반영 ----------------------------------------------

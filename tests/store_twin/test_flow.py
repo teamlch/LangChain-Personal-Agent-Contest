@@ -58,7 +58,9 @@ def test_model_forgets_twin_followup_still_asks_call(answer, expected, brunch_en
         AIMessage(content="[근무 공백] 12/19 토 · 주방 2칸 · 호출 72,000원"),
     ]
     record = run_event(_agent(script), event, auto_approve=answer)
-    assert [a["action"]["name"] for a in record.approvals] == ["request_on_call_staff"]
+    # 호출을 거절하면 놓칠 매출은 그대로 → 줄인 발주서를 이어서 묻는다 (core 후속 조치 대안)
+    asked = ["request_on_call_staff"] + (["apply_absence_order_cut"] if answer == "n" else [])
+    assert [a["action"]["name"] for a in record.approvals] == asked
     assert "호출 권장" in record.approvals[0]["action"]["description"]
     assert record.outcome == expected
     outbox = brunch_env / "shift_state" / "outbox" / "call-E01-2026-12-19.txt"
@@ -68,7 +70,7 @@ def test_model_forgets_twin_followup_still_asks_call(answer, expected, brunch_en
     if calls:
         assert calls[0]["title"] == "일용직 호출 요청" and "구합니다" in calls[0]["text"]
     last = record.tool_calls[-1]
-    assert (last["name"], last["agent"]) == ("request_on_call_staff", "followup")
+    assert (last["name"], last["agent"]) == (asked[-1], "followup")
 
 
 def test_model_uses_twin_no_duplicate_followup(brunch_env):

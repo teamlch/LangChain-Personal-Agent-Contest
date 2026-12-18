@@ -38,7 +38,7 @@ SYSTEM_PROMPT = """\
 ### 공지 뒤 긴급 휴무 (`shift_scheduler.urgent_absence`)
 이미 공지된 근무표가 있는데 직원이 당일·전날 갑자기 못 나오는 경우입니다. 주간 초안을 다시 만들지 않습니다.
 1. `handle_urgent_absence(staff_id, date, shift_id, reason, reported_at=<이벤트 시각>)` 를 부릅니다.
-   사장님 말(기억한 지침)·프로필에 "일용직(단기 알바)은 부르지 마"가 있으면 `avoid_day_workers=True` 로
+   사장님 말(기억한 지침)·프로필에 "일용직(단기 알바)은 부르지 마"가 있으면 `avoid_day_workers=True` 로 (깜빡해도 코드가 기억한 말을 읽어 지킴)
    부릅니다. 일용직을 대타로 넣는 것도 일용직을 부르는 것입니다.
 2. 결과 status 별로
    - `covered` / `partially_covered`: `publish_schedule(draft_id)` 로 공지 승인을 요청합니다.
