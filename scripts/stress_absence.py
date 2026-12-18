@@ -155,8 +155,10 @@ def run_case(case: dict[str, Any]) -> dict[str, Any]:
         if op.get("less_usage") and [f.name for f in alt] != ["apply_absence_order_cut"]:
             bad.append("R9 호출 거절 뒤 줄인 발주서를 안 물음")
         out["asked"] += " → 거절 시 " + ("+".join(f.name for f in alt) or "끝")
+        out["r9_path"] = bool(op.get("less_usage"))
 
     if op.get("less_usage"):
+        out["cut_path"] = True
         first = TT._apply_cut(sid, day)
         again = TT._apply_cut(sid, day)
         if first.get("status") == "applied" and again.get("status") != "duplicate":
@@ -248,12 +250,26 @@ def main() -> None:
                 res = {"bad": [f"R1 오류 {type(e).__name__}: {e}"], "trace": traceback.format_exc()}
         rows.append(case | res)
         mark = "통과" if not res["bad"] else "실패 " + "; ".join(res["bad"])
-        print(f"{case['no']:3d} {case['staff_id']} {case['date']} {case['when']} {case['profile']}"
-              f"{' +일용직금지' if case['avoid'] else ''} → {res.get('status', '')} "
-              f"{res.get('decision', '')} | {mark}")
+        print(
+            f"{case['no']:3d} {case['staff_id']} {case['date']} {case['when']} {case['profile']}"
+            f"{' +일용직금지' if case['avoid'] else ''} → {res.get('status', '')} "
+            f"{res.get('decision', '')} | {mark}"
+        )
 
-    fields = ["no", "staff_id", "date", "when", "profile", "avoid", "status", "decision", "lost",
-              "saved", "asked", "bad"]
+    fields = [
+        "no",
+        "staff_id",
+        "date",
+        "when",
+        "profile",
+        "avoid",
+        "status",
+        "decision",
+        "lost",
+        "saved",
+        "asked",
+        "bad",
+    ]
     with (out_dir / "stress_cases.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
         w.writeheader()
@@ -285,6 +301,11 @@ def _report(rows: list[dict[str, Any]], path: Path, a: argparse.Namespace) -> No
         "",
         f"**{n}건 중 {passed}건 통과** (모델 없이 규칙 엔진만, seed {a.seed}, "
         f"{datetime.now().strftime('%Y-%m-%d %H:%M')})",
+        "",
+        f"> 조합 대부분은 대타를 구했거나 손실이 작아 매장 트윈이 '그대로'(no_change)로 판단한 경우입니다"
+        f"({dec.get('no_change', 0)}건). 호출 거절 → 줄인 발주서(R9)를 실제로 거친 조합은 "
+        f"{sum(bool(r.get('r9_path')) for r in rows)}건, 발주 줄이기·중복 방지·되돌리기(R6·R8·R10)를 거친 조합은 "
+        f"{sum(bool(r.get('cut_path')) for r in rows)}건입니다. R1·R2·R4는 모든 조합에 적용됩니다.",
         "",
         "근무표에 실제로 잡힌 (직원, 날짜) × 3주(12/15~1/2) × 연락 시각 3가지(전날 오후·전날 밤·당일 새벽) × 사장님 성향 3가지"
         " × '일용직 부르지 마' 유무에서 겹치지 않게 뽑았습니다.",
