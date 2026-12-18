@@ -425,6 +425,8 @@ export const STORE_UPDATED = "store-updated";
 /** 목록 미리보기용: 마크다운 기호를 빼고 한 줄로. */
 export function plain(text: string): string {
   return text
+    .replace(/^[ \t]*\|[ \t:|-]+\|[ \t]*$/gm, "") // 표 구분선
+    .replace(/^[ \t]*\|(.+)\|[ \t]*$/gm, (_, row: string) => row.split("|").map((c) => c.trim()).join(" · "))
     .replace(/\*\*|__|`/g, "")
     .replace(/^\s*(#+|[-*]\s(\[[ x]\]\s)?|\d+\.\s)/gm, "")
     .replace(/\s+/g, " ")

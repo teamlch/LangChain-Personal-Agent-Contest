@@ -84,7 +84,7 @@ export default function RunsPage() {
                 {FEATURE_ICON[g.feature]}
                 {FEATURE_LABEL[g.feature] ?? g.feature}
               </div>
-              <div className="grid gap-2 @2xl/main:grid-cols-2 @5xl/main:grid-cols-4">
+              <div className="grid grid-cols-1 gap-2 @2xl/main:grid-cols-2 @5xl/main:grid-cols-4">
                 {g.items.map((s) => (
                   <ScenarioTile key={s.id} scenario={s} onStarted={live.reload} />
                 ))}
@@ -125,7 +125,7 @@ export default function RunsPage() {
                     </TableRow>
                   )}
                   {history.data?.runs.map((r) => (
-                    <HistoryRow key={r.thread_id} record={r} />
+                    <HistoryRow key={`${r.thread_id}-${r.recorded_at}`} record={r} />
                   ))}
                 </TableBody>
               </Table>
