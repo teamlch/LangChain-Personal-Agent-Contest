@@ -16,6 +16,7 @@ decisions 가 승인 요청 수보다 짧으면 마지막 값을 되풀이한다
 결과
 - <out>/runs.jsonl : 실행 기록 (runs/*.jsonl 과 같은 형식 + scene·title·seconds)
 - <out>/summary.md : 장면별 결과·걸린 시간·승인 요청 문장 (영상·설명서용)
+- <out>/state/     : 이 실행의 발주 장부·캘린더·근무표·사장님 말·알림·받은편지함. 사장님 화면(serve)과 섞이지 않음
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -79,6 +81,29 @@ def _stamp_note(text: str, at: str) -> None:
     path.write_text(json.dumps(notes, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def _use_own_state(state: Path, *, fresh: bool) -> None:
+    """발주 장부·캘린더·근무표·사장님 말·알림·받은편지함을 <out>/state 에만 쓴다.
+
+    .env 의 경로를 그대로 쓰면 사장님 화면(restaurant-agent serve)과 장부를 같이 써서,
+    시연 뒤 화면에서 같은 일을 넣으면 '이미 발주함'으로 보고 판단이 달라진다.
+    장면 전체를 돌릴 때는 빈 상태에서 시작해 몇 번을 돌려도 결과가 같다.
+    """
+    state = state.resolve()
+    if fresh and state.exists():
+        shutil.rmtree(state)
+    state.mkdir(parents=True, exist_ok=True)
+    for key, sub in {
+        "ORDER_DRAFTS_DIR": "order_drafts",
+        "CALENDAR_PATH": "calendar.json",
+        "OWNER_NOTES_PATH": "owner_notes.json",
+        "SHIFT_SCHEDULER_STATE_DIR": "shift",
+        "STORE_TWIN_STATE_DIR": "twin",
+        "SEARCH_USAGE_LOG": "search.log",
+        "RUNS_DIR": "runs",  # 사장님 알림, 다른 기능에 넘기는 일(받은편지함)
+    }.items():
+        os.environ[key] = str(state / sub)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("scenario")
@@ -91,6 +116,7 @@ def main() -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     runs_path = out / "runs.jsonl"
+    _use_own_state(out / "state", fresh=not args.only)
 
     agents: dict[tuple[str, int], Any] = {}
     seen: set[str] = set()

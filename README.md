@@ -82,6 +82,7 @@ uv run python scripts/demo_day.py data/examples/282brunch/demo_day/scenario.json
 ```
 
 결과는 `runs/demo_day/summary.md`에 남습니다. 장면마다 사장님 결정(승인, 거절, 거절하며 한마디)은 대본대로 넣습니다.
+발주 장부, 캘린더, 알림 같은 상태는 `runs/demo_day/state/`에 따로 두므로 사장님 화면과 섞이지 않고, 다시 돌리면 빈 상태에서 시작합니다.
 
 **사장님의 1주일 이어서 돌려 보기** (끝나면 채점표를 보여 줌):
 
