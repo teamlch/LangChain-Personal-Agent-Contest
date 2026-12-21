@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>사장님 비서 설명서</title>
+<meta name="claude:search" content="2026 LangChain Personal Agent Hackathon 제출작 '사장님 비서'(팀 미스터초밥왕)의 10쪽 설명서. 개요, 서비스 구성, 기능, Deep Agents 활용, 대표 사례, 알림 판단과 통제, 개인화와 판단 정확성, 재현 방법과 한계를 보고서 형식으로 정리했다. A4로 인쇄하거나 PDF로 저장할 수 있다.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light;--ink:#1d2329;--mut:#5f6b76;--line:#dfe3e8;--soft:#f3f5f7;--acc:#1f4e8c;--acc2:#e9f0fa;--warm:#fff4d6;--warm2:#b7791f;--ok:#1f7a4d;--no:#b42318}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#e6e8eb;color:var(--ink);font:14.5px/1.6 "IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+main{padding:24px 0;display:grid;gap:24px;justify-content:center;grid-template-columns:minmax(0,794px)}
+.p{background:#fff;width:100%;height:1123px;padding:52px 56px 70px;position:relative;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.p>footer{position:absolute;left:56px;right:56px;bottom:24px;display:flex;justify-content:space-between;font-size:11.5px;color:var(--mut)}
+h1,h2,h3{margin:0;line-height:1.25;font-weight:700;letter-spacing:-.01em}
+h2{font-size:28px;margin-bottom:2px}h3{font-size:17px;margin-top:4px}
+p,ul,ol,figure{margin:0}ul,ol{padding-left:1.15em}li+li{margin-top:3px}
+.lede{color:#33404c;font-size:15px}
+.mut,small{color:var(--mut)}small{font-size:12px;line-height:1.5}
+b{font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:13.5px;line-height:1.5}
+th,td{text-align:left;vertical-align:top;padding:7px 10px 7px 0;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--mut);font-size:12.5px;border-bottom:1.5px solid #c9d0d8}
+td:first-child{font-weight:600}td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;padding-right:18px}td.n:last-child,th.n:last-child{padding-right:0}
+td.plain{font-weight:400}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.fig img{width:100%;display:block;border:1px solid var(--line);border-radius:8px}
+.fig figcaption{font-size:12px;color:var(--mut);margin-top:6px}
+.quote{background:var(--acc2);border-radius:8px;padding:12px 16px;font-weight:600;font-size:15px;color:#173a69}
+.code{font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);border-radius:8px;padding:10px 14px;white-space:pre-wrap;color:#2a333c}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--soft);color:#37424d;white-space:nowrap}
+.tag.ok{background:#e3f3ea;color:var(--ok)}.tag.no{background:#fde8e6;color:var(--no)}.tag.q{background:#eef0f3;color:#4b5866}
+.note{font-size:12.5px;color:var(--mut)}
+/* cover */
+.cover .kicker{color:var(--mut);font-size:14px}
+.cover h1{font-size:52px;line-height:1.1;margin-top:4px}
+.cover .sub{font-size:19px;color:#37424d;line-height:1.5;max-width:34em}
+.meta td{font-size:14.5px;padding:8px 0;border-bottom:1px solid var(--line)}.meta td:first-child{width:110px;color:var(--mut);font-weight:500}.meta td+td{font-weight:600}
+.rule{border-top:2px solid var(--ink);margin-top:4px}
+/* diagram */
+.dg{display:grid;gap:8px;font-size:12.5px;line-height:1.4}
+.dg .row{display:grid;gap:8px}
+.bx{border:1.5px solid #b8c2cd;border-radius:8px;padding:8px 10px;background:#fff;text-align:center}
+.bx b{display:block;font-size:13.5px}
+.bx.in{background:var(--acc2);border-color:#9db7de}.bx.core{background:#1f3c63;border-color:#1f3c63;color:#fff}.bx.core small{color:#c9d7ea}
+.bx.gate{background:var(--warm);border-color:#e2c178}.bx.out{background:#eef7f1;border-color:#a9d3b9}
+.bx.store{background:var(--soft);border-style:dashed}
+.arrow{text-align:center;color:#7b8794;font-size:12px;line-height:1.2}
+/* flow chips */
+.seq{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px}
+.seq span{background:var(--soft);border-radius:6px;padding:3px 8px}.seq i{font-style:normal;color:#8a96a3}
+.seq .x{background:#fde8e6;color:var(--no)}.seq .v{background:#e3f3ea;color:var(--ok)}
+.msg{border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13.5px;line-height:1.6;background:#fff}
+.msg .to{font-size:12px;color:var(--mut);margin-bottom:4px}
+.big{display:flex;gap:10px}
+.big>div{flex:1;background:var(--soft);border-radius:8px;padding:10px 12px}
+.big b{display:block;font-size:22px;line-height:1.2;font-variant-numeric:tabular-nums}
+.big span{font-size:12px;color:var(--mut)}
+@media screen and (max-width:640px){main{padding:0;gap:10px}.p{height:auto;min-height:0;padding:32px 16px 52px}.p>footer{left:16px;right:16px;bottom:16px}.two{grid-template-columns:1fr}.cover h1{font-size:40px}table{font-size:12.5px}.big{flex-wrap:wrap}.big>div{flex:1 1 40%}.dg .row{grid-template-columns:1fr 1fr!important}}
+@page{size:A4;margin:0}
+@media print{body{background:#fff}main{display:block;padding:0}.p{width:210mm;height:297mm;break-after:page;page-break-after:always}.p:last-child{break-after:auto;page-break-after:auto}}
+</style></head><body><main>
+
+<!-- 1 -->
+<section class="p cover">
+<p class="kicker">2026 LangChain Personal Agent Hackathon 제출작</p>
+<h1>사장님 비서</h1>
+<p class="sub">동네 식당 사장님 한 분을 위한 개인 비서. 마감 매출, 발주 입력, 동네 소식, 직원 결근이 들어오면 할 일을 스스로 찾고, 보낼 문자까지 준비해 사장님 승인을 받습니다.</p>
+<figure class="fig"><img src="trail.jpg" alt="판단 기록 화면. 들어온 일 50건, 조용히 넘김 11건, 중복 막음 3건, 사장님께 물음 26건과 근무표 작성 기록"><figcaption>판단 기록 화면. 비서가 무엇을 보고, 어떻게 판단했고, 사장님이 무엇을 결정했는지 남습니다.</figcaption></figure>
+<div class="rule"></div>
+<table class="meta">
+<tr><td>팀명</td><td>미스터초밥왕 (진범, 동혁, 경찬)</td></tr>
+<tr><td>대상</td><td>직원 10명과 브런치 가게를 혼자 꾸리는 사장님</td></tr>
+<tr><td>핵심 기능</td><td>발주 추천과 발주 실수 찾기, 동네 일정, 근무표, 결근 손해 계산</td></tr>
+<tr><td>기반</td><td>LangChain Deep Agents, LangGraph, 웹 화면(Next.js), 모델은 설정 한 줄로 교체</td></tr>
+<tr><td>저장소</td><td>github.com/teamlch/LangChain-Personal-Agent-Contest</td></tr>
+</table>
+<p class="note">본 산출물은 LangChain KR(랭체인코리아)이 주최하고 AIFactory(인공지능팩토리)가 주관하는 “2026 LangChain Personal Agent Hackathon”에 제출하기 위해 작성했습니다.</p>
+<footer><span>사장님 비서 (미스터초밥왕)</span><span>1 / 10</span></footer>
+</section>
+
+<!-- 2 -->
+<section class="p">
+<h2>개요</h2>
+<p class="lede">사장님 비서는 가게 문을 닫은 뒤 사장님이 혼자 하던 일을 대신 챙깁니다. 정해진 시각과 들어온 소식에 맞춰 스스로 움직이고, 돈이 나가거나 연락이 가는 일은 사장님이 승인해야 진행합니다.</p>
+<h3>서비스 개요</h3>
+<table>
+<tr><th style="width:118px">항목</th><th>내용</th></tr>
+<tr><td>하는 일</td><td class="plain">발주서 준비와 발주 실수 찾기, 동네 일정 알림, 근무표와 대타, 결근 날 대응</td></tr>
+<tr><td>사장님이 하는 일</td><td class="plain">승인, 거절, 거절할 때 한마디 남기기. 남긴 말은 다음 판단부터 모든 기능이 따릅니다</td></tr>
+<tr><td>예시 매장</td><td class="plain">성남 구미동 「282브런치&amp;샐러드」. 영업 07:40~14:30, 월요일 휴무. 공개 정보를 바탕으로 만든 가상 데이터</td></tr>
+</table>
+<h3>대회 주제</h3>
+<p class="quote">내가 매번 묻지 않아도 무엇을 해야 하는지 알아차리고, 실제로 도움이 되는 다음 단계까지 준비할 수 있는가?</p>
+<p><b>알아차림:</b> 나설 일인지 먼저 판단하고, 상관없으면 아무것도 하지 않습니다. <b>다음 단계:</b> 보낼 문자와 공지문을 만들어 승인을 기다립니다.</p>
+<h3>요구 사항별 구현 내용</h3>
+<table>
+<tr><th style="width:62px">요구 사항</th><th>구현 내용</th><th class="n">쪽</th></tr>
+<tr><td>사용자</td><td class="plain">브런치 가게 사장님 1명. 영업시간, 위험 성향, 일용직 사용 여부 등을 프로필로 설정</td><td class="n">4, 9</td></tr>
+<tr><td>입력</td><td class="plain">정기 일정(마감, 목요일 근무표), 받은편지함(발주 입력, 결근 연락, 제보), 기록 재생</td><td class="n">3</td></tr>
+<tr><td>판단</td><td class="plain">대표 에이전트가 들어온 일을 보고 담당 에이전트 4개 중 맡길 곳을 정함. 계산은 프로그램이 함</td><td class="n">3, 6</td></tr>
+<tr><td>결과</td><td class="plain">거래처 발주 문자, 수정 발주서, 직원 공지문, 사장님 알림</td><td class="n">5, 7</td></tr>
+<tr><td>통제</td><td class="plain">밖으로 나가는 도구 7개는 승인 전 실행되지 않음. 할 일 없으면 개입하지 않음</td><td class="n">8</td></tr>
+<tr><td>기록</td><td class="plain">들어온 일, 부른 도구, 승인과 거절, 만든 결과물을 한 건씩 저장하고 화면으로 보여 줌</td><td class="n">8, 10</td></tr>
+</table>
+<h3>결과 요약</h3>
+<table>
+<tr><th style="width:128px">항목</th><th>측정값</th></tr>
+<tr><td>팀 정답지</td><td class="plain">37건 중 35건 통과. 잡아야 할 실수 15건 중 14건. 동네 일정 정답지는 따로 9건 모두 통과</td></tr>
+<tr><td>1주일 연속 실행</td><td class="plain">들어온 일 32건, 승인 요청 26번, 결과물 26개. 정답이 있는 21건 중 20건 통과</td></tr>
+<tr><td>잡아낸 발주 실수</td><td class="plain">1주일 동안 주문 금액 기준 약 177만 원 (계란 160판 오입력 등)</td></tr>
+<tr><td>결근 규칙 시험</td><td class="plain">모델 없이 결근 상황 100가지: 100건 통과. 제출 실행 기록은 150건 (승인 103번, 거절 3번)</td></tr>
+</table>
+<footer><span>사장님 비서 (미스터초밥왕)</span><span>2 / 10</span></footer>
+</section>
+
+<!-- 3 -->
+<section class="p">
+<h2>서비스 구성</h2>
+<p class="lede">서버 하나와 웹 화면으로 구성했습니다. 자동 실행기가 시각과 받은편지함을 보고 대표 에이전트를 부르고, 대표 에이전트는 담당 에이전트에게 일을 맡깁니다. 밖으로 나가는 일은 승인 단계에서 멈춥니다.</p>
+<div class="dg">
+<div class="row" style="grid-template-columns:1fr 1fr 1fr">
+<div class="bx in"><b>정기 일정</b>마감 매출 정리, 목요일 근무표, 아침 일정 점검</div>
+<div class="bx in"><b>받은편지함</b>발주 입력, 결근 연락, 직원 요청, 동네 제보</div>
+<div class="bx in"><b>기록 재생</b>시연과 채점용 이벤트 파일</div>
+</div>
+<div class="arrow">▼ 같은 일이 두 번 들어오면 여기서 거름</div>
+<div class="row" style="grid-template-columns:1fr"><div class="bx core"><b>대표 에이전트 (Deep Agents)</b><small>나설 일인지 판단 → 담당에게 맡김 → 결과를 사장님 말로 보고. 할 일이 없으면 아무것도 하지 않음</small></div></div>
+<div class="arrow">▼ 맡김(task)</div>
+<div class="row" style="grid-template-columns:repeat(4,1fr)">
+<div class="bx"><b>발주</b>추천, 실수 찾기</div>
+<div class="bx"><b>동네 일정</b>행사, 공사, 증감 계산</div>
+<div class="bx"><b>근무표</b>초안, 대타, 공지</div>
+<div class="bx"><b>결근 손해</b>호출 또는 발주 줄이기</div>
+</div>
+<div class="arrow">▼ 밖으로 나가는 도구</div>
+<div class="row" style="grid-template-columns:1.2fr 1fr 1fr">
+<div class="bx gate"><b>사장님 승인</b>승인, 고쳐서 승인, 거절과 한마디</div>
+<div class="bx out"><b>결과물</b>발주 문자, 공지문, 알림</div>
+<div class="bx store"><b>기록</b>실행 기록, 공용 캘린더, 사장님 말</div>
+</div>
+</div>
+<h3>구성 요소</h3>
+<table>
+<tr><th style="width:118px">구성 요소</th><th>역할</th><th style="width:150px">비고</th></tr>
+<tr><td>자동 실행기</td><td class="plain">영업시간에 맞춘 정기 일정과 받은편지함을 보고 스스로 실행. 같은 일은 한 번만 처리</td><td class="plain">서버 안에서 동작</td></tr>
+<tr><td>대표 에이전트</td><td class="plain">들어온 일을 읽고 담당 에이전트에게 맡김. 여러 담당이 필요하면 차례로 맡김</td><td class="plain">create_deep_agent</td></tr>
+<tr><td>담당 에이전트 4개</td><td class="plain">기능별 지시문과 도구를 따로 가짐. 수량과 금액은 도구(프로그램)가 계산</td><td class="plain">하위 에이전트, 6쪽</td></tr>
+<tr><td>승인</td><td class="plain">발주, 수정 발주, 공지, 알림, 일용직 호출 등 7개 도구는 사장님 결정 전 멈춤</td><td class="plain">interrupt_on, 8쪽</td></tr>
+<tr><td>후속 조치</td><td class="plain">모델이 승인 요청을 빠뜨려도 코드가 다시 물음. 거절한 일은 다시 묻지 않음</td><td class="plain">직접 구현</td></tr>
+<tr><td>공용 캘린더</td><td class="plain">동네 일정과 손님 증감을 적어 두고 발주와 근무표가 함께 읽음</td><td class="plain">직접 구현</td></tr>
+<tr><td>사장님 말 기억</td><td class="plain">거절하며 남긴 한마디를 저장하고 다음 판단부터 모든 기능에 전달</td><td class="plain">직접 구현, 9쪽</td></tr>
+<tr><td>웹 화면</td><td class="plain">오늘, 캘린더, 근무표, 실행·승인, 판단 기록, 알림, 매장 설정</td><td class="plain">Next.js, FastAPI</td></tr>
+</table>
+<ul class="note"><li>모델은 설정 값 하나(AGENT_MODEL)로 바꿉니다. 제출 기록은 주로 Claude Sonnet 5.5로 실행했고, 동네 일정 일부는 GPT 모델로 실행했습니다.</li>
+<li>대화 상태를 파일에 저장해 서버를 다시 켜도 승인 대기가 이어집니다.</li></ul>
+<footer><span>사장님 비서 (미스터초밥왕)</span><span>3 / 10</span></footer>
+</section>
+
+<!-- 4 -->
+<section class="p">
+<h2>사장님 비서 기능</h2>
+<p class="lede">사장님은 오후 2시 30분에 문을 닫고 나서 재료 주문, 근무표, 대타 찾기를 혼자 합니다. 비서는 이 일을 미리 준비해 두고, 사장님은 결과를 보고 고르기만 합니다.</p>
+<h3>필요성</h3>
+<ul><li>가상 매장 6개월 반 자료에서 재료가 떨어진 일이 624번, 그래서 놓친 주문이 약 800만 원, 버린 재료가 약 113만 원입니다.</li>
+<li>결근 37번 중 19번은 끝내 대타를 구하지 못했습니다.</li>
+<li>발주 실수는 물건이 도착해야 알게 됩니다.</li></ul>
+<h3>도입 전후 비교</h3>
+<table>
+<tr><th style="width:92px">상황</th><th>도입 전</th><th>도입 후</th></tr>
+<tr><td>마감 뒤 발주</td><td class="plain">남은 재료와 판매량을 보며 하나씩 계산</td><td class="plain">거래처별 발주 문자가 준비됨. 최소 주문액 부족도 알려 줌</td></tr>
+<tr><td>발주 실수</td><td class="plain">물건이 와야 알게 됨</td><td class="plain">입력하자마자 알려 주고 고친 발주서를 만듦</td></tr>
+<tr><td>근무표</td><td class="plain">목요일마다 손으로 짜고 단톡방에 공지</td><td class="plain">요청과 계약 시간을 맞춘 초안과 공지문이 준비됨</td></tr>
+<tr><td>동네 행사, 공사</td><td class="plain">모르고 문을 엶</td><td class="plain">손님 증감을 계산해 알리고 발주와 근무 인원에 반영</td></tr>
+<tr><td>직원 결근</td><td class="plain">한 명씩 전화를 돌림</td><td class="plain">대타 후보, 놓칠 매출, 일용직 비용을 함께 보여 줌</td></tr>
+</table>
+<h3>기능별 하는 일</h3>
+<table>
+<tr><th style="width:92px">기능</th><th>보는 것</th><th>만드는 것</th><th style="width:54px">담당</th></tr>
+<tr><td>발주</td><td class="plain">최근 판매량, 남은 재료, 유통기한, 배송 요일</td><td class="plain">거래처별 발주 문자, 수정 발주서</td><td class="plain">동혁</td></tr>
+<tr><td>동네 일정</td><td class="plain">행사, 공연, 경기, 도로 공사, 공휴일</td><td class="plain">손님 증감과 사장님 알림</td><td class="plain">진범</td></tr>
+<tr><td>근무표</td><td class="plain">휴무 요청, 계약 시간, 필요 인원</td><td class="plain">주간 근무표와 직원 공지문</td><td class="plain">경찬</td></tr>
+<tr><td>결근 손해</td><td class="plain">30분 단위 손님과 일손, 일용직 비용</td><td class="plain">일용직 호출 요청 또는 줄인 발주서</td><td class="plain">경찬</td></tr>
+</table>
+<figure class="fig"><img style="height:175px;object-fit:cover;object-position:left top" src="schedule.jpg" alt="근무표 화면. 12월 21일 주 직원 11명의 근무 시간과 주 시간 합계"><figcaption>근무표 화면. 비서가 만들고 사장님이 승인해 공지한 12/21 주 근무표입니다.</figcaption></figure>
+<p class="note">매장, 직원, 매출은 모두 가상입니다. 실제 브런치 가게의 공개 정보를 바탕으로 만들었습니다.</p>
+<footer><span>사장님 비서 (미스터초밥왕)</span><span>4 / 10</span></footer>
+</section>
+
+<!-- 5 -->
+<section class="p">
+<h2>기능 연결</h2>
+<p class="lede">기능은 따로 만들었지만 서로 이어집니다. 한 기능의 결과가 다른 기능의 입력이 되고, 그때마다 사장님 승인을 거칩니다.</p>
+<h3>동네 일정에서 발주와 근무 인원으로</h3>
+<div class="seq"><span>동네 소식 도착</span><i>→</i><span>손님 증감 계산</span><i>→</i><span>공용 캘린더에 기록</span><i>→</i><span class="v">사장님 알림 승인</span><i>→</i><span>발주 다시 보기</span><i>+</i><span>근무 인원 점검</span></div>
+<table>
+<tr><th style="width:150px">조건</th><th>넘기는 곳</th></tr>
+<tr><td>매출 ±5% 이상</td><td class="plain">발주: 그날 하루 쓸 양만 늘리거나 줄임. 이미 넣은 발주는 추가 또는 수정 발주서로</td></tr>
+<tr><td>배달·내방 ±10% 이상</td><td class="plain">근무표: 그날 칸마다 필요 인원을 다시 세어 부족한 칸을 보고</td></tr>
+<tr><td>잠정, 지난 일정</td><td class="plain">넘기지 않음. 같은 일정이 다시 오면 중복으로 거름</td></tr>
+</table>
+<div class="msg"><div class="to">실제 기록: 구청 문자 → 사장님 알림 (승인 후)</div>12/22(화) 09:00~15:00 구미동 구미로 상수도관 교체로 한 개 차로가 통제됩니다. 예상 영향: 배달 -12%, 내방 -9% (전체 매출 약 -10%). 준비: 점심 피크 전 배달 앱에 지연 안내를 띄우고 기사 우회·픽업 동선을 확인하세요.</div>
+<h3>결근에서 일용직 호출 또는 발주 줄이기로</h3>
+<div class="seq"><span>결근 연락</span><i>→</i><span>근무표: 그 칸만 대타 찾기</span><i>→</i><span>대타 없음</span><i>→</i><span>결근 손해: 놓칠 매출 계산</span><i>→</i><span>일용직 호출</span><i>또는</i><span>발주 줄이기</span></div>
+<table>
+<tr><th style="width:150px">상황</th><th>처리</th></tr>
+<tr><td>대타를 구함</td><td class="plain">바뀐 사람에게만 공지문을 만들고 승인을 받음</td></tr>
+<tr><td>호출이 이익</td><td class="plain">일용직 호출 비용과 지킬 매출을 비교해 호출을 제안</td></tr>
+<tr><td>호출을 거절</td><td class="plain">그날 덜 쓸 만큼 줄인 발주서를 이어서 물음 (모델이 빠뜨려도 코드가 물음)</td></tr>
+<tr><td>결근이 취소됨</td><td class="plain">근무표와 줄인 발주를 되돌리고, 모자란 양은 추가 발주서로</td></tr>
+</table>
+<figure class="fig"><img src="runs.jpg" alt="실행·승인 화면. 승인해서 만들어진 근무표 공지와 거래처 발주 카드" style="height:235px;object-fit:cover;object-position:left top"><figcaption>실행·승인 화면. 승인해서 만들어진 발주 문자와 공지문을 눌러 복사할 수 있습니다.</figcaption></figure>
+<footer><span>사장님 비서 (미스터초밥왕)</span><span>5 / 10</span></footer>
+</section>
+
+<!-- 6 -->
+<section class="p">
+<h2>Deep Agents 활용</h2>
+<p class="lede">판단은 모델이 하고, 계산과 안전장치는 프로그램이 맡도록 나눴습니다. Deep Agents로 대표 에이전트와 담당 에이전트 4개를 만들고, 밖으로 나가는 도구는 승인 대기로 묶었습니다.</p>
+<table>
+<tr><th style="width:132px">기능</th><th>적용</th><th>적용 이유</th></tr>
+<tr><td>create_deep_agent</td><td class="plain">대표 에이전트. 매장 프로필과 사장님 말을 넣은 지시문</td><td class="plain">들어온 일마다 나설지와 맡길 곳을 정함</td></tr>
+<tr><td>subagents, task</td><td class="plain">발주, 동네 일정, 근무표, 결근 손해. 기능마다 지시문과 도구를 따로 두고 task로 맡김</td><td class="plain">세 사람이 기능을 나눠 만들고 합치기 쉬움. 폴더만 추가하면 자동 등록</td></tr>
+<tr><td>interrupt_on</td><td class="plain">밖으로 나가는 도구 7개. 승인, 고쳐서 승인, 거절</td><td class="plain">사장님 결정 전에는 실행되지 않음</td></tr>
+<tr><td>checkpointer</td><td class="plain">대화 상태를 파일에 저장</td><td class="plain">서버를 다시 켜도 승인 대기와 재개가 이어짐</td></tr>
+</table>
+<h3>직접 만든 부분</h3>
+<table>
+<tr><th style="width:108px">부분</th><th>하는 일</th></tr>
+<tr><td>계산 도구</td><td class="plain">발주 수량, 폐기 위험, 근무표 배정, 놓칠 매출. 모델은 숫자를 지어내지 않고 도구 결과를 씀</td></tr>
+<tr><td>후속 조치</td><td class="plain">실행 뒤 꼭 물어야 할 승인이 빠지면 코드가 이어서 물음</td></tr>
+<tr><td>중복 거르기</td><td class="plain">같은 입력은 모델을 부르지 않고 건너뜀</td></tr>
+<tr><td>기록</td><td class="plain">대표와 담당 에이전트가 부른 도구를 모두 남김 (누가, 무엇을, 어떤 입력으로)</td></tr>
+</table>
+<h3>실행 순서 기록 (결근, 일용직 거절)</h3>
+<div class="seq"><span>task → 근무표</span><i>→</i><span>handle_urgent_absence</span><i>→</i><span>task → 결근 손해</span><i>→</i><span>assess_absence_impact</span><i>→</i><span class="x">request_on_call_staff 거절</span><i>→</i><span class="v">apply_absence_order_cut 승인</span><i>→</i><span>submit_order_draft ×2</span></div>
+<h3>제출 기록에서 본 사용 현황</h3>
+<div class="big">
+<div><b>150건</b><span>제출 실행 기록</span></div>
+<div><b>146번</b><span>담당에게 맡김(task)</span></div>
+<div><b>14건</b><span>두 담당 이상에게 맡김</span></div>
+<div><b>103 / 3</b><span>승인 / 거절</span></div>
+</div>
+<table>
+<tr><th>담당 에이전트</th><th class="n">맡은 기록</th><th>주로 맡은 일</th></tr>
+<tr><td>발주</td><td class="n">73건</td><td class="plain">마감 뒤 발주 추천, 발주 입력 점검</td></tr>
+<tr><td>근무표</td><td class="n">49건</td><td class="plain">주간 근무표, 직원 요청, 긴급 결근</td></tr>
+<tr><td>결근 손해</td><td class="n">14건</td><td class="plain">대타가 없을 때 호출 또는 발주 줄이기</td></tr>
+<tr><td>동네 일정</td><td class="n">10건</td><td class="plain">행사, 공사, 소문 확인</td></tr>
+</table>
+<p class="note">Deep Agents가 기본으로 주는 할 일 목록과 파일 도구는 제출 기록에서 쓰이지 않았습니다.</p>
+<footer><span>사장님 비서 (미스터초밥왕)</span><span>6 / 10</span></footer>
+</section>
+
+<!-- 7 -->
+<section class="p">
+<h2>대표 사례</h2>
+<p class="lede">실제 서버에서 처리한 한 건을 처음부터 끝까지 설명합니다. 사장님이 계란 16판을 넣으려다 160판을 입력했고, 비서가 발주서를 점검해 11판으로 고친 수정 발주서를 만들었습니다.</p>
+<ul><li><b>사용자:</b> 정미경 사장님. 계란은 이천계란농장에서 받음</li>
+<li><b>입력:</b> 발주 앱 입력 “이천계란농장, 계란(특란) 160판, 12/19 납품” (발주 번호 PO1216-DEMO1)</li>
+<li><b>판단:</b> 평소의 11배가 넘고 대부분 버리게 되므로 수정 발주를 제안</li>
+<li><b>결과:</b> 11판으로 고친 수정 발주서와 거래처에 보낼 문자</li></ul>
+<figure class="fig"><img src="egg_trail.png" alt="판단 기록 화면의 계란 160판 발주 입력 카드. 비서가 본 것 발주 실수 점검, 비서 판단 계란 160에서 11판, 폐기 예상 88판, 사장님 결정 승인, 밖으로 나간 것 이천계란농장 수정 발주"><figcaption>판단 기록 화면 (실제 서버). 들어온 일, 비서가 부른 도구, 판단, 사장님 결정, 나간 결과물이 한 카드에 남습니다.</figcaption></figure>
+<h3>처리 순서</h3>
+<div class="seq"><span>발주 입력 도착</span><i>→</i><span>task → 발주 담당</span><i>→</i><span>check_order_mistakes</span><i>→</i><span>request_order_correction</span><i>→</i><span class="v">사장님 승인</span><i>→</i><span>수정 발주서</span></div>
+<div class="two">
+<div style="display:grid;gap:8px;align-content:start">
+<h3 style="margin-top:0">비서가 찾은 근거</h3>
+<table>
+<tr><th style="width:96px">항목</th><th>값</th></tr>
+<tr><td>평소 발주량</td><td class="plain">평소 중앙값의 11.4배</td></tr>
+<tr><td>폐기 위험</td><td class="plain">유통기한 21일 동안 쓸 양 약 82판. 약 88판(764,566원어치) 폐기 예상, 폐기 한도 4% 초과</td></tr>
+<tr><td>제안</td><td class="plain">추천량 11판으로 고치기</td></tr>
+<tr><td>금액</td><td class="plain">1,390,400원 → 95,590원</td></tr>
+</table>
+</div>
+<div style="display:grid;gap:8px;align-content:start">
+<h3 style="margin-top:0">승인 후 만든 문자</h3>
+<div class="msg"><div class="to">받는 곳: 이천계란농장</div>안녕하세요, 282브런치&amp;샐러드입니다.<br>앞서 넣은 발주를 아래 수량으로 고쳐 주세요.<br>- 계란(특란) 11판(30구)<br>감사합니다.</div>
+</div></div>
+<h3>다음 단계</h3>
+<ul><li>문자와 함께 수정 발주서(품목, 수량, 단가, 합계 95,590원)가 파일로 만들어집니다.</li>
+<li>거래처 전송은 연결하지 않았습니다. 사장님이 화면에서 문자를 복사해 보냅니다.</li>
+<li>같은 입력이 다시 들어오면 중복으로 보고 처리하지 않습니다 (8쪽).</li></ul>
+<p class="note">기록: runs/submitted/06_server_egg_correction.jsonl (웹 서버가 12/18에 처리).</p>
+<footer><span>사장님 비서 (미스터초밥왕)</span><span>7 / 10</span></footer>
+</section>
+
+<!-- 8 -->
+<section class="p">
+<h2>알림 판단과 통제</h2>
+<p class="lede">상관없는 소식이나 이미 처리한 일에는 사장님을 부르지 않습니다. 밖으로 나가는 일은 승인 전에 실행되지 않고, 모델이 놓친 부분은 프로그램이 다시 확인합니다.</p>
+<table>
+<tr><th style="width:150px">들어온 일</th><th style="width:66px">판단</th><th>사유 (기록)</th></tr>
+<tr><td>밤 9시 축구 중계 제보</td><td><span class="tag q">개입 안 함</span></td><td class="plain">영업이 끝난 뒤이고 TV 중계라 점심 손님과 발주에 영향이 없음</td></tr>
+<tr><td>부산 콘서트</td><td><span class="tag q">개입 안 함</span></td><td class="plain">다른 지역 공연이라 매장 매출과 관련이 낮음</td></tr>
+<tr><td>같은 플리마켓 재제보</td><td><span class="tag q">개입 안 함</span></td><td class="plain">이미 캘린더에 있고 알린 일정</td></tr>
+<tr><td>출처 없는 공연 소문</td><td><span class="tag q">기록 안 함</span></td><td class="plain">날짜와 근거를 찾지 못해 캘린더에 적지 않음</td></tr>
+<tr><td>평소와 같은 정기 발주</td><td><span class="tag q">조용히 넘김</span></td><td class="plain">중복, 누락, 단위, 단가에 문제가 없어 고치지 않음</td></tr>
+<tr><td>같은 발주 재전송</td><td><span class="tag">중복</span></td><td class="plain">같은 입력이라 모델을 부르지 않고 건너뜀</td></tr>
+<tr><td>매장 앞 도로 공사</td><td><span class="tag ok">알림</span></td><td class="plain">점심 피크와 겹쳐 배달 -12%. 사장님 알림 승인</td></tr>
+<tr><td>계란 160판 입력</td><td><span class="tag ok">수정 제안</span></td><td class="plain">평소의 11배, 약 88판 폐기 예상. 수정 발주 승인</td></tr>
+<tr><td>결근, 일용직 제안</td><td><span class="tag no">거절</span></td><td class="plain">사장님이 “일용직은 부르지 마”라고 거절. 대신 줄인 발주서를 승인</td></tr>
+</table>
+<h3>승인이 필요한 일 7가지</h3>
+<table>
+<tr><th style="width:205px">도구</th><th>하는 일</th><th style="width:72px">기능</th></tr>
+<tr><td>submit_order_draft</td><td class="plain">거래처 발주서 만들기</td><td class="plain">발주</td></tr>
+<tr><td>request_order_correction</td><td class="plain">이미 넣은 발주 고치기</td><td class="plain">발주</td></tr>
+<tr><td>send_owner_alert</td><td class="plain">사장님께 동네 일정 알림</td><td class="plain">동네 일정</td></tr>
+<tr><td>publish_schedule</td><td class="plain">근무표를 직원에게 공지</td><td class="plain">근무표</td></tr>
+<tr><td>request_on_call_staff</td><td class="plain">일용직 호출</td><td class="plain">결근 손해</td></tr>
+<tr><td>apply_absence_order_cut</td><td class="plain">결근 날 발주 줄이기</td><td class="plain">결근 손해</td></tr>
+<tr><td>revert_absence_order_cut</td><td class="plain">결근 취소 시 줄인 발주 되돌리기</td><td class="plain">결근 손해</td></tr>
+</table>
+<h3>프로그램이 다시 확인하는 것</h3>
+<ul><li>모델이 승인 요청을 빠뜨리면 실행 뒤 코드가 이어서 묻습니다. 사장님이 거절한 도구는 다시 묻지 않습니다.</li>
+<li>“일용직은 부르지 마” 같은 사장님 말은 모델이 잊어도 근무표와 결근 손해 도구가 직접 읽어 지킵니다.</li>
+<li>결근 사유는 직원 공지와 거래처 문자에 넣지 않습니다.</li></ul>
+<footer><span>사장님 비서 (미스터초밥왕)</span><span>8 / 10</span></footer>
+</section>
+
+<!-- 9 -->
+<section class="p">
+<h2>개인화와 판단 정확성</h2>
+<p class="lede">같은 결근이라도 사장님의 성향과 남긴 말에 따라 비서의 제안이 달라집니다. 판단이 맞는지는 정답을 미리 정해 둔 문제로 따로 채점했습니다.</p>
+<h3>같은 결근, 다른 제안</h3>
+<p>12/19(토) 주방 직원 1명이 결근하고 대타가 없는 같은 상황을 세 가지 사장님 설정으로 실행했습니다.</p>
+<table>
+<tr><th style="width:170px">사장님 설정</th><th>비서의 제안 (기록)</th><th style="width:76px">결정</th></tr>
+<tr><td>재료가 떨어지는 게 싫음</td><td class="plain">일용직 호출. 호출 72,000원, 놓칠 매출 최대 235,300원</td><td><span class="tag ok">승인</span></td></tr>
+<tr><td>인건비를 아끼려 함</td><td class="plain">발주 줄이기. 햄 5팩 → 4팩 초안, 메뉴 축소 판단 요청</td><td><span class="tag ok">승인</span></td></tr>
+<tr><td>지난주 “일용직은 부르지 마”</td><td class="plain">일용직 이야기를 꺼내지 않고 발주 줄이기만 제안</td><td><span class="tag ok">승인</span></td></tr>
+</table>
+<ul><li>거절하며 남긴 말은 저장되어 다음 판단부터 모든 기능의 지시문에 들어갑니다. 사장님은 화면에서 지울 수 있습니다.</li>
+<li>기록: runs/submitted/02, 03, 04 파일. 시연 장면 S7, S8에서도 같은 흐름을 확인했습니다.</li></ul>
+<h3>정답지 채점 결과</h3>
+<table>
+<tr><th>영역</th><th class="n">문제</th><th class="n">통과</th><th>틀린 문제</th></tr>
+<tr><td>발주</td><td class="n">20</td><td class="n">18</td><td class="plain">문제없는 채소 발주를 고치자고 함(오경보), 최소 주문액 미달을 말하지 않음</td></tr>
+<tr><td>근무표</td><td class="n">14</td><td class="n">14</td><td class="plain">없음</td></tr>
+<tr><td>결근 손해</td><td class="n">3</td><td class="n">3</td><td class="plain">없음</td></tr>
+<tr class="sum"><td>합계</td><td class="n">37</td><td class="n">35</td><td class="plain">Claude Sonnet 5.5, 12/17 밤 재채점</td></tr>
+<tr><td>동네 일정</td><td class="n">9</td><td class="n">9</td><td class="plain">별도 채점. 검색 키가 필요해 GPT 모델로 12/17 실행</td></tr>
+</table>
+<ul><li>정답은 실행 전에 팀이 정해 두었습니다. 틀린 2건은 앞 문제를 승인한 결과가 발주 장부에 남아 생긴 것으로 보이며, 도구를 따로 부르면 정답대로 나옵니다.</li>
+<li>1주일 연속 실행(32건)에서는 정답이 있는 21건 중 20건이 통과했습니다. 틀린 1건은 위 발주 오경보와 같습니다.</li></ul>
+<h3>결근 규칙 시험 (모델 없이)</h3>
+<p>직원, 날짜, 연락 시각, 사장님 성향, “일용직 부르지 마” 여부를 섞은 100가지 결근 상황에서 규칙 10개를 검사했습니다. 100건 모두 통과했습니다. 고치기 전에는 사장님 말을 모델이 잊을 때 일용직을 부르는 문제로 85건만 통과했습니다.</p>
+<footer><span>사장님 비서 (미스터초밥왕)</span><span>9 / 10</span></footer>
+</section>
+
+<!-- 10 -->
+<section class="p">
+<h2>재현 방법과 한계</h2>
+<p class="lede">API 키 없이도 제출 기록과 숫자를 다시 확인할 수 있습니다. 확인하지 못한 부분은 한계에 적었습니다.</p>
+<table>
+<tr><th style="width:165px">실행 기록</th><th class="n">건수</th><th>내용</th></tr>
+<tr><td>01_demo_day</td><td class="n">8</td><td class="plain">개입 안 함, 근무표 공지, 발주 추천, 조용히 넘김, 계란 수정, 중복, 일용직 거절, 사장님 말 기억</td></tr>
+<tr><td>02~04 결근 3종</td><td class="n">3</td><td class="plain">같은 결근, 사장님 설정만 다르게 (9쪽)</td></tr>
+<tr><td>05_demo_event_scout</td><td class="n">1</td><td class="plain">구청 도로 공사 문자 → 사장님 알림</td></tr>
+<tr><td>06_server_egg_correction</td><td class="n">1</td><td class="plain">웹 서버가 처리한 계란 160판 수정 (7쪽)</td></tr>
+<tr><td>week</td><td class="n">32</td><td class="plain">1주일 연속 실행과 채점표</td></tr>
+<tr><td>benchmark</td><td class="n">105</td><td class="plain">정답지 실행 기록과 채점표, 재채점 기록</td></tr>
+</table>
+<div class="code"># 키 없이: 제출 기록·재채점·키 노출·단위 테스트 확인 (약 40초)
+uv sync &amp;&amp; uv run python scripts/verify_submission.py
+# 모델 키가 있으면: 시연 장면, 1주일 다시 실행
+uv run python scripts/demo_day.py data/examples/282brunch/demo_day/scenario.json --out runs/demo_day
+./scripts/run_week.sh</div>
+<table>
+<tr><th style="width:96px">구분</th><th>내용</th></tr>
+<tr><td>기존 자산</td><td class="plain">없음. 저장소 첫 커밋은 12/14. 예시 매장은 공개 정보를 바탕으로 만든 가상 데이터</td></tr>
+<tr><td>공개 패키지</td><td class="plain">deepagents, langchain, langgraph, langsmith, fastapi, trafilatura, Next.js, shadcn/ui. 검색은 네이버 검색 API</td></tr>
+<tr><td>대회 기간 구현</td><td class="plain">대표·담당 에이전트 4개와 도구, 자동 실행기, 승인과 후속 조치, 공용 캘린더, 사장님 말 기억, 웹 화면, 가상 매장 자료, 정답지와 채점기. 코딩 에이전트(Claude Code) 사용</td></tr>
+</table>
+<h3>한계</h3>
+<ul><li>가상 매장에서만 시험했습니다. 실제 가게에서 써 보지 않았습니다.</li>
+<li>거래처와 직원에게 자동으로 보내지 않습니다. 사장님이 문자를 복사해 보냅니다.</li>
+<li>매출은 준비한 자료를 씁니다. 계산대(POS)와 연결하지 않았습니다.</li>
+<li>정답지는 팀이 직접 만들었습니다. 실제 가게 자료로 정확도를 재지 않았습니다.</li>
+<li>사장님이 아낀 시간(약 375분 → 약 22분)은 추정입니다. 사장님 인터뷰로 확인하지 않았습니다.</li>
+<li>발주 정답지에서 2건이 틀렸습니다 (9쪽). 앞선 승인 결과가 장부에 남는 문제로 보고 있습니다.</li>
+<li>동네 일정 기록 일부는 다른 모델(GPT)로 실행해 모델 간 비교가 아닙니다.</li></ul>
+<footer><span>사장님 비서 (미스터초밥왕)</span><span>10 / 10</span></footer>
+</section>
+
+</main></body></html>

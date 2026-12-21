@@ -1,82 +1,67 @@
-# 사장님 비서 — 자영업 식당 사장님을 위한 개인화 에이전트
+# 사장님 비서
 
-[2026 LangChain Personal Agent Hackathon](https://aifactory.space/ko/competitions/9326) 출품작.
-LangChain **Deep Agents** 로 만든, 동네 식당 사장님 한 분을 위한 에이전트입니다.
+동네 식당 사장님 한 분을 위한 AI 비서입니다.
+[2026 LangChain Personal Agent Hackathon](https://aifactory.space/ko/competitions/9326) 출품작이고, 팀 **미스터초밥왕**(진범, 동혁, 경찬)이 만들었습니다.
 
-> 사장님이 매번 묻지 않아도 매출·발주·주변 이벤트를 보고 지금 할 일을 알아차리고,
-> 바로 쓸 수 있는 발주표나 준비 체크리스트까지 만들어 둡니다.
+> 사장님이 매번 묻지 않아도 비서가 할 일을 먼저 알아차리고, 거래처에 보낼 발주 문자나 직원 공지문까지 준비해 둡니다.
+> 사장님은 승인이나 거절만 하면 됩니다.
 
-## 심사위원께: 5분 안에 확인하는 법
+![판단 기록 화면: 들어온 일, 비서가 본 것, 비서 판단, 사장님 결정, 밖으로 나간 것](docs/submission/설명서_10쪽/trail.jpg)
 
-| 하고 싶은 것 | 방법 | 키 필요 |
+## 어떤 문제를 푸나
+
+직원 10명과 브런치 가게를 하는 사장님은 오후 2시 30분에 문을 닫은 뒤에도 일이 많습니다.
+내일 쓸 재료를 주문하고, 다음 주 근무표를 짜고, 갑자기 못 나오는 직원이 생기면 대타를 찾습니다.
+바쁘다 보니 계란 16판을 160판으로 잘못 넣기도 하고, 가게 앞 도로 공사를 모르고 문을 열기도 합니다.
+
+## 비서가 하는 일
+
+| 일 | 비서가 하는 일 | 사장님이 받는 것 |
 | --- | --- | --- |
-| 화면으로 한눈에 보기 | [`docs/demo/index.html`](docs/demo/index.html) 을 브라우저로 열기. 실제 실행 기록을 휴대폰 화면으로 재생 (9장면 + 1주일) | 없음 |
-| 제출 숫자가 기록과 맞는지 | `uv sync && uv run python scripts/verify_submission.py` → 필수 기록 네 종류·재채점·키 노출·단위 테스트를 표로 출력 (약 40초) | 없음 |
-| 에이전트를 직접 돌려 보기 | 아래 [실행](#실행)의 `scripts/demo_day.py` | 모델 키 |
-| 설명서·예상 질문 | [`docs/submission/`](docs/submission/README.md) | 없음 |
+| 마감 뒤 발주 | 판매량과 남은 재료를 보고 내일 주문할 양을 계산 | 거래처별 발주 문자 |
+| 발주 실수 | 입력한 발주를 평소와 비교해 이상한 수량, 중복, 빠진 품목을 찾음 | 고친 발주서 |
+| 동네 일정 | 근처 행사, 공연, 경기, 도로 공사를 보고 손님이 늘지 줄지 계산 | 사장님 알림 |
+| 근무표 | 휴무 요청과 계약 시간을 맞춰 다음 주 근무표를 짬 | 직원 단톡방 공지문 |
+| 직원 결근 | 대타를 찾고, 없으면 놓칠 매출과 일용직 비용을 비교 | 일용직 호출 또는 줄인 발주서 |
 
-| 결과 (가상 매장, `anthropic:claude-sonnet-5-5`) | 값 | 기록 |
+기능끼리도 이어집니다. 동네 행사로 손님이 늘 것 같으면 그날 발주와 근무 인원을 다시 봅니다. 대타를 못 구한 날은 그만큼 발주를 줄입니다.
+
+## 사장님은 고르기만 합니다
+
+- **알아서 움직입니다.** 정해진 시각(아침 일정 점검, 마감 뒤 발주, 목요일 근무표)과 들어온 소식(발주 입력, 결근 연락, 손님 제보)에 맞춰 비서가 스스로 일을 시작합니다.
+- **필요 없으면 조용합니다.** 영업이 끝난 밤의 축구 중계나 다른 지역 공연처럼 가게와 상관없는 일에는 사장님을 부르지 않습니다. 같은 일이 두 번 들어와도 한 번만 처리합니다.
+- **밖으로 나가는 일은 허락을 받습니다.** 발주, 발주 수정, 근무표 공지, 사장님 알림, 일용직 호출 등 7가지는 사장님이 승인하기 전에는 실행되지 않습니다.
+- **한 번 하신 말은 기억합니다.** 거절하면서 "일용직은 부르지 마"라고 남기면, 다음부터는 일용직 이야기를 꺼내지 않고 다른 방법을 제안합니다.
+- **한 일은 모두 남깁니다.** 무엇이 들어왔고, 무엇을 봤고, 사장님이 무엇을 결정했는지 화면의 '판단 기록'에서 볼 수 있습니다.
+
+## 결과
+
+예시 매장은 성남 구미동 「282브런치&샐러드」입니다. 매장, 직원, 매출은 공개 정보를 바탕으로 만든 가상 데이터입니다.
+
+| 확인한 것 | 결과 | 기록 |
 | --- | --- | --- |
-| 팀 정답지 재채점 | 37건 중 35건 통과 (잡아야 할 실수 14/15) | [`runs/submitted/benchmark/rerun_1217_night`](runs/submitted/benchmark/rerun_1217_night) |
-| 사장님 1주일 연속 실행 | 이벤트 32건 → 승인 26번, 결과물 26개. 채점 21건 중 20건 통과 | [`runs/submitted/week`](runs/submitted/week/README.md) |
-| 잡아낸 발주 실수 (1주일) | 약 177만 원 (계란 160판 오입력 등) | 같은 곳 |
-| 사장님 손이 간 시간 (추정) | 손으로 약 375분 → 승인만 약 22분 | 같은 곳 |
+| 팀이 미리 정한 정답 문제 | 37건 중 35건 통과 (잡아야 할 실수 15건 중 14건) | [`benchmark/rerun_1217_night`](runs/submitted/benchmark/rerun_1217_night) |
+| 동네 일정 정답 문제 | 9건 모두 통과 | [`benchmark/eval_event.jsonl`](runs/submitted/benchmark/eval_event.jsonl) |
+| 사장님의 1주일을 이어서 맡기기 | 들어온 일 32건, 정답이 있는 21건 중 20건 통과 | [`week`](runs/submitted/week/README.md) |
+| 1주일 동안 잡아낸 발주 실수 | 주문 금액 기준 약 177만 원 (계란 160판 오입력 등) | 같은 곳 |
+| 결근 상황 100가지 (모델 없이 규칙만) | 100건 모두 통과 | [`stress`](runs/submitted/stress/stress_report.md) |
 
-## 기능
+AI 모델 실행 기록은 대부분 `anthropic:claude-sonnet-5-5`로 돌렸습니다. 사장님이 아낀 시간(손으로 약 375분 → 비서와 약 22분)은 추정치입니다.
 
-| # | 기능 | 담당 | 패키지 | 하는 일 |
-|---|------|------|--------|---------|
-| 1 | 매출·발주 비서 | 동혁 | [`features/sales_ordering`](src/restaurant_agent/features/sales_ordering) | 매출·발주 이력 분석 → 발주 추천 → 입력된 발주의 실수 확인 |
-| 2 | 이벤트 탐색 비서 | 진범 | [`features/event_scout`](src/restaurant_agent/features/event_scout) | 웹 검색으로 국가대표 경기·지역 행사·SNS 화제 등 매출 영향 이벤트 탐지 및 알림 |
-| 3 | 근무표 비서 | 경찬 | [`features/shift_scheduler`](src/restaurant_agent/features/shift_scheduler) | 직원 요청(휴무·교대)을 반영해 주간 근무표 초안 자동 작성·검사. 직원 평가·근태·불화 판단은 사장님이 직접 입력 |
-| 1↔3 | 매장 트윈 (근무표↔발주 연결) | 경찬 | [`features/store_twin`](src/restaurant_agent/features/store_twin) | 긴급 결근으로 빈 칸이 생기면 30분 단위로 손님·일손을 비교해 놓칠 매출 계산 → 일용직 호출 vs 발주 줄이기 판단 후 승인 요청 |
+## 심사위원께: 빠르게 확인하기
 
-## 구조
+| 하고 싶은 것 | 방법 | API 키 |
+| --- | --- | --- |
+| 작품을 한 번에 이해하기 | [설명서 PDF 10쪽](docs/submission/설명서_10쪽/사장님비서_설명서.pdf) | 필요 없음 |
+| 제출한 숫자가 기록과 맞는지 보기 | `uv sync && uv run python scripts/verify_submission.py` (약 40초) | 필요 없음 |
+| 실제 실행 기록 보기 | [`runs/submitted/`](runs/submitted/README.md): 실행 150건. 나선 일, 개입하지 않은 일, 거절, 중복이 모두 들어 있음 | 필요 없음 |
+| 비서를 직접 돌려 보기 | 아래 [직접 실행하기](#직접-실행하기) | 모델 키 |
 
-```
-정기 일정(프로필 영업시간) ┐
-받은편지함 runs/inbox.jsonl ┼─▶ 자동 실행기(서버 백그라운드) ─▶ 메인 Deep Agent (오케스트레이터)
-이벤트 JSONL 재생(CLI)     ┘
-                       ├─ 개입할 이유 없음 → [NO_ACTION] + 보류 사유
-                       ├─ task → sales_ordering 서브에이전트 ─ 도구들 (발주 제출은 승인 필요)
-                       ├─ task → event_scout   서브에이전트 ─ 도구들 (알림 발송은 승인 필요)
-                       ├─ task → shift_scheduler 서브에이전트 ─ 도구들 (근무표 공지는 승인 필요)
-                       └─ task → store_twin    서브에이전트 ─ 결근 날 일용직 호출 vs 발주 줄이기 (둘 다 승인 필요)
-                     ─▶ 결과물 1개 + 근거   ─▶ runs/*.jsonl, LangSmith trace
-```
+`verify_submission.py`는 필수 기록 네 종류(행동, 개입 안 함, 거절, 중복), 재채점, 키 노출 여부, 단위 테스트를 확인해 표로 보여 줍니다.
 
-```
-src/restaurant_agent/
-├── cli.py                 # 실행 진입점 (replay, features, calendar, store, serve)
-├── core/                  # 공통 코어 — 모든 기능이 함께 씀 (변경은 별도 PR)
-│   ├── agent.py           #   메인 Deep Agent 조립
-│   ├── feature.py         #   Feature 인터페이스 + 자동 등록
-│   ├── profile.py         #   사장님 프로필 (개인화)
-│   ├── location.py        #   매장 위치 (가상 매장), 주변 경기장·공연장
-│   ├── runner.py          #   이벤트 1건 실행 + 승인 대기/재개 (CLI·웹 공용)
-│   ├── events.py          #   이벤트 모델, JSONL 재생, 중복 제거
-│   ├── runlog.py          #   실행 기록 (제출용)
-│   ├── trace.py           #   하위 에이전트까지 모든 도구 호출 기록 (콜백)
-│   ├── calendar.py        #   공용 캘린더 (이벤트·수요 영향·변동 이력, ICS 내보내기)
-│   ├── calendar_tools.py  #   모든 기능이 쓰는 캘린더 읽기 도구
-│   └── config.py
-├── web/api.py             # 사장님 화면용 API (FastAPI)
-└── features/
-    ├── sales_ordering/    # 기능 1 (__init__.py 의 FEATURE, tools.py, prompts.py)
-    ├── event_scout/       # 기능 2
-    ├── shift_scheduler/   # 기능 3
-    └── store_twin/        # 기능 1↔3 연결 (긴급 결근 → 매출 영향 → 호출 또는 발주 줄이기)
-web/                       # 사장님 화면 (Next.js + shadcn, 흑백) — web/README.md
-data/examples/             # 예제 데이터 (가상) — 프로필, 기능별 events.jsonl, CSV
-tests/                     # core/, 기능별 폴더
-```
+## 직접 실행하기
 
-기능은 `features/<이름>/__init__.py` 에서 `FEATURE` 를 노출하면 **자동 등록**됩니다.
-그래서 기능 브랜치들이 공통 파일을 건드리지 않고 각자 개발한 뒤 병합할 수 있습니다.
-
-## 실행
-
-Python 3.11+ 와 [uv](https://docs.astral.sh/uv/) 를 씁니다.
+Python 3.11 이상과 [uv](https://docs.astral.sh/uv/)가 필요합니다.
 
 ```bash
 uv sync
@@ -86,45 +71,25 @@ uv sync
 cp .env.example .env
 ```
 
-프로젝트 루트의 `.env` 에 키를 넣습니다 (git 에 올라가지 않음). 기본 모델은 `AGENT_MODEL=openai:gpt-6-luna` 이고,
-이 값만 바꾸면 다른 모델로 교체됩니다 (예: `anthropic:claude-sonnet-5-5`).
+`.env`에 모델 키를 넣습니다. 이 파일은 저장소에 올라가지 않습니다.
+모델은 `AGENT_MODEL` 한 줄로 바꿉니다. 기본값은 `openai:gpt-6-luna`이고, 제출 기록은 주로 `anthropic:claude-sonnet-5-5`로 만들었습니다.
+동네 일정 검색에는 네이버 검색 API 키(`NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET`)를 씁니다.
 
-```bash
-uv run restaurant-agent features
-```
-
-```bash
-uv run restaurant-agent replay data/examples/*/events.jsonl
-```
-
-282브런치(기본 프로필) 한 주를 재생하고 정답지로 채점하려면 (`.env` 의 `SHIFT_SCHEDULER_DATA_DIR` 가 282 폴더여야 함):
-
-```bash
-uv run restaurant-agent replay data/examples/282brunch/agent/*/events.jsonl --auto-approve y
-```
-
-```bash
-uv run python scripts/score_runs.py runs/
-```
-
-심사위원용 3분 데모(사장님의 열흘 9장면: 침묵·동네 도로 공사 알림·근무표·발주·오타 잡기·중복·결근 거절+한마디·일주일 뒤 기억)는
-장면마다 사장님 결정(승인·거절·거절하며 한마디)을 대본대로 넣어 재생합니다. 결과는 `runs/demo_day/summary.md`, 제출 기록은 [runs/submitted/](runs/submitted/README.md).
+**사장님의 하루 장면 돌려 보기** (근무표, 발주, 계란 오타, 중복, 결근과 거절, 일주일 뒤 기억):
 
 ```bash
 uv run python scripts/demo_day.py data/examples/282brunch/demo_day/scenario.json --out runs/demo_day
 ```
 
-일부러 틀린 발주·휴무 겹침·품절·동네 일정 함정 같은 실패 사례 모음은 [data/examples/282brunch/eval/](data/examples/282brunch/eval/README.md),
-비개발자용 단계별 실행 순서는 [docs/run_checklist.md](docs/run_checklist.md).
+결과는 `runs/demo_day/summary.md`에 남습니다. 장면마다 사장님 결정(승인, 거절, 거절하며 한마디)은 대본대로 넣습니다.
 
-승인 요청이 나오면 터미널에서 `y/N` 으로 답합니다. 데모/테스트에서는 `--auto-approve y` 또는 `n`.
-결과는 `runs/YYYYMMDD.jsonl` 에 이벤트당 한 줄(acted / no_action / rejected / duplicate)로 남고,
-실행 기록의 `tool_calls` 에는 메인·하위 에이전트가 부른 모든 도구가 순서대로 (누가, 입력, 결과 요약, 승인·거절) 남고, 화면의 실행 기록에서 펼쳐 볼 수 있습니다. LangSmith 없이도 근거를 따라갈 수 있습니다.
-`LANGSMITH_TRACING=true` 이고 `LANGSMITH_API_KEY` 가 있으면 LangSmith 에도 trace 가 남습니다 (선택).
+**사장님의 1주일 이어서 돌려 보기** (끝나면 채점표를 보여 줌):
 
-### 사장님 화면 (웹)
+```bash
+./scripts/run_week.sh
+```
 
-Node 20+ 가 필요합니다. API 와 화면을 각각 띄웁니다. 자세한 건 [web/README.md](web/README.md).
+**사장님 화면 띄우기** (Node 20 이상 필요, 자세한 건 [web/README.md](web/README.md)):
 
 ```bash
 uv run restaurant-agent serve
@@ -134,41 +99,88 @@ uv run restaurant-agent serve
 cd web && npm install && npm run dev
 ```
 
-http://localhost:3000 에서 대시보드·캘린더·승인·매장 위치 설정을 볼 수 있습니다.
+http://localhost:3000 에서 오늘, 캘린더, 근무표, 실행·승인, 판단 기록, 알림, 매장 설정 화면을 볼 수 있습니다.
+서버가 켜져 있으면 비서가 정해진 시각과 받은편지함(`runs/inbox.jsonl`)을 보고 스스로 일합니다. 사장님은 화면에서 승인만 합니다.
 
-#### 자동 실행 (사장님이 시키지 않아도)
-
-API 서버가 켜져 있으면 자동 실행기([`web/autopilot.py`](src/restaurant_agent/web/autopilot.py))가 백그라운드에서 돕니다.
-사장님은 버튼으로 에이전트를 부르지 않고, 밖으로 나가는 일(알림·발주·근무표 공지)만 승인·거절합니다.
-
-- **정기 일정** ([`core/schedule.py`](src/restaurant_agent/core/schedule.py)): 프로필의 영업시간·정기 휴무로 정합니다.
-  282브런치는 영업일 07:00 아침 동네 일정 점검, 14:40 마감 후 매출 정리·발주 추천, 목요일 10:00 다음 주 근무표.
-- **받은편지함** `runs/inbox.jsonl`: 바깥에서 생긴 일(손님 제보, 직원 요청, 발주 입력)을 한 줄씩 붙이면 몇 초 안에 처리합니다.
-  POS·직원 앱 연동 자리이며, 화면의 데모 카드('이 일이 일어나게 하기')도 여기로 넣습니다. 같은 id 는 '중복'으로만 기록합니다.
-- **빨리감기 데모**: 대시보드의 '빨리감기 데모'는 282브런치의 이틀(12/16~17)을 가상 시계로 흘려보냅니다
-  (정기 일정 + [`data/examples/demo_timeline.jsonl`](data/examples/demo_timeline.jsonl) 의 바깥 일).
-- 대시보드에서 끄고 켤 수 있고(상태는 `runs/autopilot.json`), 서버 시작 때부터 끄려면 `.env` 에 `AUTOPILOT=off`.
-- **승인 후 결과물**: 승인해서 실행된 일은 실행 기록의 `deliverables` 에 '바로 보낼 수 있는 것'으로 남습니다
-  ([`core/deliverable.py`](src/restaurant_agent/core/deliverable.py)): 사장님 알림, 거래처에 보낼 발주 문자, 직원 단톡방 공지문.
-  아직 자동 발송 연동 전이라 화면(실행·승인)의 결과물 카드에서 복사해 보냅니다.
-- **재시작해도 승인 대기 유지**: 대화 상태는 `runs/checkpoints.pkl`, 승인 대기 목록은 `runs/pending_runs.json` 에 남아,
-  서버를 다시 켜도 같은 승인 요청을 이어서 처리합니다 (끝난 실행은 지움).
-
-테스트 (API 키 불필요):
+**테스트** (API 키 필요 없음):
 
 ```bash
 uv run pytest
 ```
 
-## 대회 요구사항 대응표
+## 어떻게 만들었나
 
-| 요구사항 | 위치 |
-|----------|------|
-| 사용자(대상·목표·선호) | `core/profile.py`, `data/examples/owner_profile.json` (282브런치), 비교용 `owner_profile_chicken.json` |
-| 입력 이벤트 1개 이상 | 자동 실행: 정기 일정 `core/schedule.py` + 받은편지함 `web/autopilot.py`, 로컬 재생: `core/events.py`, `data/examples/*/events.jsonl` |
-| 핵심 판단에 Deep Agents, 읽기 도구 1개 이상 | `core/agent.py`, 각 기능 `tools.py` |
-| 바로 쓸 수 있는 결과물 1개 | 오케스트레이터 프롬프트 (발주표 / 준비 체크리스트) |
-| 개입할 이유 없으면 아무것도 안 함, 외부 영향은 승인 후 | `[NO_ACTION]`, `Feature.approval_required` |
-| 입력·근거·도구 호출·최종 행동 추적 | `core/trace.py` + `core/runlog.py` (하위 에이전트 도구 호출 포함), 화면 '판단 기록'(`/trail`), 선택: LangSmith |
+LangChain **Deep Agents**로 대표 비서 하나와 담당 비서 넷을 만들었습니다.
+대표 비서가 들어온 일을 읽고 나설지 정한 뒤, 맞는 담당에게 일을 맡깁니다. 수량과 금액 계산은 AI가 아니라 프로그램이 합니다.
 
-제출물 체크리스트와 팀 작업 방식은 [CONTRIBUTING.md](CONTRIBUTING.md) 참고.
+| 담당 비서 | 하는 일 | 만든 사람 | 폴더 |
+| --- | --- | --- | --- |
+| 발주 | 발주 추천, 발주 실수 찾기 | 동혁 | [`features/sales_ordering`](src/restaurant_agent/features/sales_ordering) |
+| 동네 일정 | 행사와 공사 찾기, 손님 증감 계산 | 진범 | [`features/event_scout`](src/restaurant_agent/features/event_scout) |
+| 근무표 | 근무표 짜기, 대타 찾기, 공지 | 경찬 | [`features/shift_scheduler`](src/restaurant_agent/features/shift_scheduler) |
+| 결근 손해 | 일용직을 부를지, 발주를 줄일지 계산 | 경찬 | [`features/store_twin`](src/restaurant_agent/features/store_twin) |
+
+공통 부분(대표 비서, 자동 실행, 승인, 기록)과 화면은 진범이 맡았고, 판단 기록과 근무표 화면, 아침 브리핑은 경찬이 더했습니다.
+
+```
+정기 일정 · 받은편지함 ─▶ 자동 실행기 ─▶ 대표 비서 (Deep Agents)
+                                      ├─ 상관없는 일 → 아무것도 안 함 (이유만 기록)
+                                      ├─ 발주 담당 ─┐
+                                      ├─ 동네 일정 담당 ─┤  밖으로 나가는 도구는
+                                      ├─ 근무표 담당 ─┤  사장님 승인 뒤에만 실행
+                                      └─ 결근 손해 담당 ─┘
+                                  ─▶ 결과물(발주 문자 · 공지문 · 알림) + 실행 기록
+```
+
+<details>
+<summary>폴더 구조 (개발자용)</summary>
+
+```
+src/restaurant_agent/
+├── cli.py                 # 실행 진입점 (replay, features, calendar, store, serve)
+├── core/                  # 모든 기능이 함께 쓰는 부분 (변경은 별도 PR)
+│   ├── agent.py           #   대표 비서 조립
+│   ├── feature.py         #   담당 비서 인터페이스 + 자동 등록
+│   ├── profile.py         #   사장님 프로필 (개인화)
+│   ├── runner.py          #   이벤트 1건 실행 + 승인 대기/재개 + 후속 조치
+│   ├── events.py          #   이벤트, 재생, 중복 거르기
+│   ├── runlog.py, trace.py#   실행 기록 (담당 비서의 도구 호출까지)
+│   ├── calendar.py        #   공용 캘린더 (동네 일정과 손님 증감)
+│   └── schedule.py        #   정기 일정
+├── web/api.py, autopilot.py  # 화면용 API, 자동 실행기
+└── features/              # 담당 비서 4개 (폴더를 추가하면 자동 등록)
+web/                       # 사장님 화면 (Next.js)
+data/examples/             # 가상 매장 데이터, 시연 장면, 정답 문제
+runs/submitted/            # 제출한 실행 기록
+tests/                     # 테스트
+```
+
+담당 비서는 `features/<이름>/__init__.py`에서 `FEATURE`를 내보내면 자동으로 등록됩니다. 그래서 세 사람이 공통 파일을 건드리지 않고 각자 만든 뒤 합칠 수 있었습니다.
+
+이벤트 파일을 터미널에서 재생하려면 `uv run restaurant-agent replay <events.jsonl>`을 씁니다. 승인 요청에는 `y/N`으로 답하고, 시험할 때는 `--auto-approve y`를 붙입니다. 결과는 `runs/YYYYMMDD.jsonl`에 남습니다. `LANGSMITH_TRACING=true`와 `LANGSMITH_API_KEY`가 있으면 LangSmith에도 남습니다.
+
+</details>
+
+## 대회 요구 사항과 위치
+
+| 요구 사항 | 어디서 보나 |
+| --- | --- |
+| 누구를 위한 비서인가 | 사장님 프로필 [`owner_profile.json`](data/examples/owner_profile.json), 비교용 [`owner_profile_chicken.json`](data/examples/owner_profile_chicken.json) |
+| 들어오는 일 | 정기 일정 [`core/schedule.py`](src/restaurant_agent/core/schedule.py), 받은편지함 [`web/autopilot.py`](src/restaurant_agent/web/autopilot.py), 이벤트 재생 [`core/events.py`](src/restaurant_agent/core/events.py) |
+| Deep Agents로 판단 | 대표 비서 [`core/agent.py`](src/restaurant_agent/core/agent.py), 담당 비서마다 `tools.py` |
+| 바로 쓸 결과물 | 발주 문자, 공지문, 알림 [`core/deliverable.py`](src/restaurant_agent/core/deliverable.py) |
+| 할 일 없으면 가만히, 밖으로 나가는 일은 승인 뒤에 | `[NO_ACTION]`, 담당 비서마다 `APPROVAL_REQUIRED` |
+| 실행 기록 | [`core/trace.py`](src/restaurant_agent/core/trace.py), [`core/runlog.py`](src/restaurant_agent/core/runlog.py), 화면의 판단 기록, [`runs/submitted/`](runs/submitted/README.md) |
+
+## 한계
+
+- 가상 매장에서만 시험했습니다. 실제 가게에서 써 보지 않았습니다.
+- 거래처와 직원에게 자동으로 보내지 않습니다. 사장님이 화면에서 문자를 복사해 보냅니다.
+- 매출은 준비한 자료를 씁니다. 계산대(POS)와 연결하지 않았습니다.
+- 정답 문제는 팀이 직접 만들었습니다. 발주 문제 2건은 아직 틀립니다.
+
+## 더 보기
+
+- [설명서 PDF](docs/submission/설명서_10쪽/사장님비서_설명서.pdf), [제출 자료 모음](docs/submission/README.md)
+- [정답 문제와 실패 사례](data/examples/282brunch/eval/README.md), [단계별 실행 순서](docs/run_checklist.md)
+- [팀 작업 방식](CONTRIBUTING.md)
