@@ -120,3 +120,26 @@ def test_cancelled_event_hands_off_back_to_normal(env):
     payloads = [x["payload"] for x in _inbox(env)]
     assert all(p["status"] == "cancelled" for p in payloads)
     assert next(p for p in payloads if "demand_adjustment_pct" in p)["demand_adjustment_pct"] == 0
+
+
+def test_postponed_event_with_new_title_does_not_leave_two_events(env):
+    _save("구미동 탄천변 겨울 플리마켓", "local_festival", "2026-12-19T10:00", "분당구 구미동")
+    again = {
+        "title": "구미동 겨울 플리마켓",
+        "kind": "local_festival",
+        "start": "2026-12-20T10:00",
+        "location": "분당구 구미동",
+        "sources": SRC,
+        "expected_attendance": 3000,
+    }
+    r = T.save_calendar_event.invoke(again)
+    assert r["action"] == "possible_duplicate"
+    assert r["existing"]["title"] == "구미동 탄천변 겨울 플리마켓"
+
+    r = T.save_calendar_event.invoke(again | {"title": r["existing"]["title"], "status": "changed"})
+    assert r["action"] == "updated"
+    assert [e.start.day for e in T.get_store().query()] == [20]
+
+    # 정말 다른 행사면 따로 저장할 수 있다
+    r = T.save_calendar_event.invoke(again | {"is_separate_event": True})
+    assert r["action"] == "created"

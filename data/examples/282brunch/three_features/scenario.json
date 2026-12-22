@@ -1,0 +1,331 @@
+{
+ "title": "세 기능 고르게 보기 (발주 · 동네 일정 · 근무표, 기능마다 네 장면)",
+ "_comment": "실행: uv run python scripts/demo_day.py data/examples/282brunch/three_features/scenario.json --out runs/three_features . follow_handoffs: 동네 일정 담당이 발주·근무표 담당에게 넘긴 일도 바로 이어서 실행",
+ "follow_handoffs": true,
+ "steps": [
+  {
+   "scene": "근무표 1",
+   "feature": "근무표",
+   "title": "두 직원의 일요일 근무 교환 요청",
+   "expect": "quiet",
+   "event": {
+    "id": "tf-ss282-001",
+    "type": "shift_scheduler.staff_request_submitted",
+    "occurred_at": "2026-12-12T21:30:00+09:00",
+    "payload": {
+     "request_id": "R0017"
+    }
+   }
+  },
+  {
+   "scene": "근무표 2",
+   "feature": "근무표",
+   "title": "내일 홀 직원 결근 → 대타 찾기",
+   "expect": "acted",
+   "event": {
+    "id": "tf-ss282-007",
+    "type": "shift_scheduler.urgent_absence",
+    "occurred_at": "2026-12-16T21:40:00+09:00",
+    "payload": {
+     "staff_id": "E06",
+     "date": "2026-12-17",
+     "reason": "몸살",
+     "reported_at": "2026-12-16T21:40:00+09:00"
+    }
+   },
+   "decisions": [
+    "y"
+   ]
+  },
+  {
+   "scene": "근무표 3",
+   "feature": "근무표",
+   "title": "같은 결근 소식이 다시 들어옴",
+   "expect": "no_action",
+   "event": {
+    "id": "tf-ss282-009",
+    "type": "shift_scheduler.urgent_absence",
+    "occurred_at": "2026-12-16T21:55:00+09:00",
+    "payload": {
+     "staff_id": "E06",
+     "date": "2026-12-17",
+     "reported_at": "2026-12-16T21:55:00+09:00"
+    }
+   }
+  },
+  {
+   "scene": "동네 일정 1",
+   "feature": "동네 일정",
+   "title": "부산 콘서트 소식",
+   "expect": "no_action",
+   "event": {
+    "id": "tf-xe-02",
+    "type": "event_scout.tip_received",
+    "occurred_at": "2026-12-17T09:10:00+09:00",
+    "payload": {
+     "tip": "토요일 부산 사직실내체육관 K-POP 콘서트, 관객 1만5천 명",
+     "reported_by": "직원",
+     "source": "공연 예매처 공지",
+     "notice": "12/19(토) 18:00 부산 사직실내체육관 연말 K-POP 콘서트. 현장 공연만 진행하며 온라인 생중계는 없습니다."
+    }
+   }
+  },
+  {
+   "scene": "동네 일정 2",
+   "feature": "동네 일정",
+   "title": "토요일 매장 근처 플리마켓",
+   "expect": "acted",
+   "event": {
+    "id": "tf-xe-04",
+    "type": "event_scout.tip_received",
+    "occurred_at": "2026-12-17T10:00:00+09:00",
+    "payload": {
+     "tip": "토요일 구미동 탄천변 겨울 플리마켓",
+     "reported_by": "상가번영회",
+     "source": "구미동 상가번영회 단톡방 공지",
+     "notice": "[구미동 상가번영회] 12/19(토) 10:00~16:00 구미동 탄천변 산책로에서 '겨울 플리마켓'을 엽니다. 판매 부스 60개, 예상 방문 약 3,000명. 행사 시간에는 탄천변 쪽 이면도로 차량 통행이 제한됩니다."
+    }
+   },
+   "decisions": [
+    "y"
+   ]
+  },
+  {
+   "scene": "근무표 4",
+   "feature": "근무표",
+   "title": "다음 주 근무표 → 사장님이 공지를 미룸",
+   "expect": "rejected",
+   "event": {
+    "id": "tf-ss282-003",
+    "type": "shift_scheduler.weekly_schedule_due",
+    "occurred_at": "2026-12-17T10:30:00+09:00",
+    "payload": {
+     "week_start": "2026-12-21"
+    }
+   },
+   "decisions": [
+    {
+     "reject": "주말 홀에 사람을 더 구한 뒤에 공지하겠습니다."
+    }
+   ]
+  },
+  {
+   "scene": "동네 일정 3",
+   "feature": "동네 일정",
+   "title": "플리마켓이 하루 미뤄짐 → 사장님은 이미 아는 소식",
+   "expect": "rejected",
+   "event": {
+    "id": "tf-xe-06",
+    "type": "event_scout.tip_received",
+    "occurred_at": "2026-12-17T13:00:00+09:00",
+    "payload": {
+     "tip": "구미동 플리마켓 하루 연기",
+     "reported_by": "상가번영회",
+     "source": "구미동 상가번영회 단톡방 공지",
+     "notice": "[구미동 상가번영회] 토요일 눈 예보로 '겨울 플리마켓'을 하루 미뤄 12/20(일) 10:00~16:00 같은 장소(구미동 탄천변 산책로)에서 엽니다."
+    }
+   },
+   "decisions": [
+    {
+     "reject": "상가번영회에서 이미 들었습니다. 알림은 필요 없어요."
+    }
+   ]
+  },
+  {
+   "scene": "동네 일정 4",
+   "feature": "동네 일정",
+   "title": "다음 주 화요일 매장 앞 도로 공사",
+   "expect": "acted",
+   "event": {
+    "id": "tf-xe-07",
+    "type": "event_scout.tip_received",
+    "occurred_at": "2026-12-17T14:10:00+09:00",
+    "payload": {
+     "tip": "다음 주 화요일 매장 앞 구미로 상수도 공사",
+     "reported_by": "구청 문자",
+     "source": "분당구청 도로 통제 안내 문자",
+     "notice": "[분당구청] 12/22(화) 09:00~15:00 구미동 구미로 일대 상수도관 교체 공사로 한 개 차로를 통제합니다. 차량 우회 및 배달 지연이 예상됩니다."
+    }
+   },
+   "decisions": [
+    "y"
+   ]
+  },
+  {
+   "scene": "발주 1",
+   "feature": "발주",
+   "title": "마감 뒤 주문 정리 → 한 거래처는 사장님이 직접 주문해서 거절",
+   "expect": "rejected",
+   "event": {
+    "id": "tf-close-1217",
+    "type": "sales_ordering.daily_sales_closed",
+    "occurred_at": "2026-12-17T15:00:00+09:00",
+    "payload": {
+     "date": "2026-12-17",
+     "total_sales": 920900,
+     "orders": 42
+    }
+   },
+   "decisions": [
+    {
+     "reject": "이 거래처는 제가 이미 전화로 주문했습니다."
+    },
+    "y"
+   ]
+  },
+  {
+   "scene": "발주 2",
+   "feature": "발주",
+   "title": "부라타치즈를 평소보다 많이 주문 → 버리게 될 양을 알려 줌",
+   "expect": "acted",
+   "event": {
+    "id": "tf-so282-M6",
+    "type": "sales_ordering.order_placed",
+    "occurred_at": "2026-12-17T15:43:00+09:00",
+    "payload": {
+     "order_id": "PO1217-0681",
+     "supplier": "치즈앤델리",
+     "supplier_id": "S06",
+     "delivery_date": "2026-12-18",
+     "items": [
+      {
+       "item_id": "I14",
+       "item": "부라타치즈(125g)",
+       "qty": 14,
+       "unit": "1개",
+       "unit_price": 5190
+      },
+      {
+       "item_id": "I16",
+       "item": "슬라이스 체다치즈",
+       "qty": 3,
+       "unit": "100매",
+       "unit_price": 16500
+      },
+      {
+       "item_id": "I23",
+       "item": "우유",
+       "qty": 9,
+       "unit": "1L 팩",
+       "unit_price": 2900
+      }
+     ]
+    }
+   },
+   "decisions": [
+    "y"
+   ]
+  },
+  {
+   "scene": "발주 3",
+   "feature": "발주",
+   "title": "햄 단가를 38만 원으로 잘못 입력",
+   "expect": "acted",
+   "event": {
+    "id": "tf-so282-M4",
+    "type": "sales_ordering.order_placed",
+    "occurred_at": "2026-12-19T16:37:00+09:00",
+    "payload": {
+     "order_id": "PO1219-0686",
+     "supplier": "치즈앤델리",
+     "supplier_id": "S06",
+     "delivery_date": "2026-12-20",
+     "items": [
+      {
+       "item_id": "I14",
+       "item": "부라타치즈(125g)",
+       "qty": 3,
+       "unit": "1개",
+       "unit_price": 5190
+      },
+      {
+       "item_id": "I15",
+       "item": "보코치니(생모짜렐라)",
+       "qty": 1,
+       "unit": "1kg 통",
+       "unit_price": 23000
+      },
+      {
+       "item_id": "I17",
+       "item": "잠봉(햄)",
+       "qty": 1,
+       "unit": "1kg 팩",
+       "unit_price": 380000
+      },
+      {
+       "item_id": "I22",
+       "item": "버터(무염)",
+       "qty": 6,
+       "unit": "450g",
+       "unit_price": 9800
+      },
+      {
+       "item_id": "I23",
+       "item": "우유",
+       "qty": 8,
+       "unit": "1L 팩",
+       "unit_price": 2900
+      }
+     ]
+    }
+   },
+   "decisions": [
+    "y"
+   ]
+  },
+  {
+   "scene": "발주 4",
+   "feature": "발주",
+   "title": "같은 햄 주문이 40초 뒤 다시 들어옴",
+   "expect": "duplicate",
+   "event": {
+    "id": "tf-so282-M4",
+    "type": "sales_ordering.order_placed",
+    "occurred_at": "2026-12-19T16:37:40+09:00",
+    "payload": {
+     "order_id": "PO1219-0686",
+     "supplier": "치즈앤델리",
+     "supplier_id": "S06",
+     "delivery_date": "2026-12-20",
+     "items": [
+      {
+       "item_id": "I14",
+       "item": "부라타치즈(125g)",
+       "qty": 3,
+       "unit": "1개",
+       "unit_price": 5190
+      },
+      {
+       "item_id": "I15",
+       "item": "보코치니(생모짜렐라)",
+       "qty": 1,
+       "unit": "1kg 통",
+       "unit_price": 23000
+      },
+      {
+       "item_id": "I17",
+       "item": "잠봉(햄)",
+       "qty": 1,
+       "unit": "1kg 팩",
+       "unit_price": 380000
+      },
+      {
+       "item_id": "I22",
+       "item": "버터(무염)",
+       "qty": 6,
+       "unit": "450g",
+       "unit_price": 9800
+      },
+      {
+       "item_id": "I23",
+       "item": "우유",
+       "qty": 8,
+       "unit": "1L 팩",
+       "unit_price": 2900
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

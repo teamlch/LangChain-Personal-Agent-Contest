@@ -40,24 +40,25 @@
 
 | 확인한 것 | 결과 | 기록 |
 | --- | --- | --- |
-| 팀이 미리 정한 정답 문제 | 37건 중 35건 통과 (잡아야 할 실수 15건 중 14건) | [`benchmark/rerun_1217_night`](runs/submitted/benchmark/rerun_1217_night) |
-| 동네 일정 정답 문제 | 9건 모두 통과 | [`benchmark/eval_event.jsonl`](runs/submitted/benchmark/eval_event.jsonl) |
-| 사장님의 1주일을 이어서 맡기기 | 들어온 일 32건, 정답이 있는 21건 중 20건 통과 | [`week`](runs/submitted/week/README.md) |
-| 1주일 동안 잡아낸 발주 실수 | 주문 금액 기준 약 177만 원 (계란 160판 오입력 등) | 같은 곳 |
-| 결근 상황 100가지 (모델 없이 규칙만) | 100건 모두 통과 | [`stress`](runs/submitted/stress/stress_report.md) |
+| 팀이 답을 미리 정해 둔 문제 | 37문제 중 35문제 정답 (일부러 넣은 실수 15개 중 14개를 찾음) | [`benchmark/rerun_1217_night`](runs/submitted/benchmark/rerun_1217_night) |
+| 동네 일정 문제 | 9문제 모두 정답 | [`benchmark/eval_event.jsonl`](runs/submitted/benchmark/eval_event.jsonl) |
+| 사장님의 1주일을 이어서 맡기기 | 들어온 일 32건. 답을 정해 둔 21건 중 20건 정답 | [`week`](runs/submitted/week/README.md) |
+| 1주일 동안 찾아낸 주문 실수 | 주문 금액으로 약 177만 원어치 (계란 160판 오타 등) | 같은 곳 |
+| 결근 상황 100가지 (AI 없이 계산 프로그램만) | 모두 통과 | [`stress`](runs/submitted/stress/stress_report.md) |
 
-AI 모델 실행 기록은 대부분 `anthropic:claude-sonnet-5-5`로 돌렸습니다. 사장님이 아낀 시간(손으로 약 375분 → 비서와 약 22분)은 추정치입니다.
+실행 기록은 대부분 Claude Sonnet 5.5로, 동네 일정 일부는 GPT로 만들었습니다. 사장님이 아낀 시간(손으로 약 375분 → 비서와 약 22분)은 추정치입니다.
 
 ## 심사위원께: 빠르게 확인하기
 
-| 하고 싶은 것 | 방법 | API 키 |
+| 하고 싶은 것 | 방법 | AI 키 |
 | --- | --- | --- |
-| 작품을 한 번에 이해하기 | [설명서 PDF 10쪽](docs/submission/설명서_10쪽/사장님비서_설명서.pdf) | 필요 없음 |
+| 짧게 훑어보기 | [기능 소개 5쪽](docs/submission/기능소개/사장님비서_기능소개.pdf) | 필요 없음 |
+| 작품을 자세히 이해하기 | [설명서 10쪽](docs/submission/설명서_10쪽/사장님비서_설명서.pdf) | 필요 없음 |
 | 제출한 숫자가 기록과 맞는지 보기 | `uv sync && uv run python scripts/verify_submission.py` (약 40초) | 필요 없음 |
-| 실제 실행 기록 보기 | [`runs/submitted/`](runs/submitted/README.md): 실행 150건. 나선 일, 개입하지 않은 일, 거절, 중복이 모두 들어 있음 | 필요 없음 |
-| 비서를 직접 돌려 보기 | 아래 [직접 실행하기](#직접-실행하기) | 모델 키 |
+| 실제 실행 기록 보기 | [`runs/submitted/`](runs/submitted/README.md): 165건 가운데 핵심 장면을 기능마다 4개씩 표로 정리. 행동, 조용히 있음, 거절, 중복이 모두 있음 | 필요 없음 |
+| 비서를 직접 돌려 보기 | 아래 [직접 실행하기](#직접-실행하기) | 필요 |
 
-`verify_submission.py`는 필수 기록 네 종류(행동, 개입 안 함, 거절, 중복), 재채점, 키 노출 여부, 단위 테스트를 확인해 표로 보여 줍니다.
+`verify_submission.py`는 네 종류의 기록(행동, 조용히 있음, 거절, 중복)이 다 있는지, 설명서의 점수가 기록과 같은지, 비밀 키가 섞이지 않았는지, 프로그램 테스트가 통과하는지 확인합니다.
 
 ## 직접 실행하기
 
@@ -83,6 +84,12 @@ uv run python scripts/demo_day.py data/examples/282brunch/demo_day/scenario.json
 
 결과는 `runs/demo_day/summary.md`에 남습니다. 장면마다 사장님 결정(승인, 거절, 거절하며 한마디)은 대본대로 넣습니다.
 발주 장부, 캘린더, 알림 같은 상태는 `runs/demo_day/state/`에 따로 두므로 사장님 화면과 섞이지 않고, 다시 돌리면 빈 상태에서 시작합니다.
+
+**기능 3개를 네 장면씩 돌려 보기** (발주, 동네 일정, 근무표):
+
+```bash
+uv run python scripts/demo_day.py data/examples/282brunch/three_features/scenario.json --out runs/three_features
+```
 
 **사장님의 1주일 이어서 돌려 보기** (끝나면 채점표를 보여 줌):
 
@@ -124,10 +131,10 @@ LangChain **Deep Agents**로 대표 비서 하나와 담당 비서 넷을 만들
 공통 부분(대표 비서, 자동 실행, 승인, 기록)과 화면은 진범이 맡았고, 판단 기록과 근무표 화면, 아침 브리핑은 경찬이 더했습니다.
 
 ```
-정기 일정 · 받은편지함 ─▶ 자동 실행기 ─▶ 대표 비서 (Deep Agents)
+정해진 시각 · 새 소식 ─▶ 자동 실행 ─▶ 대표 비서 (Deep Agents)
                                       ├─ 상관없는 일 → 아무것도 안 함 (이유만 기록)
                                       ├─ 발주 담당 ─┐
-                                      ├─ 동네 일정 담당 ─┤  밖으로 나가는 도구는
+                                      ├─ 동네 일정 담당 ─┤  밖으로 나가는 일은
                                       ├─ 근무표 담당 ─┤  사장님 승인 뒤에만 실행
                                       └─ 결근 손해 담당 ─┘
                                   ─▶ 결과물(발주 문자 · 공지문 · 알림) + 실행 기록
@@ -170,7 +177,7 @@ tests/                     # 테스트
 | 들어오는 일 | 정기 일정 [`core/schedule.py`](src/restaurant_agent/core/schedule.py), 받은편지함 [`web/autopilot.py`](src/restaurant_agent/web/autopilot.py), 이벤트 재생 [`core/events.py`](src/restaurant_agent/core/events.py) |
 | Deep Agents로 판단 | 대표 비서 [`core/agent.py`](src/restaurant_agent/core/agent.py), 담당 비서마다 `tools.py` |
 | 바로 쓸 결과물 | 발주 문자, 공지문, 알림 [`core/deliverable.py`](src/restaurant_agent/core/deliverable.py) |
-| 할 일 없으면 가만히, 밖으로 나가는 일은 승인 뒤에 | `[NO_ACTION]`, 담당 비서마다 `APPROVAL_REQUIRED` |
+| 할 일 없으면 가만히, 밖으로 나가는 일은 승인 뒤에 | [설명서 8쪽](docs/submission/설명서_10쪽/사장님비서_설명서.pdf), 담당 비서마다 `APPROVAL_REQUIRED` |
 | 실행 기록 | [`core/trace.py`](src/restaurant_agent/core/trace.py), [`core/runlog.py`](src/restaurant_agent/core/runlog.py), 화면의 판단 기록, [`runs/submitted/`](runs/submitted/README.md) |
 
 ## 한계
@@ -182,6 +189,5 @@ tests/                     # 테스트
 
 ## 더 보기
 
-- [설명서 PDF](docs/submission/설명서_10쪽/사장님비서_설명서.pdf), [제출 자료 모음](docs/submission/README.md)
-- [정답 문제와 실패 사례](data/examples/282brunch/eval/README.md), [단계별 실행 순서](docs/run_checklist.md)
-- [팀 작업 방식](CONTRIBUTING.md)
+- [제출 자료 모음](docs/submission/README.md)
+- 개발자용: [정답 문제](data/examples/282brunch/eval/README.md), [단계별 실행 순서](docs/run_checklist.md), [팀 작업 방식](CONTRIBUTING.md)

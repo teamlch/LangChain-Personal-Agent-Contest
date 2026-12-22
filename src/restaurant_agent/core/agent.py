@@ -36,6 +36,9 @@ ORCHESTRATOR_PROMPT = """\
      첫 줄에 `{no_action}` 과 보류 사유 한 줄만 답합니다.
 2. 개입이 필요하면 담당 서브에이전트에게 task 로 맡깁니다.
 {feature_list}
+   - 이벤트 type 의 점(.) 앞이 먼저 맡을 담당입니다. 동네 일정 수요 변화는 담당마다 따로 들어오므로 섞지 않습니다:
+     sales_ordering.demand_change 는 sales_ordering 이 발주를, shift_scheduler.demand_change 는
+     shift_scheduler 가 그날 근무 인원만 봅니다.
    - 매출 마감(발주 추천)을 맡길 때는 캘린더 % 를 넘기지 않습니다. 사장님이 승인한 동네 일정은 기능 1 이
      그날 하루 품목별로 이미 반영해 두었고(sales_ordering.demand_change), 잠정이거나 작은 일정은 발주를 바꾸지 않습니다.
      % 를 넘기면 그 납품분이 버티는 여러 날 모두에 곱해져 과발주가 됩니다.

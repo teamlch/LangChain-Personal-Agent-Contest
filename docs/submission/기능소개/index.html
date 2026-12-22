@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>사장님 비서 기능 소개</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light;--ink:#1d2329;--mut:#5f6b76;--line:#dfe3e8;--soft:#f3f5f7;--acc:#1f4e8c;--acc2:#e9f0fa;--warm:#fff4d6;--warm2:#b7791f;--ok:#1f7a4d;--no:#b42318}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#e6e8eb;color:var(--ink);font:14.5px/1.6 "IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+main{padding:24px 0;display:grid;gap:24px;justify-content:center;grid-template-columns:minmax(0,794px)}
+.p{background:#fff;width:100%;height:1123px;padding:52px 56px 70px;position:relative;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.p>footer{position:absolute;left:56px;right:56px;bottom:24px;display:flex;justify-content:space-between;font-size:11.5px;color:var(--mut)}
+h1,h2,h3{margin:0;line-height:1.25;font-weight:700;letter-spacing:-.01em}
+h2{font-size:28px;margin-bottom:2px}h3{font-size:17px;margin-top:4px}
+p,ul,ol,figure{margin:0}ul,ol{padding-left:1.15em}li+li{margin-top:3px}
+.lede{color:#33404c;font-size:15px}
+.mut,small{color:var(--mut)}small{font-size:12px;line-height:1.5}
+b{font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:13.5px;line-height:1.5}
+th,td{text-align:left;vertical-align:top;padding:7px 10px 7px 0;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--mut);font-size:12.5px;border-bottom:1.5px solid #c9d0d8}
+td:first-child{font-weight:600}td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;padding-right:18px}td.n:last-child,th.n:last-child{padding-right:0}
+td.plain{font-weight:400}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.fig img{width:100%;display:block;border:1px solid var(--line);border-radius:8px}
+.fig figcaption{font-size:12px;color:var(--mut);margin-top:6px}
+.quote{background:var(--acc2);border-radius:8px;padding:12px 16px;font-weight:600;font-size:15px;color:#173a69}
+.code{font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);border-radius:8px;padding:10px 14px;white-space:pre-wrap;color:#2a333c}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--soft);color:#37424d;white-space:nowrap}
+.tag.ok{background:#e3f3ea;color:var(--ok)}.tag.no{background:#fde8e6;color:var(--no)}.tag.q{background:#eef0f3;color:#4b5866}
+.note{font-size:12.5px;color:var(--mut)}
+/* cover */
+.cover .kicker{color:var(--mut);font-size:14px}
+.cover h1{font-size:52px;line-height:1.1;margin-top:4px}
+.cover .sub{font-size:19px;color:#37424d;line-height:1.5;max-width:34em}
+.meta td{font-size:14.5px;padding:8px 0;border-bottom:1px solid var(--line)}.meta td:first-child{width:110px;color:var(--mut);font-weight:500}.meta td+td{font-weight:600}
+.rule{border-top:2px solid var(--ink);margin-top:4px}
+/* diagram */
+.dg{display:grid;gap:8px;font-size:12.5px;line-height:1.4}
+.dg .row{display:grid;gap:8px}
+.bx{border:1.5px solid #b8c2cd;border-radius:8px;padding:8px 10px;background:#fff;text-align:center}
+.bx b{display:block;font-size:13.5px}
+.bx.in{background:var(--acc2);border-color:#9db7de}.bx.core{background:#1f3c63;border-color:#1f3c63;color:#fff}.bx.core small{color:#c9d7ea}
+.bx.gate{background:var(--warm);border-color:#e2c178}.bx.out{background:#eef7f1;border-color:#a9d3b9}
+.bx.store{background:var(--soft);border-style:dashed}
+.arrow{text-align:center;color:#7b8794;font-size:12px;line-height:1.2}
+/* flow chips */
+.seq{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px}
+.seq span{background:var(--soft);border-radius:6px;padding:3px 8px}.seq i{font-style:normal;color:#8a96a3}
+.seq .x{background:#fde8e6;color:var(--no)}.seq .v{background:#e3f3ea;color:var(--ok)}
+.msg{border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13.5px;line-height:1.6;background:#fff}
+.msg .to{font-size:12px;color:var(--mut);margin-bottom:4px}
+.big{display:flex;gap:10px}
+.big>div{flex:1;background:var(--soft);border-radius:8px;padding:10px 12px}
+.big b{display:block;font-size:22px;line-height:1.2;font-variant-numeric:tabular-nums}
+.big span{font-size:12px;color:var(--mut)}
+@media screen and (max-width:640px){main{padding:0;gap:10px}.p{height:auto;min-height:0;padding:32px 16px 52px}.p>footer{left:16px;right:16px;bottom:16px}.two{grid-template-columns:1fr}.cover h1{font-size:40px}table{font-size:12.5px}.big{flex-wrap:wrap}.big>div{flex:1 1 40%}.dg .row{grid-template-columns:1fr 1fr!important}}
+@page{size:A4;margin:0}
+@media print{body{background:#fff}main{display:block;padding:0}.p{width:210mm;height:297mm;break-after:page;page-break-after:always}.p:last-child{break-after:auto;page-break-after:auto}}
+.case{border:1px solid var(--line);border-radius:10px;padding:10px 14px;display:grid;gap:4px;font-size:13.5px;line-height:1.55}.case h3{margin:0 0 2px;font-size:15px}.case div{display:grid;grid-template-columns:84px 1fr;gap:8px}.case div>b{color:var(--acc);font-size:12.5px;line-height:1.7}h2{font-size:22px}
+</style></head><body><main>
+<section class="p">
+<p class="mut">2026 LangChain Personal Agent Hackathon · 팀 미스터초밥왕</p>
+<h1 style="font-size:36px">사장님 비서 기능 소개</h1>
+<p class="lede">동네 식당 사장님을 위한 AI 비서입니다. 사장님이 일일이 시키지 않아도 매출, 재료 주문, 근무표, 동네 소식을 살펴보고 지금 챙길 일을 먼저 알려 줍니다. 거래처에 보낼 문자와 직원 공지문도 미리 써 둡니다. 밖으로 나가는 일은 사장님이 ‘승인’을 눌러야만 진행됩니다.</p>
+<h2>비서가 하는 일 여섯 가지</h2>
+<table><tr><th style="width:150px">하는 일</th><th>사장님이 얻는 것</th></tr><tr><td>재료 주문 추천</td><td class="plain">장사가 끝나면 다음에 들어올 재료를 거래처별로 얼마나 시킬지 정리해 줍니다</td></tr><tr><td>주문 실수 찾기</td><td class="plain">잘못 친 숫자(예: 16판을 160판으로)를 바로 알려 주고 고친 주문서를 만듭니다</td></tr><tr><td>동네 소식 알림</td><td class="plain">도로 공사, 경기, 축제처럼 손님 수가 달라질 일을 미리 알려 줍니다</td></tr><tr><td>근무표 만들기</td><td class="plain">직원들의 휴무 요청을 반영한 다음 주 근무표와 공지문을 만듭니다</td></tr><tr><td>갑작스러운 결근 대응</td><td class="plain">놓칠 매출을 계산해 사람을 부를지, 재료를 덜 시킬지 제안합니다</td></tr><tr><td>사장님 말 기억</td><td class="plain">거절하며 남긴 말을 기억해 같은 질문을 다시 하지 않습니다</td></tr></table>
+<figure class="fig"><img src="trail.jpg" alt="판단 기록 화면"><figcaption>실제 앱의 판단 기록 화면. 비서가 무엇을 보고 어떻게 판단했는지 사장님이 볼 수 있습니다.</figcaption></figure>
+<p class="note">다음 쪽부터 기능 3개를 한 쪽씩 소개합니다. 가상 식당 ‘282브런치&amp;샐러드’에서 비서를 실행한 결과입니다. 식당, 직원, 매출은 시연용으로 만든 가상 자료입니다.</p>
+<footer><span>사장님 비서 (미스터초밥왕)</span><span>1 / 5</span></footer>
+</section>
+<section class="p">
+<h2>기능 1. 재료 주문 도와주기 (발주)</h2>
+<p class="lede">얼마나 시킬지 계산하고, 잘못 넣은 주문을 찾아냅니다.</p>
+<div class="case"><h3>장사가 끝난 뒤 주문 정리</h3><div><b>이럴 때</b><span>12월 17일 오후 3시, 하루 매출이 정리됐습니다.</span></div><div><b>비서가 한 일</b><span>매출과 남은 재료를 보고 다음 날 들어올 재료를 거래처 4곳별로 정리했습니다. 합계 146,940원입니다. 주문 마감이 가장 급한 치즈 거래처를 맨 먼저 알렸고, 최소 주문 금액이 모자라 배송비가 붙는 곳과 함께 시키면 좋은 재료도 알려 줬습니다.</span></div><div><b>보낼 문자</b><span>안녕하세요, 282브런치&amp;샐러드입니다. 치즈앤델리 발주 부탁드립니다. 납품: 12/18(금) - 부라타치즈 6개 - 슬라이스 체다치즈 1개 - 잠봉(햄) 1팩 - 우유 4팩. 감사합니다.</span></div></div>
+<div class="case"><h3>계란 160판 오타 찾기</h3><div><b>이럴 때</b><span>사장님이 급하게 계란 160판(약 139만 원어치)을 입력했습니다. 평소에는 14판 안팎을 시킵니다.</span></div><div><b>비서가 한 일</b><span>평소의 11배가 넘으니 16판을 넣으려다 0을 하나 더 친 것 같다고 알렸습니다. 그대로 받으면 약 88판(약 76만 원어치)을 버리게 된다는 계산도 보여 줬습니다. 남은 계란이 있어 이번에 필요한 양은 11판이었고, 사장님이 승인해 11판(95,590원)으로 고쳤습니다.</span></div><div><b>보낼 문자</b><span>앞서 넣은 발주를 아래 수량으로 고쳐 주세요. 납품: 12/19(토) - 계란(특란) 11판(30구). 감사합니다.</span></div></div>
+<div class="case"><h3>같은 주문이 두 번 들어와도 한 번만</h3><div><b>이럴 때</b><span>같은 계란 주문이 40초 뒤에 한 번 더 들어왔습니다.</span></div><div><b>비서가 한 일</b><span>같은 주문인 것을 알아보고 두 번 처리하지 않았습니다.</span></div></div>
+<div class="case"><h3>문제없는 주문은 그대로</h3><div><b>이럴 때</b><span>음료와 포장용기를 주문했습니다.</span></div><div><b>비서가 한 일</b><span>실수가 없어 고치자고 하지 않았습니다. 포장용기 재고가 넉넉하다는 것만 적어 두었습니다.</span></div></div>
+<div class="case"><h3>햄 값을 38만 원으로 잘못 입력</h3><div><b>이럴 때</b><span>사장님이 햄 1팩의 값을 380,000원으로 넣었습니다. 바로 전에는 38,000원이었습니다.</span></div><div><b>비서가 한 일</b><span>10배라서 0을 하나 더 친 것인지 확인해 달라고 알렸습니다. 같은 주문에서 버터와 우유가 필요한 양보다 많은 것도 함께 알렸습니다.</span></div></div>
+<div class="case"><h3>사장님이 직접 주문한 곳은 빼기</h3><div><b>이럴 때</b><span>비서가 거래처 4곳의 발주서를 준비했는데, 한 곳은 사장님이 이미 전화로 주문해 거절했습니다.</span></div><div><b>비서가 한 일</b><span>그곳만 빼고 나머지 3곳의 발주서를 만들었습니다.</span></div></div>
+<footer><span>사장님 비서 (미스터초밥왕)</span><span>2 / 5</span></footer>
+</section>
+<section class="p">
+<h2>기능 2. 동네 소식 알려 주기 (동네 일정)</h2>
+<p class="lede">가게 근처에서 생긴 일이 손님 수를 얼마나 바꿀지 계산해 미리 알려 줍니다.</p>
+<div class="case"><h3>매장 앞 도로 공사</h3><div><b>이럴 때</b><span>구청에서 문자가 왔습니다. 12월 22일(화) 오전 9시부터 오후 3시까지 가게 앞 구미로의 차로 하나를 막는다는 내용입니다.</span></div><div><b>비서가 한 일</b><span>점심 장사와 겹쳐 배달은 12%, 매장 손님은 9%, 매출은 약 9만 원 줄 것으로 계산했습니다. 캘린더에 적고, 승인을 받아 사장님께 알렸습니다.</span></div><div><b>보낼 알림</b><span>점심 피크 전 배달 앱에 지연 안내를 띄우고 기사 우회·픽업 동선을 확인하세요.</span></div></div>
+<div class="case"><h3>상관없는 소식은 넘기기</h3><div><b>이럴 때</b><span>직원이 오늘 밤 9시에 국가대표 축구 중계가 있다고 알려 줬습니다.</span></div><div><b>비서가 한 일</b><span>가게는 오후 2시 30분에 닫으므로 아무것도 하지 않았습니다.</span></div></div>
+<div class="case"><h3>토요일 플리마켓</h3><div><b>이럴 때</b><span>상가번영회가 토요일에 가게 근처 탄천변에서 플리마켓을 연다고 알렸습니다.</span></div><div><b>비서가 한 일</b><span>매장 손님은 11% 늘고 배달은 6% 줄어, 매출이 약 4만 원 늘 것으로 계산했습니다. 승인을 받아 사장님께 알리고, 그날 일할 사람이 충분한지도 이어서 확인했습니다.</span></div></div>
+<div class="case"><h3>이미 아는 소식은 알리지 않기</h3><div><b>이럴 때</b><span>플리마켓이 눈 때문에 일요일로 하루 미뤄졌습니다. 사장님은 이미 들었다며 알림을 거절했습니다.</span></div><div><b>비서가 한 일</b><span>캘린더의 날짜만 고치고 알림은 만들지 않았습니다.</span></div></div>
+<h3>도로 공사 소식 하나가 세 기능을 거칩니다</h3>
+<table><tr><th style="width:110px">기능</th><th>한 일</th><th style="width:110px">사장님 결정</th></tr><tr><td>동네 일정</td><td class="plain">손님이 얼마나 줄지 계산하고 캘린더에 기록</td><td>알림 승인</td></tr><tr><td>발주</td><td class="plain">그날 덜 쓸 만큼 계란 주문을 11판에서 10판으로 줄임</td><td>발주서 승인</td></tr><tr><td>근무표</td><td class="plain">필요한 사람 수를 다시 셈. 더 부를 필요 없음</td><td class="plain">물을 것 없음</td></tr></table>
+<footer><span>사장님 비서 (미스터초밥왕)</span><span>3 / 5</span></footer>
+</section>
+<section class="p">
+<h2>기능 3. 근무표와 결근 챙기기 (근무표)</h2>
+<p class="lede">다음 주 근무표를 짜고, 갑자기 못 나오는 직원이 생기면 방법을 찾습니다.</p>
+<div class="case"><h3>다음 주 근무표</h3><div><b>이럴 때</b><span>목요일 오전 10시, 다음 주 근무표를 짤 때가 됐습니다.</span></div><div><b>비서가 한 일</b><span>휴무 요청 8건을 모두 반영해 근무표를 만들었습니다. 주말 홀에 사람이 모자란 시간이 4곳 있어, 단기 인력을 부르면 154,900원이 들고 윤서연 님이 토요일 근무에 동의하면 줄일 수 있다고 알렸습니다.</span></div><div><b>보낼 공지</b><span>12/21 주(12/22~12/27) 근무표입니다. 승인된 휴무·근무시간 변경 요청을 반영했습니다. 본인 근무 시간을 확인해 주세요.</span></div></div>
+<div class="case"><h3>대타를 구한 결근</h3><div><b>이럴 때</b><span>수요일 밤, 홀 직원 정유나 님이 내일 못 나온다고 연락했습니다.</span></div><div><b>비서가 한 일</b><span>그 시간에 일할 수 있는 윤서연 님을 대타로 찾았습니다. 승인을 받아 바뀐 두 사람에게만 보낼 공지문을 만들었습니다. 같은 연락이 또 왔을 때는 다시 나서지 않았습니다.</span></div></div>
+<div class="case"><h3>대타가 없는 결근</h3><div><b>이럴 때</b><span>금요일 오후, 주방 강민준 님이 독감으로 내일 못 나온다고 연락했습니다.</span></div><div><b>비서가 한 일</b><span>규칙에 맞는 대타가 없었습니다. 주방이 3명에서 2명이 되면 오전 11시에는 주문의 42%, 낮 12시 30분에는 52%를 놓칠 것으로 계산했습니다. 놓칠 매출은 최대 약 23만 원입니다. 단기 인력을 부르면 72,000원이 들고, 약 17만 원의 이익을 지킬 수 있습니다.</span></div></div>
+<h3>같은 결근이라도 사장님마다 제안이 다릅니다</h3>
+<table><tr><th style="width:220px">어떤 사장님인가</th><th>비서의 제안</th></tr><tr><td>재료가 떨어지는 게 싫은 사장님</td><td class="plain">단기 인력을 부르는 게 낫다고 제안하고, 승인을 받아 요청 문안을 만들었습니다</td></tr><tr><td>단기 인력을 쓰지 않는 사장님</td><td class="plain">부르지 않고 그날 재료를 덜 시키자고 제안했습니다 (햄 5팩 → 4팩)</td></tr></table>
+<div class="case"><h3>한 번 하신 말은 기억합니다</h3><div><b>이럴 때</b><span>사장님이 “일용직은 부르지 마”라며 단기 인력 부르기를 거절했습니다. 일주일 뒤 같은 직원이 또 결근했습니다.</span></div><div><b>비서가 한 일</b><span>다시 묻지 않고, 처음부터 재료를 덜 시키는 방법만 제안했습니다 (식빵 8봉 → 7봉, 햄 5팩 → 4팩). 남긴 말은 화면에서 언제든 지울 수 있습니다.</span></div></div>
+<footer><span>사장님 비서 (미스터초밥왕)</span><span>4 / 5</span></footer>
+</section>
+<section class="p">
+<h2>사장님이 쓰는 화면</h2>
+<table><tr><th style="width:120px">화면</th><th>볼 수 있는 것</th></tr><tr><td>오늘</td><td class="plain">아침 요약, 승인을 기다리는 일, 비서 켜기와 끄기</td></tr><tr><td>캘린더</td><td class="plain">동네 일정과 날짜별 손님 증감 예상</td></tr><tr><td>근무표</td><td class="plain">직원에게 공지한 주간 근무표</td></tr><tr><td>실행·승인</td><td class="plain">승인과 거절 버튼, 거래처 문자와 직원 공지문 복사</td></tr><tr><td>판단 기록</td><td class="plain">비서가 무엇을 보고 어떻게 판단했는지, 사장님이 무엇을 정했는지</td></tr><tr><td>알림</td><td class="plain">비서가 보낸 알림</td></tr><tr><td>매장 설정</td><td class="plain">매장 위치와 주변 행사장</td></tr></table>
+<p>비서는 정해진 시각에 스스로 일을 시작합니다. 아침 7시에는 동네 소식, 오후 2시 40분에는 매출과 재료 주문, 목요일 10시에는 근무표를 봅니다. 주문 입력, 결근 연락, 동네 제보가 새로 들어올 때도 움직입니다.</p>
+<h2>얼마나 잘했나</h2>
+<table><tr><th style="width:210px">확인한 것</th><th>결과</th></tr><tr><td>답을 미리 정해 둔 문제</td><td class="plain">37문제 중 35문제 정답. 일부러 넣은 실수 15개 중 14개를 찾았습니다</td></tr><tr><td>동네 소식 문제</td><td class="plain">따로 낸 9문제 모두 정답</td></tr><tr><td>가상 식당의 1주일</td><td class="plain">생긴 일 32건을 처리했습니다. 답을 정해 둔 21건 중 20건 정답</td></tr><tr><td>1주일 동안 찾은 주문 실수</td><td class="plain">주문 금액으로 약 177만 원어치</td></tr><tr><td>결근 상황 100가지</td><td class="plain">AI 없이 계산 프로그램만 시험해 모두 통과</td></tr><tr><td>사장님 손이 가는 시간 (추정)</td><td class="plain">직접 하면 1주일에 약 375분, 승인만 하면 약 22분</td></tr></table>
+<h2>알아 둘 점</h2>
+<ul><li>거래처 문자, 직원 공지, 단기 인력 요청은 자동으로 보내지 않습니다. 비서가 써 둔 글을 사장님이 화면에서 복사해 보냅니다.</li>
+<li>식당과 자료는 모두 가상입니다. 실제 가게에서는 아직 써 보지 않았습니다.</li>
+<li>아끼는 시간은 추정이며, 실제 사장님께 확인하지 않았습니다.</li></ul>
+<p class="note">더 자세한 내용은 10쪽 설명서와 저장소에 있습니다. github.com/teamlch/LangChain-Personal-Agent-Contest</p>
+<footer><span>사장님 비서 (미스터초밥왕)</span><span>5 / 5</span></footer>
+</section>
+</main></body></html>

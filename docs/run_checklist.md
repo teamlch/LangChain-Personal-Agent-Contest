@@ -32,7 +32,7 @@ API 키가 있는 컴퓨터에서 **설치 → 시험 실행 → 실행 기록 �
 ## 3. 키 없이 먼저 점검
 
 - [ ] `uv run pytest` → 마지막 줄에 `passed` 가 나오고 `failed` 가 없으면 OK
-- [ ] `uv run restaurant-agent features` → 기능 3개(event_scout, sales_ordering, shift_scheduler)가 보이면 OK
+- [ ] `uv run restaurant-agent features` → 기능 4개(event_scout, sales_ordering, shift_scheduler, store_twin)가 보이면 OK
 
 ## 4. 실행 기록 만들기 (키 필요, 각 5~15분)
 

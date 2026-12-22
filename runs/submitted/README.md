@@ -1,32 +1,102 @@
-# 제출용 실행 기록
+# 실행 기록 안내
 
-모두 실제 모델(`anthropic:claude-sonnet-5-5`)로 2026-12-17에 돌린 기록입니다. `01_demo_day.jsonl` 은 main 의 결과물 카드(ba53d65)가 들어간 코드로 다시 돌린 4번째 실행입니다. 매장·직원·매출은 합성 데이터(282브런치 공개정보를 뼈대로 만든 가상 매장)입니다.
-한 줄 = 이벤트 1건. `tool_calls`(누가 어떤 도구를 어떤 입력으로 불렀는지), `approvals`(사장님 승인·거절과 한마디), `deliverables`(승인 후 만들어진 문자·공지), `occurred_at`(일이 일어난 시각)이 들어 있습니다. 화면의 '판단 기록'(`/trail`)이 같은 내용을 보여 줍니다.
+비서가 실제로 처리한 일의 기록 165건입니다. 매장, 직원, 매출은 모두 가상이고, 사장님의 승인과 거절은 시험용으로 미리 정해 두었습니다.
+아래 표만 읽어도 어떤 일이 있었는지 알 수 있습니다. 파일은 원본을 확인하고 싶을 때 열면 됩니다.
 
-## 요강 필수 네 종류가 어디 있나
+## 핵심 기록: 기능마다 네 장면
 
-| 종류 | 기록 | 장면 |
-| --- | --- | --- |
-| 행동 (acted) | `01_demo_day.jsonl` S2·S3·S5·S8, `05_demo_event_scout.jsonl` S1b, `06_server_egg_correction.jsonl` | 근무표 공지, 발주서 4건, 계란 160판 수정 발주, 결근 날 줄인 발주서 2건, 매장 앞 도로 공사 알림 |
-| 침묵·보류 (no_action) | `01_demo_day.jsonl` S1, `benchmark/eval_event.jsonl` | 영업 끝난 뒤 축구 중계 → 아무것도 안 함. 멀리서 열리는 공연·클래식·휴무일 행사·이미 알린 일정 → 기록·알림 안 함 |
-| 승인 거절 (rejected) | `01_demo_day.jsonl` S7 | 일용직 호출 거절 + "일용직은 부르지 마" 한마디 |
-| 중복 (duplicate) | `01_demo_day.jsonl` S6 | 같은 발주 입력이 다시 옴 → 처리 안 함 |
+‘줄’은 파일에서 몇 번째 기록인지를 뜻합니다.
 
-## 파일
+### 기능 1. 발주 (재료 주문)
 
-| 파일 | 내용 | 다시 만드는 명령 |
-| --- | --- | --- |
-| `01_demo_day.jsonl` | 심사위원용 8장면 (사장님의 열흘) | `uv run python scripts/demo_day.py data/examples/282brunch/demo_day/scenario.json --out runs/demo_day` |
-| `demo_day_summary_run1~4.md` | 같은 8장면 4번 실행 요약. 4번 모두 8/8 기대대로 (run4 = `01_demo_day.jsonl`) | 위 명령 (상태 폴더를 비우고) |
-| `02_profile_default_absence.jsonl` | 기본 사장님, 주방 결근 → 일용직 호출 요청 | 시나리오 S7 사건, 기본 프로필 |
-| `03_profile_no_call_absence.jsonl` | 같은 결근, `owner_profile_no_call.json` → 발주 줄이기 | 같은 사건, `profile` 만 바꿈 |
-| `04_owner_note_remembered.jsonl` | 같은 결근, 지난주 "일용직은 부르지 마" 기억 → 묻지 않고 발주 줄이기 | `data/private/owner_notes.json` 에 그 말이 있을 때 |
-| `05_demo_event_scout.jsonl` | 데모 S1b: 구청 도로 공사 문자 → 영향 계산·캘린더 기록·알림 승인 (기능 2). 장면을 추가한 뒤 이 장면만 따로 돌린 기록 | `uv run python scripts/demo_day.py data/examples/282brunch/demo_day/scenario.json --only S1b --out runs/demo_day` |
-| `06_server_egg_correction.jsonl` | 웹 서버(`restaurant-agent serve`)가 데모 타임라인의 '계란 160판 발주 입력'(12/16 15:50)을 12/18에 처리한 기록. 160→11판 수정 발주 승인 1건. 설명서 7쪽 대표 사례이자 판단 기록 화면에 보이는 건. 실행 모델은 기록에 남지 않음 | 서버를 켜고 `data/examples/demo_timeline.jsonl` 의 `tl-order-egg` 를 받은편지함으로 넣기 |
-| `benchmark/eval_event.jsonl` | 기능 2 정답지 9건(+재전송 1) 실행 기록. 9건 모두 통과 | `data/examples/282brunch/eval/README.md` 의 event_scout 명령 + `uv run python scripts/score_runs.py runs/submitted/benchmark/eval_event.jsonl --key data/examples/282brunch/eval/event_scout/answer_key.csv` |
-| `stress/` | 긴급 결근 조합 100건(직원·날짜·연락 시각·사장님 성향·'일용직 부르지 마')을 모델 없이 돌린 규칙 검사. 100/100 통과 (고치기 전 85/100) | `uv run python scripts/stress_absence.py --n 100 --out runs/submitted/stress` |
-| `benchmark/` | 팀 정답지 전체 36건 실행 기록과 채점표 (34건 통과) | `docs/run_checklist.md` 4단계 + `uv run python scripts/score_runs.py runs/submitted/benchmark/` |
+| 종류 | 들어온 일 | 비서의 판단 | 사장님 결정과 결과 | 파일 |
+| --- | --- | --- | --- | --- |
+| 행동 | 계란 160판 주문이 입력됨 | 평소의 11배가 넘고 약 88판을 버리게 됨. 11판으로 고치자고 제안 | 승인. 거래처에 보낼 수정 문자가 만들어짐 | [06](06_server_egg_correction.jsonl) |
+| 승인 거절 | 오후 3시, 하루 매출이 정리됨 | 다음 날 들어올 재료를 거래처 4곳별로 계산 | 1곳은 **거절**(“이미 전화로 주문했습니다”). 나머지 3곳의 발주서를 만듦 | [07](07_three_features.jsonl) 12줄 |
+| 행동 | 햄 값이 380,000원으로 입력됨 | 바로 전 값의 10배. 0을 더 친 것인지 확인해 달라고 알림 | 확인할 점만 알리고 주문은 바꾸지 않음 | [07](07_three_features.jsonl) 14줄 |
+| 중복 | 같은 햄 주문이 40초 뒤 또 들어옴 | 같은 주문임을 알아봄 | 두 번 처리하지 않음 | [07](07_three_features.jsonl) 15줄 |
 
-`benchmark/` 의 발주 실패 2건(so282-C3 오경보, xo-09 최소주문액)은 기능 1 담당에게 전달했습니다.
-`05_demo_event_scout.jsonl` 과 `benchmark/eval_event.jsonl` 은 같은 날 `openai:gpt-6-luna`(진범 `.env` 설정)로 돌렸습니다. 나머지는 위 Sonnet 5.5 기록입니다.
-기록 안 파일 경로는 실행한 컴퓨터 경로를 `runs/demo_state/` 로 바꿔 적었습니다.
+### 기능 2. 동네 일정
+
+| 종류 | 들어온 일 | 비서의 판단 | 사장님 결정과 결과 | 파일 |
+| --- | --- | --- | --- | --- |
+| 행동 | 토요일, 가게 근처에서 플리마켓 | 매장 손님 11% 증가, 배달 6% 감소로 계산하고 캘린더에 기록 | 승인. 사장님 알림이 만들어짐 | [07](07_three_features.jsonl) 5줄 |
+| 행동 | 다음 주 화요일 매장 앞 도로 공사 | 배달 12%, 매장 손님 9% 감소로 계산 | 승인. 알림을 만들고 발주와 근무표 담당에게 이어 줌 | [07](07_three_features.jsonl) 9줄 |
+| 승인 거절 | 플리마켓이 하루 미뤄짐 | 캘린더 날짜를 고치고 알림을 준비 | **거절**(“이미 들었습니다”). 알림은 만들지 않음 | [07](07_three_features.jsonl) 8줄 |
+| 조용히 있음 | 부산 콘서트 소식 | 가게와 멀어 손님 수와 상관없음 | 사장님을 부르지 않음 | [07](07_three_features.jsonl) 4줄 |
+
+### 기능 3. 근무표와 결근
+
+| 종류 | 들어온 일 | 비서의 판단 | 사장님 결정과 결과 | 파일 |
+| --- | --- | --- | --- | --- |
+| 행동 | 홀 직원이 내일 결근 | 그 시간에 일할 수 있는 대타를 찾음 | 승인. 바뀐 두 사람에게 보낼 공지문이 만들어짐 | [07](07_three_features.jsonl) 2줄 |
+| 승인 거절 | 다음 주 근무표를 짤 시각 | 휴무 요청을 반영해 짜고, 주말 홀에 빈 시간 4곳을 알림 | **거절**(“사람을 더 구한 뒤에 공지하겠습니다”). 공지하지 않음 | [07](07_three_features.jsonl) 7줄 |
+| 승인 거절 | 주방 직원이 내일 결근. 대타 없음 | 일용직(72,000원)을 부르자고 제안 | **거절**(“일용직은 부르지 마”). 대신 줄인 발주서 2장을 승인. 일주일 뒤 같은 결근에는 일용직을 묻지 않음(8줄) | [01](01_demo_day.jsonl) 7줄 |
+| 조용히 있음 | 이미 처리한 결근 소식이 또 옴 | 대타까지 알린 일임을 알아봄 | 다시 나서지 않음 | [07](07_three_features.jsonl) 3줄 |
+
+### 세 기능이 이어진 기록
+
+매장 앞 도로 공사 소식 하나가 세 담당을 차례로 거쳤습니다([07](07_three_features.jsonl) 9~11줄).
+
+1. **동네 일정**이 손님이 얼마나 줄지 계산하고, 사장님이 알림을 승인했습니다.
+2. **발주**가 그날 덜 쓸 만큼 계란 주문을 11판에서 10판으로 줄였고, 사장님이 승인했습니다.
+3. **근무표**가 그날 필요한 사람 수를 다시 셌고, 더 부를 필요가 없다고 알렸습니다.
+
+## 전체 파일
+
+| 파일 | 건수 | 담긴 일 |
+| --- | ---: | --- |
+| `01_demo_day.jsonl` | 8 | 사장님의 열흘. 조용히 있음, 근무표, 발주 추천, 계란 오타, 중복, 거절, 말 기억 |
+| `02_profile_default_absence.jsonl` | 1 | 직원 결근. 재료가 떨어지는 게 싫은 사장님 → 일용직을 부르자고 제안 |
+| `03_profile_no_call_absence.jsonl` | 1 | 같은 결근. 일용직을 쓰지 않는 사장님 → 주문을 줄이자고 제안 |
+| `04_owner_note_remembered.jsonl` | 1 | 같은 결근. 지난주에 “일용직은 부르지 마”라고 한 사장님 → 주문 줄이기만 제안 |
+| `05_demo_event_scout.jsonl` | 1 | 가게 앞 도로 공사 알림 |
+| `06_server_egg_correction.jsonl` | 1 | 계란 160판 고치기. 설명서 7쪽의 대표 사례 |
+| `07_three_features.jsonl` | 15 | 세 기능을 네 장면씩 실행한 기록 12건과, 동네 일정에서 발주·근무표로 이어진 3건 |
+| [`week/`](week/README.md) | 32 | 가상 매장의 1주일을 이어서 맡긴 기록 |
+| `benchmark/` | 105 | 답을 미리 정해 둔 문제를 푼 기록 |
+| [`stress/`](stress/stress_report.md) | - | 결근 상황 100가지 시험. AI 없이 계산 프로그램만 돌려서 위 165건에 넣지 않음 |
+
+`benchmark/`에서는 같은 문제를 두 번 풀었습니다. 12월 17일 새벽에는 36문제 중 34문제, 그날 밤에는 한 문제를 더해 37문제 중 35문제를 맞혔습니다. 설명서에는 [나중 결과](benchmark/rerun_1217_night/README.md)를 적었습니다. 동네 일정 9문제는 따로 풀어 모두 맞혔습니다(`benchmark/eval_event.jsonl`).
+
+## 원본 파일 읽는 법
+
+한 줄이 한 건입니다. 앱의 ‘판단 기록’ 화면에서도 같은 내용을 카드로 볼 수 있습니다.
+
+| 이름 | 뜻 |
+| --- | --- |
+| `outcome` | 결과. `acted` 행동, `no_action` 조용히 있음, `rejected` 거절이 있었음, `duplicate` 중복 |
+| `final_answer` | 비서가 사장님께 드린 보고 |
+| `tool_calls` | 어느 비서가 무엇을 확인하고 계산했는지, 순서대로 |
+| `approvals` | 사장님께 물은 것과 승인·거절 |
+| `deliverables` | 승인 뒤 만들어진 문자, 공지, 알림 |
+| `occurred_at` | 가상 매장에서 그 일이 생긴 시각 |
+
+기록 안에서 `sales_ordering`은 발주, `event_scout`는 동네 일정, `shift_scheduler`는 근무표, `store_twin`은 결근 손해 담당입니다.
+
+## 어떤 AI로 실행했나
+
+대부분 12월 17일에 Claude Sonnet 5.5로 실행했습니다. `05`와 동네 일정 9문제는 GPT(`gpt-6-luna`)로 실행했습니다. `07`은 12월 22일에 GPT(`gpt-6-luna`)로 실행했습니다. 먼저 시험 실행을 하면서 문제 두 가지를 찾아 고친 뒤 실행한 기록입니다. 근무표 담당이 볼 일을 발주 담당에게 맡긴 문제와, 미뤄진 행사가 캘린더에 두 번 남은 문제입니다. `06`은 12월 18일에 앱 서버가 처리했으며, 어떤 AI를 썼는지는 기록에 남지 않았습니다.
+실행한 컴퓨터의 폴더 이름은 지우고 `runs/` 아래 경로로 바꿔 적었습니다.
+
+## 다시 확인하기
+
+AI 키 없이 이 기록과 설명서의 숫자가 맞는지 확인합니다(약 40초).
+
+```bash
+uv sync && uv run python scripts/verify_submission.py
+```
+
+AI 키가 있으면 사장님의 열흘을 다시 실행할 수 있습니다.
+
+```bash
+uv run python scripts/demo_day.py data/examples/282brunch/demo_day/scenario.json --out runs/demo_day
+```
+
+세 기능을 네 장면씩 다시 실행하려면 다음 명령을 씁니다. AI가 판단하므로 문장이나 세부 내용은 조금씩 달라질 수 있습니다.
+
+```bash
+uv run python scripts/demo_day.py data/examples/282brunch/three_features/scenario.json --out runs/three_features
+```
+
+`demo_day_summary_run1~4.md`는 같은 8장면을 네 번 실행한 요약입니다. 네 번 모두 기대한 결과가 나왔습니다.

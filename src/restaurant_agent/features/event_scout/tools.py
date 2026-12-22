@@ -289,6 +289,24 @@ def score_event_relevance(
 # ---- 캘린더 쓰기 ----------------------------------------------------------------
 
 
+def _similar_event(event: CalendarEvent) -> CalendarEvent | None:
+    """제목만 조금 다른 같은 행사로 보이는 기존 일정 (같은 종류, 앞뒤 14일, 제목 낱말이 한쪽에 모두 포함).
+
+    연기 공지를 새 제목으로 저장하면 원래 날짜와 새 날짜에 일정이 둘 다 남는 것을 막는다.
+    """
+    words = set(event.title.split())
+    for e in get_store().query(start=_today()):
+        have = set(e.title.split())
+        if (
+            e.kind == event.kind
+            and abs((e.start.date() - event.start.date()).days) <= 14
+            and len(words & have) >= 2
+            and (words <= have or have <= words)
+        ):
+            return e
+    return None
+
+
 @tool
 def save_calendar_event(
     title: str,
@@ -303,6 +321,7 @@ def save_calendar_event(
     hype_score: float | None = None,
     prep_notes: list[str] | None = None,
     status: str = "scheduled",
+    is_separate_event: bool = False,
 ) -> dict[str, Any]:
     """공용 캘린더에 일정을 기록한다 (발주·근무표 담당이 배달/내방 영향을 그대로 씀).
 
@@ -310,7 +329,9 @@ def save_calendar_event(
     평시와 같은 행사(is_normal_day)는 기록하지 않는다 — 단, 이미 캘린더에 있는 일정의 변경·취소는 기록.
     같은 제목·종류는 같은 일정으로 보고 갱신하며, 바뀐 필드는 변동 내역에 남는다.
     sources: 근거 URL (최소 1개). status: scheduled / tentative(미확정) / changed / cancelled
-    반환 action: created / updated(변동) / unchanged(이미 앎 → 다시 알리지 않음) / skipped_normal_day
+    is_separate_event: possible_duplicate 를 받은 뒤, 정말 다른 행사일 때만 true.
+    반환 action: possible_duplicate(비슷한 일정이 이미 있어 저장 안 함 → 안내대로 다시 호출) /
+    created / updated(변동) / unchanged(이미 앎 → 다시 알리지 않음) / skipped_normal_day
     """
     try:
         r = _score(
@@ -350,6 +371,13 @@ def save_calendar_event(
 
     store = get_store()
     known = store.get(event.id) is not None
+    if not known and not is_separate_event and (same := _similar_event(event)):
+        return {
+            "action": "possible_duplicate",
+            "existing": {"title": same.title, "start": same.start.isoformat()},
+            "next": f"저장하지 않았습니다. 같은 행사(연기·변경 포함)면 title='{same.title}' 로 다시 호출해 "
+            "기존 일정을 고치고, 다른 행사면 is_separate_event=true 로 다시 호출하세요.",
+        }
     if r.is_normal_day and not known and status != "cancelled":
         return {"action": "skipped_normal_day", "reasons": r.reasons}
     result = store.upsert(event)

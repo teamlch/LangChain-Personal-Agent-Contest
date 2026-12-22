@@ -11,6 +11,8 @@
      "event": {...이벤트 JSONL 한 줄과 같은 형식...},
      "decisions": ["y"] | ["n"] | [{"reject": "거절 사유", "note": "사장님 한마디(기억됨)"}],
      "profile": "다른 프로필로 돌릴 때 경로 (선택)"}
+시나리오에 "follow_handoffs": true 가 있으면, 동네 일정 담당이 발주·근무표 담당에게 넘긴 일
+(state/runs/inbox.jsonl)도 화면의 자동 실행기처럼 바로 이어서 처리한다.
 decisions 가 승인 요청 수보다 짧으면 마지막 값을 되풀이한다. 없으면 모두 승인.
 
 결과
@@ -27,6 +29,7 @@ import os
 import shutil
 import time
 from dataclasses import asdict
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -81,6 +84,33 @@ def _stamp_note(text: str, at: str) -> None:
     path.write_text(json.dumps(notes, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+FEATURE_KO = {"sales_ordering": "발주", "shift_scheduler": "근무표"}
+
+
+def _handed_off(inbox: Path, read: int, after: dict[str, Any]) -> list[dict[str, Any]]:
+    """받은편지함에 새로 들어온 넘긴 일 → 시나리오 단계. 시각은 넘긴 장면의 1분 뒤로 맞춘다."""
+    if not inbox.exists():
+        return []
+    at = Event.model_validate(after["event"]).occurred_at + timedelta(minutes=1)
+    steps = []
+    for line in inbox.read_text(encoding="utf-8").splitlines()[read:]:
+        raw = json.loads(line)
+        to = raw["type"].split(".")[0]
+        steps.append(
+            {
+                "scene": f"{after['scene']} → {FEATURE_KO.get(to, to)}",
+                "title": raw.get("title") or raw["type"],
+                "event": {
+                    "id": raw["id"],
+                    "type": raw["type"],
+                    "occurred_at": at.isoformat(),
+                    "payload": raw["payload"],
+                },
+            }
+        )
+    return steps
+
+
 def _use_own_state(state: Path, *, fresh: bool) -> None:
     """발주 장부·캘린더·근무표·사장님 말·알림·받은편지함을 <out>/state 에만 쓴다.
 
@@ -121,7 +151,10 @@ def main() -> None:
     agents: dict[tuple[str, int], Any] = {}
     seen: set[str] = set()
     rows: list[dict[str, Any]] = []
-    for step in scenario["steps"]:
+    queue = list(scenario["steps"])
+    inbox = Path(os.environ["RUNS_DIR"]) / "inbox.jsonl"
+    while queue:
+        step = queue.pop(0)
         if args.only and step["scene"] not in args.only:
             continue
         event = Event.model_validate(step["event"])
@@ -130,6 +163,7 @@ def main() -> None:
         profile_path = Path(step.get("profile") or settings.profile_path)
         print(f"\n=== {step['scene']} {step['title']} ({event.type} / {event.id}) ===", flush=True)
         t0 = time.monotonic()
+        inbox_read = len(inbox.read_text(encoding="utf-8").splitlines()) if inbox.exists() else 0
         requests: list[str] = []
         notes: list[str] = []
         if event.id in seen:
@@ -168,6 +202,8 @@ def main() -> None:
                     )
                 pending = run.resume(decisions)
             record = run.record()
+            if scenario.get("follow_handoffs"):
+                queue[:0] = _handed_off(inbox, inbox_read, step)
         seconds = round(time.monotonic() - t0, 1)
         row = asdict(record) | {
             "scene": step["scene"],
