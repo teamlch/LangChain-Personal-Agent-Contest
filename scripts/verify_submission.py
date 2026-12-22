@@ -82,23 +82,27 @@ def check_scores() -> list[tuple[str, bool, str]]:
     return rows
 
 
+def _submitted_files() -> list[str]:
+    """저장소에 올라간 파일. ZIP 으로 받아 git 정보가 없으면 폴더를 직접 훑는다 (설치물·개인 .env 제외)."""
+    if (ROOT / ".git").exists():
+        out = subprocess.run(["git", "ls-files", "-z"], capture_output=True, check=True, cwd=ROOT)
+        return [name for name in out.stdout.decode().split("\0") if name]
+    skip = {".venv", "node_modules", ".next", "__pycache__", ".ruff_cache", ".pytest_cache", ".env"}
+    paths = (p.relative_to(ROOT) for p in ROOT.rglob("*") if p.is_file())
+    return [str(p) for p in paths if not skip.intersection(p.parts)]
+
+
 def check_secrets() -> tuple[bool, str]:
-    files = (
-        subprocess.run(["git", "ls-files", "-z"], capture_output=True, check=True, cwd=ROOT)
-        .stdout.decode()
-        .split("\0")
-    )
+    files = _submitted_files()
     hits = []
-    for name in filter(None, files):
+    for name in files:
         path = ROOT / name
         if not path.is_file() or path.stat().st_size > 5_000_000:
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
         if any(p.search(text) for p in SECRET_PATTERNS):
             hits.append(name)
-    return not hits, f"{len(files) - 1}개 파일 확인" + (
-        f" / 의심: {', '.join(hits)}" if hits else ""
-    )
+    return not hits, f"{len(files)}개 파일 확인" + (f" / 의심: {', '.join(hits)}" if hits else "")
 
 
 def run_tests() -> tuple[bool, str]:
