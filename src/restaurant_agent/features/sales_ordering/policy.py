@@ -45,7 +45,7 @@ VARIABILITY_MAX_SHELF = 10  # 빨리 상하는 품목만 (오래 가는 품목�
 LONG_SHELF_DAYS = 30
 LONG_SHELF_SAFETY_PCT = 30.0
 # 사장님께 수정 요청(승인)을 보내는 경고. 나머지(재고 과다, 추천과 차이, 평소와 다른 수량 등)는
-# 참고로만 보고한다. 실제 매장 백테스트에서 '폐기 예상'만 절반 가까이 실제 폐기로 이어졌고,
+# 참고로만 보고한다. 가상 매장(282 브런치) 백테스트에서 '폐기 예상'만 절반 가까이 실제 폐기로 이어졌고,
 # 재고 과다·추천과 차이·조금 모자람(medium) 경고는 대부분 문제가 없었다 (README 참고).
 REQUEST_KINDS = {"usual_item_missing", "unknown_item", "invalid_qty"}
 HIGH_ONLY_REQUEST_KINDS = {"order_too_large", "order_too_small"}

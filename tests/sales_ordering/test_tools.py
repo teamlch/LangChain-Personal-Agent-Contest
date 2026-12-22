@@ -453,7 +453,7 @@ def test_cache_refreshes_when_data_file_changes(tmp_path, monkeypatch):
     assert before > 0 and after == 0
 
 
-# ---- 실제 매장 데이터(282 브런치)에서 나온 개선 ----
+# ---- 가상 매장 데이터(282 브런치)에서 나온 개선 ----
 
 
 def _mini_store(
